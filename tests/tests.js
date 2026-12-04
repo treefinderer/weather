@@ -980,11 +980,16 @@
 
     // 7. Pictures
     const imgs = [...doc.querySelectorAll("img")];
-    ok("6 all img src under assets/", imgs.length > 0 && imgs.every(i => /^assets\/[^/]+\.svg$/.test(i.getAttribute("src"))), imgs.map(i => i.getAttribute("src")).join(","));
+    // Spec 0014: the six Landing screenshots are JPEGs in assets/shots/; every other img is still an SVG in assets/.
+    const isShot = i => i.classList.contains("shot") && !!i.closest("#screen-landing");
+    ok("6 all img src under assets/ (SVG, or a Landing screenshot in assets/shots/)", imgs.length > 0 &&
+      imgs.every(i => isShot(i) ? /^assets\/shots\/[^/]+\.jpg$/.test(i.getAttribute("src")) : /^assets\/[^/]+\.svg$/.test(i.getAttribute("src"))), imgs.map(i => i.getAttribute("src")).join(","));
+    eq("6 exactly six Landing screenshots", imgs.filter(isShot).length, 6);
     ok("6 every img has width and height", imgs.every(i => i.getAttribute("width") && i.getAttribute("height")));
     ok("6 no external image or url() in css/html", !/<img[^>]+src="https?:/.test(html) && !/url\(\s*["']?https?:/.test(css));
     ok("6 no visible Apple", !/apple/i.test(doc.body.innerText), "found in visible text");
-    ok("7 illustrations have alt=\"\"", imgs.every(i => i.getAttribute("alt") === ""));
+    ok("7 illustrations have alt=\"\"", imgs.filter(i => !isShot(i)).every(i => i.getAttribute("alt") === ""));
+    ok("7 screenshots have an alt starting 'Screenshot of Weather Insights'", imgs.filter(isShot).every(i => /^Screenshot of Weather Insights: /.test(i.getAttribute("alt"))));
     ok("7 no img is focusable", imgs.every(i => !i.hasAttribute("tabindex") && (!i.closest("a, button") || i.closest("a, button") === $("brand-link"))));
     eq("7 logo link accessible name", $("brand-link").textContent.trim(), "Weather Insights");
     ok("7 brand link is a link with an href", $("brand-link").tagName === "A" && $("brand-link").getAttribute("href"));
@@ -2168,7 +2173,15 @@
 
     // 6. Images and scripts
     const imgFor = (id, src) => { const i = feat(id).querySelector("img"); return i && i.getAttribute("src") === src ? i : null; };
-    for (const [id, src] of [["feature-satellite-title", "assets/feature-satellite.svg"], ["feature-webcam-title", "assets/feature-webcam.svg"]]) {
+    // Spec 0014: the satellite picture is now a screenshot (JPEG, with an alt); the webcam drawing is unchanged.
+    const sat = imgFor("feature-satellite-title", "assets/shots/feature-satellite-640.jpg");
+    ok("6 assets/shots/feature-satellite-640.jpg is the section image", !!sat);
+    ok("6 satellite screenshot alt names it, 640x480", sat && /^Screenshot of Weather Insights: the satellite picture viewer/.test(sat.getAttribute("alt")) && !/photo/i.test(sat.getAttribute("alt")) &&
+      sat.getAttribute("width") === "640" && sat.getAttribute("height") === "480");
+    ok("6 satellite screenshot not focusable", sat && !sat.hasAttribute("tabindex") && !sat.closest("a, button"));
+    const satRes = await fetch("../assets/shots/feature-satellite-640.jpg", { cache: "no-store" });
+    ok("6 satellite screenshot exists and is a JPEG", satRes.ok && new Uint8Array(await satRes.arrayBuffer()).slice(0, 3).join(",") === "255,216,255");
+    for (const [id, src] of [["feature-webcam-title", "assets/feature-webcam.svg"]]) {
       const i = imgFor(id, src);
       ok("6 " + src + " is the section image", !!i);
       ok("6 " + src + " alt empty, 640x480", i && i.getAttribute("alt") === "" && i.getAttribute("width") === "640" && i.getAttribute("height") === "480");
@@ -2176,7 +2189,8 @@
       const r = await fetch("../" + src, { cache: "no-store" });
       ok("6 " + src + " exists and is an SVG", r.ok && /<svg[\s>]/.test(await r.text()));
     }
-    ok("6 no external image on Landing", [...doc.querySelectorAll("#screen-landing img")].every(i => /^assets\/[^/]+\.svg$/.test(i.getAttribute("src"))) && !/<img[^>]+src="https?:/.test(html));
+    ok("6 no external image on Landing", [...doc.querySelectorAll("#screen-landing img")].every(i => /^assets\/([^/]+\.svg|shots\/[^/]+\.jpg)$/.test(i.getAttribute("src")) &&
+      (i.getAttribute("srcset") || "").split(",").every(c => !c.trim() || /^assets\/shots\/[^/\s]+\.jpg \d+w$/.test(c.trim()))) && !/<img[^>]+src="https?:/.test(html) && !/srcset="[^"]*https?:/.test(html));
     eq("6 script tag count unchanged (10, chat.js added by spec 0012)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 10);
     ok("6 no script inside Landing", !doc.querySelector("#screen-landing script") && !/<script\b(?![^>]*src=)/.test(html));
 
@@ -2231,6 +2245,152 @@
       const b = block(sel);
       ok("8 --muted, --text, --focus, --band, --band-alt in " + name, ["--muted", "--text", "--focus", "--band", "--band-alt"].every(v => new RegExp(v + "\\s*:").test(b)));
     }
+  }
+
+  // Landing screenshots (spec 0014, criteria 1-12). Not automatable here: how the pictures look (readable, no owner data,
+  // no Windy image), OS dark mode itself (the token blocks are checked instead) and a re-run of capture.sh.
+  async function landingScreenshots() {
+    const U = { id: "u1", email: "ann@example.com" };
+    const signedOut = async w => { sb.replies["auth.getSession"] = { data: { session: null }, error: null }; await loadPage(w || 1280); };
+    const signedIn = async w => { sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null }; await loadPage(w || 1280); };
+    const get = p => fetch("../" + p, { cache: "no-store" });
+    const text = async p => { const r = await get(p); return r.ok ? r.text() : ""; };
+    const FEATURE_SIZES = "(max-width: 734px) calc(100vw - 32px), 540px";
+    const SHOTS = [
+      ["hero", "hero", 960, 512, 100, 280, "(max-width: 734px) calc(100vw - 32px), min(980px, calc(100vw - 44px))", "1200", "640",
+        "Screenshot of Weather Insights: the Your cities screen with five Nordic cities, showing Oslo's latest temperature, with Stockholm's city card and its satellite picture beside it at phone size"],
+      ["feature-cities-title", "feature-cities", 640, 480, 60, 160, FEATURE_SIZES, "640", "480",
+        "Screenshot of Weather Insights: the Your cities screen with Helsinki typed into the city search and a list of suggestions open above the saved cities"],
+      ["feature-readings-title", "feature-readings", 640, 480, 60, 160, FEATURE_SIZES, "640", "480",
+        "Screenshot of Weather Insights: a city's 12am and 12pm readings from Open-Meteo and MET Norway, side by side on its city card at phone size"],
+      ["feature-history-title", "feature-history", 640, 480, 60, 160, FEATURE_SIZES, "640", "480",
+        "Screenshot of Weather Insights: the History chart for Oslo over the last 30 days, with day and night temperatures, the satellite picture viewer and the top of the daily readings table"],
+      ["feature-satellite-title", "feature-satellite", 640, 480, 60, 160, FEATURE_SIZES, "640", "480",
+        "Screenshot of Weather Insights: the satellite picture viewer in Copenhagen's History at phone size, with a NASA satellite picture of the area and Older and Newer buttons"],
+      ["feature-email-title", "feature-email", 640, 480, 60, 160, FEATURE_SIZES, "640", "480",
+        "Screenshot of Weather Insights: the daily digest email at phone size, opening with Oslo's day and night readings"]
+    ];
+    const imgOf = id => id === "hero" ? doc.querySelector("#screen-landing .hero img") : doc.querySelector('#screen-landing section[aria-labelledby="' + id + '"] img');
+    const natural = src => new Promise(resolve => {
+      const im = new Image();
+      im.onload = () => resolve([im.naturalWidth, im.naturalHeight]);
+      im.onerror = () => resolve(null);
+      im.src = "../" + src;
+    });
+
+    // 1, 3, 5. The twelve files: JPEG header, exact pixel size, caps and totals
+    let small = 0, large = 0;
+    for (const [, stem, w, h, capS, capL] of SHOTS) {
+      for (const [mult, cap] of [[1, capS], [2, capL]]) {
+        const f = "assets/shots/" + stem + "-" + (w * mult) + ".jpg";
+        const r = await get(f);
+        const b = r.ok ? new Uint8Array(await r.arrayBuffer()) : new Uint8Array(0);
+        ok("1 " + f + " exists and starts with FF D8 FF", r.ok && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff);
+        ok("5 " + f + " is at most " + cap + " KB", b.length > 0 && b.length <= cap * 1024, Math.ceil(b.length / 1024) + " KB");
+        if (mult === 1) small += b.length; else large += b.length;
+        eq("3 " + f + " is " + (w * mult) + "x" + (h * mult), JSON.stringify(await natural(f)), JSON.stringify([w * mult, h * mult]));
+      }
+    }
+    ok("5 the six large files total at most 1,080 KB", large <= 1080 * 1024, Math.ceil(large / 1024) + " KB");
+    ok("5 the six small files total at most 400 KB", small <= 400 * 1024, Math.ceil(small / 1024) + " KB");
+    const listing = await text("assets/shots/");
+    const listed = [...listing.matchAll(/href="([^"?#]+)"/g)].map(m => decodeURIComponent(m[1])).filter(n => !/^(\.\.?\/|\/)/.test(n)).sort();
+    const want = SHOTS.flatMap(([, stem, w]) => [stem + "-" + w + ".jpg", stem + "-" + (w * 2) + ".jpg"]).sort();
+    eq("5 assets/shots/ holds only the twelve JPEGs", listed.join(","), want.join(","));
+
+    // 1, 3, 4, 6. Markup on Landing
+    await signedOut();
+    for (const [id, stem, w, , , , sizes, aw, ah, alt] of SHOTS) {
+      const i = imgOf(id);
+      const name = "(" + stem + ")";
+      ok("1 " + name + " loads from assets/shots/ as .jpg, the smaller file as src", i && i.getAttribute("src") === "assets/shots/" + stem + "-" + w + ".jpg");
+      eq("3 " + name + " srcset has both widths", i && i.getAttribute("srcset"),
+        "assets/shots/" + stem + "-" + w + ".jpg " + w + "w, assets/shots/" + stem + "-" + (w * 2) + ".jpg " + (w * 2) + "w");
+      eq("3 " + name + " sizes", i && i.getAttribute("sizes"), sizes);
+      ok("3 " + name + " has the class shot and keeps width/height", i && i.classList.contains("shot") && i.getAttribute("width") === aw && i.getAttribute("height") === ah);
+      eq("6 " + name + " alt matches the design brief", i && i.getAttribute("alt"), alt);
+      ok("6 " + name + " alt has no 'photo'", i && !/photo/i.test(i.getAttribute("alt")));
+      ok("6 " + name + " not focusable, not in a link", i && !i.hasAttribute("tabindex") && !i.closest("a, button") && i.tabIndex < 0);
+      if (id === "hero") ok("4 hero has fetchpriority high and no loading=lazy", i && i.getAttribute("fetchpriority") === "high" && i.getAttribute("loading") !== "lazy");
+      else ok("4 " + name + " is loading=lazy and decoding=async", i && i.getAttribute("loading") === "lazy" && i.getAttribute("decoding") === "async");
+    }
+    const cam = imgOf("feature-webcam-title");
+    ok("1 Live view still shows feature-webcam.svg, alt='', 640x480, no shot class", cam && cam.getAttribute("src") === "assets/feature-webcam.svg" &&
+      cam.getAttribute("alt") === "" && cam.getAttribute("width") === "640" && cam.getAttribute("height") === "480" && !cam.classList.contains("shot"));
+    eq("1 only the six screenshots carry the class shot", doc.querySelectorAll("img.shot").length, 6);
+
+    // 2. The six SVGs are gone; the webcam drawing stays
+    for (const f of ["hero", "feature-cities", "feature-readings", "feature-history", "feature-satellite", "feature-email"]) {
+      eq("2 assets/" + f + ".svg returns 404", (await get("assets/" + f + ".svg")).status, 404);
+    }
+    const camRes = await get("assets/feature-webcam.svg");
+    ok("2 assets/feature-webcam.svg still loads", camRes.ok && /<svg[\s>]/.test(await camRes.text()));
+
+    // 9. Nothing from tools/ ships
+    const pages = await text(".github/workflows/pages.yml");
+    ok("9 the pages.yml staging step is unchanged", pages.includes("      - name: Stage the public site\n        run: |\n          mkdir _site\n" +
+      "          cp index.html style.css ./*.js _site/\n          cp -R assets _site/\n"));
+    for (const f of ["capture.html", "capture.js", "capture.sh", "email.html", "assets/capture.html", "assets/capture.js", "assets/email.html", "assets/shots/capture.js"]) {
+      eq("9 no capture file at " + f, (await get(f)).status, 404);
+    }
+    ok("9 the capture tool is in tools/screenshots/", (await get("tools/screenshots/capture.html")).ok && (await get("tools/screenshots/capture.sh")).ok);
+
+    // 7, 8, 10. Fixtures, SOURCES.md and the email copy
+    const email = await text("tools/screenshots/email.html");
+    const sources = await text("tools/screenshots/fixtures/SOURCES.md");
+    ok("8 fixtures/SOURCES.md exists with URLs, licences and the earliest metno_nordic date", /historical-forecast-api\.open-meteo\.com/.test(sources) &&
+      /gibs\.earthdata\.nasa\.gov/.test(sources) && /CC BY 4\.0/.test(sources) && /[Pp]ublic domain/.test(sources) && /earliest[^\n]*metno_nordic[^\n]*2022-11-14/.test(sources));
+    ok("7 the MET Norway fixture is metno_nordic", /models=metno_nordic/.test(sources) && (await get("tools/screenshots/fixtures/forecast-metno_nordic.json")).ok);
+    const fixList = await text("tools/screenshots/fixtures/");
+    const fixFiles = [...fixList.matchAll(/href="([^"?#]+\.(?:json|md))"/g)].map(m => m[1]);
+    const texts = [["email.html", email]];
+    for (const f of fixFiles) texts.push([f, await text("tools/screenshots/fixtures/" + f)]);
+    ok("7 the fixtures are listed", fixFiles.length >= 4, fixFiles.join(","));
+    const foreign = texts.flatMap(([f, t]) => (t.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) || []).filter(a => !/@example\.com$/i.test(a)).map(a => f + ": " + a));
+    ok("7 fixtures and email.html hold no email address outside example.com", foreign.length === 0, foreign.join(", "));
+    const logic = await text("supabase/functions/notify/logic.ts");
+    const table = (logic.match(/const S = \{([\s\S]*?)\n\};/) || [])[1] || "";
+    const styles = [...table.matchAll(/:\s*"([^"]+)"/g)].map(m => m[1]);
+    const missing = styles.filter(st => !email.includes(st));
+    ok("10 every S style string in logic.ts appears in email.html", styles.length >= 10 && missing.length === 0, missing.join(" | "));
+    ok("10 email.html is the digest copy with a placeholder unsubscribe link", /Daily digest, 1 Sep/.test(email) && /href="https:\/\/example\.com\/[^"]*unsubscribe/.test(email));
+
+    // 11. Treatment: card radius, shadow in light, 1px --card-line and no shadow in dark
+    const css = await text("style.css");
+    const rule = (css.match(/\.landing img\.shot\s*\{[^}]*\}/) || [""])[0];
+    ok("11 .landing img.shot uses tokens only, no filter", rule && /border:\s*1px solid var\(--card-line\)/.test(rule) && /box-shadow:[^;]*var\(--shadow\)/.test(rule) &&
+      !/#[0-9a-f]{3,8}\b|rgba?\(|filter/i.test(rule), rule);
+    const colorOf = tok => { const s = doc.createElement("span"); s.style.color = "var(" + tok + ")"; doc.body.appendChild(s); const c = win.getComputedStyle(s).color; s.remove(); return c; };
+    for (const theme of ["light", "dark"]) {
+      doc.documentElement.setAttribute("data-theme", theme);
+      const cs = win.getComputedStyle(imgOf("feature-history-title"));
+      eq("11 " + theme + ": corner radius 18px", cs.borderTopLeftRadius, "18px");
+      ok("11 " + theme + ": 1px border in --card-line", cs.borderTopWidth === "1px" && cs.borderTopColor === colorOf("--card-line"), cs.borderTopWidth + " " + cs.borderTopColor);
+      if (theme === "light") ok("11 light: a soft shadow shows", /rgba\(0, 0, 0, 0\.08\)/.test(cs.boxShadow), cs.boxShadow);
+      else ok("11 dark: the border is visible and there is no shadow", cs.borderTopColor !== "rgba(0, 0, 0, 0)" && /rgba\(0, 0, 0, 0\)/.test(cs.boxShadow), cs.borderTopColor + " " + cs.boxShadow);
+      eq("11 " + theme + ": no filter", cs.filter, "none");
+      const camCs = win.getComputedStyle(cam && imgOf("feature-webcam-title"));
+      ok("11 " + theme + ": the Live view drawing has no border or shadow", camCs.borderTopStyle === "none" && camCs.boxShadow === "none");
+    }
+    doc.documentElement.removeAttribute("data-theme");
+
+    // 12. Phone width: no sideways scroll, picture above text, no Tab stop on a picture
+    for (const [name, load] of [["signed out", signedOut], ["signed in", signedIn]]) {
+      await load(400);
+      if (name === "signed in") { $("brand-link").click(); await wait(150); }
+      const de = doc.documentElement;
+      ok("12 no sideways scroll at 400px, " + name, de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+      for (const [id] of SHOTS.slice(1)) {
+        const im = imgOf(id).getBoundingClientRect(), tx = imgOf(id).closest(".feature-inner").querySelector(".feature-text").getBoundingClientRect();
+        ok("12 " + id + " picture above text inside the screen, " + name, im.bottom <= tx.top + 1 && im.left >= 0 && im.right <= 400.5, im.left + "-" + im.right + ", " + im.bottom + " / " + tx.top);
+      }
+      const hero = imgOf("hero").getBoundingClientRect();
+      ok("12 hero picture inside the screen, " + name, hero.left >= 0 && hero.right <= 400.5);
+      const tabbable = [...doc.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter(e => e.tabIndex >= 0);
+      ok("12 no picture is a Tab stop, " + name, !tabbable.some(e => e.tagName === "IMG" || e.querySelector("img.shot")));
+    }
+    const claude = await text("CLAUDE.md");
+    ok("12 the approved CLAUDE.md wording is in place", claude.includes("`assets/shots/` holds six Landing screenshots of Weather Insights (JPEG, an owner-approved exception, 2026-12-04), made from sample data by `tools/screenshots/capture.sh`. `tools/` is never published."));
   }
 
   // Chat assistant (spec 0012, criteria 2-7 and 12, the static parts of 1 and 11). The chat function is mocked with real
@@ -2550,7 +2710,7 @@
 
   // --- Runner ---
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Chat assistant (0012)", chatAssistant]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant]];
 
   async function run() {
     const saved = {};

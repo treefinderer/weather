@@ -195,6 +195,8 @@ form .link { display: block; margin-bottom: 12px; }
 .feature-inner img { display: block; width: 100%; max-width: 100%; height: auto; }
 .feature-flip .feature-inner { grid-template-columns: 5fr 7fr; }
 .feature-flip .feature-inner img { order: 2; }
+/* Landing screenshots (spec 0014): the card treatment, so dark mode swaps the shadow for a 1px line via the tokens. */
+.landing img.shot { border: 1px solid var(--card-line); border-radius: 18px; box-shadow: 0 4px 24px var(--shadow); }
 .feature-text { min-width: 0; }
 .feature-text p { max-width: 30em; margin: 0; color: var(--muted); font-size: clamp(17px, 0.3vw + 16px, 19px); line-height: 1.45; }
 .landing .feature-text .eyebrow { margin: 0 0 8px; color: var(--accent); font-size: clamp(15px, 0.3vw + 14px, 17px); font-weight: 600; line-height: 1.3; letter-spacing: 0; }

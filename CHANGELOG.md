@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04
+
+- Landing page: six of the seven drawings are now screenshots of Weather Insights itself, in laptop and phone frames, made from real sample weather for Nordic cities and real NASA satellite pictures by a capture script in `tools/screenshots/`. Live view keeps its drawing. ([spec 0014](docs/specs/0014-landing-screenshots.md))
+
 ## 2026-11-05
 
 - History: the satellite picture viewer opens on the newest saved picture instead of today's slot, whose picture isn't saved until after midnight; today's empty slots now say so. ([spec 0009](docs/specs/0009-satellite-pictures.md))
