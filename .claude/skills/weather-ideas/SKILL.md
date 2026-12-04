@@ -81,7 +81,7 @@ Score your two or three best candidates from 1 to 3 on each of these, and pick t
 
 Send exactly one email with the Resend connector, to the recipient and from the sender named in the task's own instructions. This file never holds an email address.
 - **subject:** `Weather Insights idea: <name>` (the name under 60 characters, in sentence case)
-- **body:** plain HTML, under about 250 words, no images or tracking. Use these sections, in this order:
+- **body:** plain HTML, under about 250 words plus the buttons, no images or tracking. Use these sections, in this order:
 
 ```html
 <p><strong>Idea.</strong> Two or three sentences on what the user sees and does.</p>
@@ -89,7 +89,35 @@ Send exactly one email with the Resend connector, to the recipient and from the 
 <p><strong>How it fits.</strong> The existing parts it builds on; any new data source (keyless or keyed, licence); any Supabase change (table, column, Edge Function, cron).</p>
 <p><strong>Size.</strong> Small, medium or large, and why, in one sentence. Score: value X, effort X, reuse X, evidence X.</p>
 <p><strong>First step.</strong> One line the owner could paste to start a spec, e.g. "Write a spec for …".</p>
+<p><strong>Build it?</strong></p>
+<table role="presentation" cellspacing="0" cellpadding="0"><tr>
+  <td style="background:#1a7f37;border-radius:6px;padding:10px 18px"><a href="YES_URL" style="color:#ffffff;text-decoration:none;font-weight:bold">Yes, build it</a></td>
+  <td style="width:12px"></td>
+  <td style="background:#6e7781;border-radius:6px;padding:10px 18px"><a href="NO_URL" style="color:#ffffff;text-decoration:none;font-weight:bold">No, skip it</a></td>
+</tr></table>
+<p style="font-size:12px;color:#6e7781">Each button opens a pre-filled GitHub issue. Press "Submit new issue" to confirm. Yes starts the automatic build.</p>
 ```
+
+**The two buttons.** Both are links to GitHub's new-issue page for `treefinderer/weather`, built like this:
+
+- `YES_URL` = `https://github.com/treefinderer/weather/issues/new?title=<T>&body=<B>` with title `Build: <name>`
+- `NO_URL` = the same, with title `Declined: <name>` and body `Declined from the daily idea email.`
+
+`<name>` is exactly the name in the email subject. Percent-encode title and body (spaces as `%20`, new lines as `%0A`). The Yes body is plain Markdown that the build agent will read as the brief, so make it complete but short (under about 1,500 characters before encoding):
+
+```
+<!-- weather-idea -->
+## Idea
+<the Idea section as plain text>
+## Why
+<the Why section, with its source links>
+## How it fits
+<the How it fits section>
+## Size
+<size and score>
+```
+
+Never put an email address, token or secret in either link.
 
 Before sending, check that the Why section links at least one page you opened today, or says that none could be opened. Add a last line, in small print, listing any hosts that failed to load, so the owner can allow them in the cloud environment's network settings.
 

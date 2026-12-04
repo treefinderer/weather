@@ -5,6 +5,17 @@ set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CHROME=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+# On Linux (e.g. a cloud session) fall back to a Chrome or Chromium on PATH, then to Playwright's download.
+if [ ! -x "$CHROME" ]; then
+  for c in google-chrome google-chrome-stable chromium chromium-browser; do
+    if command -v "$c" >/dev/null 2>&1; then CHROME=$(command -v "$c"); break; fi
+  done
+fi
+if [ ! -x "$CHROME" ]; then
+  for c in "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome; do
+    if [ -x "$c" ]; then CHROME=$c; fi
+  done
+fi
 PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 PROFILE=$(mktemp -d "${TMPDIR:-/tmp}/weather-chrome.XXXXXX")
 
