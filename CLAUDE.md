@@ -18,7 +18,9 @@ The `pages` GitHub Actions workflow deploys the frontend on every push to `main`
 
 - `index.html` (markup), `style.css` (all styles), `common.js` (shared helpers on `window.Wx`).
 - A new feature gets its own IIFE `.js` file, loaded after `common.js`, and shares only through `window.Wx`.
-- `assets/` holds the logo, favicon and illustrations (original SVG), `docs/design/` the design briefs.
+- `assets/` holds the logo, favicon and illustrations (original SVG). `assets/shots/` holds six Landing screenshots of Weather Insights (JPEG, an owner-approved exception, 2026-12-04), made from sample data by `tools/screenshots/capture.sh`. `tools/` is never published.
+
+  `docs/design/` holds the design briefs.
 - `supabase/migrations/` holds the SQL schema and RLS policies, `supabase/functions/` the Edge Functions.
 - Read only the files a change touches.
 
