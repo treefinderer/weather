@@ -132,6 +132,31 @@
           " · " + window.Wx.pic.CREDIT;
       }
     },
+    // Air quality (spec 0015), shared by the city cards and History. European AQI has no unit; PM2.5 is in µg/m³.
+    aqi: {
+      // The EEA bands by their highest AQI. The value is rounded first, so the number and the band always agree.
+      BANDS: [[20, "good", "Good"], [40, "fair", "Fair"], [60, "moderate", "Moderate"], [80, "poor", "Poor"],
+        [100, "very-poor", "Very poor"], [Infinity, "extremely-poor", "Extremely poor"]],
+      // { key, label } for an AQI, or null when there is none.
+      band(v) {
+        if (v == null || v === "" || !isFinite(v)) return null;
+        const n = Math.round(Number(v));
+        const hit = window.Wx.aqi.BANDS.find(([max]) => n <= max);
+        return { key: hit[1], label: hit[2] };
+      },
+      // The AQI as a whole number.
+      fmt: v => (v == null || v === "" || !isFinite(v) ? NONE : round(Number(v))),
+      // PM2.5 to one decimal: "8.4"; pm(v) adds the unit: "8.4 µg/m³".
+      num: v => (v == null || v === "" || !isFinite(v) ? NONE : (Math.round(Number(v) * 10) / 10).toFixed(1)),
+      pm(v) { const n = window.Wx.aqi.num(v); return n === NONE ? NONE : n + " µg/m³"; },
+      // The band's swatch, hidden from screen readers because the label is always shown as text next to it.
+      swatch(band) {
+        const s = document.createElement("span");
+        s.className = "aqi-swatch aqi-" + band.key;
+        s.setAttribute("aria-hidden", "true");
+        return s;
+      }
+    },
     // A readable label for an Open-Meteo WMO code or a MET Norway symbol code; null or unknown codes give "–".
     condition(code) {
       if (code == null) return NONE;

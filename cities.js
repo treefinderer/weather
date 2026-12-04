@@ -1,7 +1,7 @@
 // Your cities: search (Open-Meteo geocoding), follow up to 10 cities, remove them, and show each city's
 // latest day and night reading per source in the user's unit (spec 0002), its newest satellite picture (spec 0009)
-// and its Live view webcam block (spec 0010, built by webcam.js).
-// Uses Wx.supabase, Wx.user, Wx.unit, Wx.fmt, Wx.pic and Wx.webcam.
+// and its Live view webcam block (spec 0010, built by webcam.js), plus its latest air quality line (spec 0015).
+// Uses Wx.supabase, Wx.user, Wx.unit, Wx.fmt, Wx.pic, Wx.aqi and Wx.webcam.
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -29,7 +29,8 @@
     noReadings: "No readings yet. First reading at 12am/12pm local time.",
     noReading: "No reading yet",
     noPicture: "No satellite picture yet",
-    pictureFailed: "Picture unavailable"
+    pictureFailed: "Picture unavailable",
+    noAir: "Air quality: not recorded yet"
   };
 
   // --- State, reset whenever the signed-in user changes ---
@@ -41,6 +42,7 @@
   let pictures = {};         // city id -> its latest_pictures row
   let picStatus = {};        // city id -> "loading" | "failed" | "ready"
   let picUrls = {};          // storage path -> signed URL
+  let air = {};              // city id -> its latest_air_quality row, or null when none yet; no key while unknown or failed
   const media = new Map();   // city id -> its picture block, kept across re-renders so a unit change reloads no picture
   let results = [];          // the current suggestions, shaped like cities
   const adding = new Set();  // result ids with a follow_city call running
@@ -234,7 +236,42 @@
     const who = names.length > 1 ? (withTemp.length ? "Average of " : "") + names.join(" and ") : names[0];
     const slotLabel = SLOTS.find(([slot]) => slot === top.slot);
     box.appendChild(el("p", "city-caption", who + " · " + (slotLabel ? slotLabel[1] : top.slot) + ", " + day(top.local_date)));
+    // The air line compares its own date and slot with these.
+    box.dataset.date = top.local_date;
+    box.dataset.slot = top.slot;
     return box;
+  }
+  // "Air quality: [swatch] 32 · Fair · PM2.5 8.4 µg/m³" (spec 0015), plus a caption with the air row's slot and date when
+  // they differ from the weather summary's (ref). No nodes while the air query hasn't answered or failed.
+  function airLine(c, ref) {
+    const row = air[c.id];
+    if (row === undefined) return [];
+    if (!row) return [el("p", "city-air is-empty", MSG.noAir)];
+    const p = el("p", "city-air");
+    p.appendChild(el("span", "city-air-label", "Air quality:"));
+    p.appendChild(document.createTextNode(" "));
+    // The line can wrap only between its two parts.
+    const first = el("span", "city-air-part");
+    const band = Wx.aqi.band(row.european_aqi);
+    if (band) {
+      first.appendChild(Wx.aqi.swatch(band));
+      first.appendChild(el("span", "aqi-num", Wx.aqi.fmt(row.european_aqi)));
+      first.appendChild(document.createTextNode(" "));
+      first.appendChild(el("span", "city-air-sep", "·"));
+      first.appendChild(document.createTextNode(" " + band.label + " "));
+    } else {
+      first.appendChild(el("span", "city-air-none", "–"));
+      first.appendChild(document.createTextNode(" "));
+    }
+    first.appendChild(el("span", "city-air-sep", "·"));
+    p.appendChild(first);
+    p.appendChild(document.createTextNode(" "));
+    p.appendChild(el("span", "city-air-part", "PM2.5 " + Wx.aqi.pm(row.pm2_5_ugm3)));
+    const out = [p];
+    if (!ref || ref.date !== row.local_date || ref.slot !== row.slot) {
+      out.push(el("p", "city-caption city-air-caption", Wx.pic.when(row.local_date, row.slot)));
+    }
+    return out;
   }
   // The picture block (spec 0009), built once per city and updated in place.
   function mediaFor(c) {
@@ -299,11 +336,17 @@
     const rows = readings[c.id] || [];
     if (!rows.length) {
       li.appendChild(el("p", "lede", MSG.noReadings));
+      airLine(c, null).forEach(n => li.appendChild(n));
       li.appendChild(mediaFor(c));
       return withWebcam(li, c);
     }
     const sum = summary(rows);
-    if (sum) li.appendChild(sum);
+    if (sum) {
+      airLine(c, sum.dataset).forEach(n => sum.appendChild(n));
+      li.appendChild(sum);
+    } else {
+      airLine(c, null).forEach(n => li.appendChild(n));
+    }
     li.appendChild(mediaFor(c));
     const slots = el("div", "slots");
     SLOTS.forEach(([slot, slotLabel]) => {
@@ -351,6 +394,7 @@
   // --- Loading ---
   const READING_COLS = "city_id, source, slot, local_date, temperature_c, feels_like_c, humidity_pct, wind_speed_ms, precipitation_mm, weather_code";
   const PICTURE_COLS = "city_id, local_date, slot, layer, bbox, storage_path";
+  const AIR_COLS = "city_id, local_date, slot, european_aqi, pm2_5_ugm3";
   const WEBCAM_COLS = ["webcam_id", "webcam_title", "webcam_page_url", "webcam_player_url", "webcam_status"];
 
   function reset(user) {
@@ -362,6 +406,7 @@
     pictures = {};
     picStatus = {};
     picUrls = {};
+    air = {};
     media.clear();
     if (Wx.webcam) Wx.webcam.clear();
     results = [];
@@ -379,8 +424,9 @@
     if (!uid || !sb) return;
     state = "loading";
     renderAll();
-    // Pictures are optional: their query runs alongside, and its failure never blocks the list.
+    // Pictures and air quality are optional: their queries run alongside, and their failure never blocks the list.
     const pics = request(() => sb.from("latest_pictures").select(PICTURE_COLS));
+    const airQ = request(() => sb.from("latest_air_quality").select(AIR_COLS));
     const userCities = cols => request(() => sb.from("user_cities").select("city_id, added_at, cities(id, name, admin1, country, lat, lon, timezone" + cols + ")")
       .eq("user_id", uid).order("added_at", { ascending: true }));
     let [uc, lr] = await Promise.all([
@@ -411,7 +457,24 @@
     cities.forEach(c => { picStatus[c.id] = "loading"; });
     state = "ready";
     renderAll();
-    applyPictures(g, cities.map(c => c.id), await pics);
+    const ids = cities.map(c => c.id);
+    airQ.then(res => applyAir(g, ids, res));
+    applyPictures(g, ids, await pics);
+  }
+
+  // Stores a latest_air_quality reply for these cities and re-renders the cards. A failed reply (including a missing
+  // table before the 0007 migration) changes nothing, so those cards show no air line.
+  function applyAir(g, ids, res) {
+    if (g !== gen || !res || res.error) return;
+    const got = {};
+    (Array.isArray(res.data) ? res.data : []).forEach(r => { if (r) got[Number(r.city_id)] = r; });
+    let changed = false;
+    ids.forEach(id => {
+      if (!follows(id)) return;
+      air[id] = got[id] || null;
+      changed = true;
+    });
+    if (changed) renderCards();
   }
 
   // Stores a latest_pictures reply for these cities, then signs their files in one batch call and updates the blocks.
@@ -586,6 +649,14 @@
     $("city-query").focus();
     loadReadings(r.id);
     loadPicture(r.id);
+    loadAir(r.id);
+  }
+
+  // A newly added city's latest air quality row, which exists when someone else already follows the city.
+  async function loadAir(id) {
+    const g = gen;
+    const res = await request(() => Wx.supabase.from("latest_air_quality").select(AIR_COLS).eq("city_id", id));
+    applyAir(g, [id], res);
   }
 
   // A newly added city's newest picture, which exists when someone else already follows the city.
@@ -631,6 +702,7 @@
     if (Wx.webcam) Wx.webcam.forget(c.id);
     delete pictures[c.id];
     delete picStatus[c.id];
+    delete air[c.id];
     renderAll();
     setMsg("cities-msg", "Removed " + c.name + ".", "ok");
     const next = cities[i] || cities[cities.length - 1];

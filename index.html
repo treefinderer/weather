@@ -256,7 +256,7 @@
         </select>
       </div>
       <div class="history-source-field">
-        <fieldset class="history-source" id="history-source" aria-describedby="history-source-hint">
+        <fieldset class="history-source" id="history-source" aria-describedby="history-source-hint history-air-hint">
           <legend>Source</legend>
           <div class="segmented segmented-3">
             <label><input type="radio" name="history-source" value="avg" checked> Average</label>
@@ -265,6 +265,7 @@
           </div>
         </fieldset>
         <p class="hint" id="history-source-hint">Average of the sources available for each reading.</p>
+        <p class="hint" id="history-air-hint" hidden>Air quality is from Open-Meteo for every source.</p>
       </div>
       <fieldset class="history-custom" id="history-custom" hidden>
         <legend>Custom range (local dates)</legend>
@@ -311,6 +312,14 @@
             <button type="button" class="btn-secondary" id="history-pic-newer">Newer</button>
           </div>
         </section>
+        <section class="chart-card" id="history-air-card" aria-labelledby="history-air-title" hidden>
+          <div class="chart-head">
+            <h3 id="history-air-title">Air quality (European AQI)</h3>
+            <p class="chart-legend" id="history-air-legend" aria-hidden="true"><span class="legend-item legend-day"><span class="legend-glyph"></span>Day (12pm)</span><span class="legend-item legend-night"><span class="legend-glyph"></span>Night (12am)</span></p>
+          </div>
+          <div class="chart-box" id="history-air-box"><canvas id="history-air-chart" role="img"></canvas></div>
+          <p class="chart-empty" id="history-air-empty" hidden>No air quality index recorded for this period.</p>
+        </section>
         <section class="chart-card" id="history-avg-card" aria-labelledby="history-avg-title" hidden>
           <div class="chart-head">
             <h3 id="history-avg-title">Averages</h3>
@@ -321,6 +330,7 @@
       </div>
       <div class="history-table-card">
         <h3 id="history-table-title">Daily readings</h3>
+        <p class="hint" id="history-air-msg" role="status" hidden>Air quality couldn't be loaded.</p>
         <div class="table-wrap" role="region" aria-label="History table" tabindex="0">
           <table class="history-table" id="history-table"></table>
         </div>
@@ -505,6 +515,7 @@
 <footer class="footer">
   <div class="footer-inner">
     <p>Weather data from <a href="https://open-meteo.com/">Open-Meteo</a> and <a href="https://api.met.no/">MET Norway</a>. Weather Insights records past readings; it doesn't forecast.</p>
+    <p>Air quality from <a href="https://open-meteo.com/">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), using <a href="https://atmosphere.copernicus.eu/">Copernicus Atmosphere Monitoring Service</a> data.</p>
     <p>Imagery: <a href="https://www.earthdata.nasa.gov/gibs">NASA GIBS / EOSDIS</a></p>
     <p>Webcams provided by <a href="https://www.windy.com/">windy.com</a> - <a href="https://www.windy.com/webcams/add">add new webcam</a></p>
     <p><a href="https://github.com/treefinderer/weather">Source code on GitHub</a></p>

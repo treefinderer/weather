@@ -1,7 +1,8 @@
 // Weather history: one city's daily day and night readings for a chosen period and source, as a table, a temperature
 // graph, period averages and summary tiles, in the user's unit (specs 0003 and 0007), with a satellite picture viewer linked
-// to the graph and the table (spec 0009). Opened by #history/<cityId>/<period>/<source> hashes.
-// Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition and Wx.pic, plus the global Chart (Chart.js 4).
+// to the graph and the table (spec 0009), and air quality columns, chart and peak tile (spec 0015).
+// Opened by #history/<cityId>/<period>/<source> hashes.
+// Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic and Wx.aqi, plus the global Chart (Chart.js 4).
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -20,6 +21,7 @@
     ["wind_speed_ms", "Wind", "wind"], ["precipitation_mm", "Precipitation", "rain"], ["weather_code", "Conditions", null]];
   const COLS = "source, slot, local_date, temperature_c, feels_like_c, humidity_pct, wind_speed_ms, precipitation_mm, weather_code";
   const PIC_COLS = "local_date, slot, layer, bbox, storage_path";
+  const AIR_COLS = "local_date, slot, european_aqi, pm2_5_ugm3";
   const PIC_MAX_AGE_MS = 50 * 60e3; // signed URLs last an hour, so older ones are made again on the next load
   // Auth screens that take the place of the city list; while one shows, the history view is hidden too.
   const OTHER_SCREENS = ["loading", "unavailable", "landing", "signin", "signup", "forgot", "reset", "settings"];
@@ -55,6 +57,11 @@
   const viewer = { frame: $("history-pic-frame"), text: $("history-pic-empty"), img: null, marker: null };
   let viewerKey = null;      // the picture in the viewer ("path|url"), so re-renders don't reload it
   let viewerFailed = false;  // that picture failed to load
+  let airCache = {};         // "cityId|from|to" -> air_quality rows; only successful loads are kept, so a failure is retried
+  let air = null;            // the period on show: { status: "loading" | "ready" | "no-table" | "failed", rows }
+  let airKey = "";           // the period air belongs to
+  let airSeq = 0;            // bumped by every air load and reset, so an older reply is dropped
+  let rowsKey = "";          // the period of rows, "cityId|from|to"
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -188,6 +195,49 @@
     return { data: all };
   }
 
+  // The period's air quality rows (spec 0015), paged like the readings. Rejects nothing: errors come back as { error }.
+  async function fetchAir(sb, cityId, from, to) {
+    const seen = new Set();
+    const all = [];
+    for (let p = 0; p < MAX_PAGES; p++) {
+      const start = p * PAGE_SIZE;
+      const res = await request(() => sb.from("air_quality").select(AIR_COLS).eq("city_id", cityId)
+        .gte("local_date", from).lte("local_date", to)
+        .order("local_date", { ascending: false }).order("slot", { ascending: true })
+        .range(start, start + PAGE_SIZE - 1));
+      if (res.error) return { error: res.error };
+      const got = Array.isArray(res.data) ? res.data : [];
+      got.forEach(r => {
+        const k = r && r.slot + "|" + r.local_date;
+        if (k && !seen.has(k)) { seen.add(k); all.push(r); }
+      });
+      if (got.length < PAGE_SIZE) break;
+    }
+    return { data: all };
+  }
+  // PostgREST's "table not found" (PGRST205) or Postgres's undefined_table (42P01): the 0007 migration hasn't run.
+  const missingTable = e => !!e && (e.code === "PGRST205" || e.code === "42P01");
+  // Starts the period's air load unless it is cached or already running. It never holds up the rest of the page:
+  // the air parts show when the reply arrives. A failed load isn't cached, so the next load of the period retries.
+  function startAir(sb, cityId, rg, key) {
+    if (airCache[key]) { air = { status: "ready", rows: airCache[key] }; airKey = key; return; }
+    if (airKey === key && air && air.status === "loading") return;
+    const n = ++airSeq;
+    air = { status: "loading", rows: [] };
+    airKey = key;
+    fetchAir(sb, cityId, rg.from, rg.to).then(res => {
+      if (n !== airSeq) return;
+      if (!res.error) airCache[key] = res.data;
+      if (airKey !== key) return;
+      air = res.error ? { status: missingTable(res.error) ? "no-table" : "failed", rows: [] } : { status: "ready", rows: res.data };
+      if (view === "ready") render();
+    });
+  }
+  const airShown = () => (air && airKey === rowsKey ? air : null);
+  // Air columns, hint and caption show once the table is known to exist: loaded, or failed for another reason.
+  const airStatus = () => { const a = airShown(); return a ? a.status : "loading"; };
+  const airAvailable = () => airStatus() === "ready" || airStatus() === "failed";
+
   // The period's pictures and one batch of signed URLs. A failure leaves the history as it is: the viewer then shows
   // "Picture unavailable" for the pictures it knows of (all of them when the list itself failed).
   async function fetchPictures(sb, cityId, from, to) {
@@ -244,6 +294,7 @@
     range = rg;
     renderControls();
     const key = r.cityId + "|" + rg.from + "|" + rg.to;
+    startAir(sb, r.cityId, rg, key);
     const freshPics = picCache[key] && Date.now() - picCache[key].at < PIC_MAX_AGE_MS;
     if (!cache[key]) {
       setView("loading");
@@ -258,6 +309,7 @@
       picCache[key] = pr;
     }
     rows = cache[key];
+    rowsKey = key;
     pics = picCache[key];
     if (key !== selKey) { selKey = key; sel = null; }
     // A new period or source starts on the first table page; a unit change or a reopen keeps the page.
@@ -271,9 +323,14 @@
     cache = {};
     picCache = {};
     pics = null;
+    airCache = {};
+    air = null;
+    airKey = "";
+    airSeq++;
     sel = null;
     selKey = "";
     rows = null;
+    rowsKey = "";
     range = null;
     page = 0;
     pageKey = "";
@@ -283,22 +340,31 @@
   }
 
   // --- Values ---
-  // Groups rows by date and lists every date from the newest with a reading or a picture back to the oldest, newest first.
-  // pic holds the period's pictures by date and slot.
-  function group(list, picRows) {
-    const by = {}, pic = {};
+  // Groups rows by date and lists every date from the newest with a reading, a picture or an air row back to the oldest,
+  // newest first. pic holds the period's pictures and aq its air quality rows, by date and slot.
+  function group(list, picRows, airRows) {
+    const by = {}, pic = {}, aq = {};
     (list || []).forEach(r => {
       if (!r || !SOURCES[r.source] || r.source === "avg" || (r.slot !== "day" && r.slot !== "night") || !parseIso(r.local_date)) return;
       const d = by[r.local_date] || (by[r.local_date] = {});
       (d[r.source] = d[r.source] || {})[r.slot] = r;
     });
     (picRows || []).forEach(p => { (pic[p.local_date] = pic[p.local_date] || {})[p.slot] = p; });
-    const keys = Object.keys(by).concat(Object.keys(pic)).sort();
+    (airRows || []).forEach(a => {
+      if (a && (a.slot === "day" || a.slot === "night") && parseIso(a.local_date)) (aq[a.local_date] = aq[a.local_date] || {})[a.slot] = a;
+    });
+    const keys = Object.keys(by).concat(Object.keys(pic), Object.keys(aq)).sort();
     const dates = [];
     if (keys.length) for (let d = keys[keys.length - 1]; d >= keys[0]; d = addDays(d, -1)) dates.push(d);
-    return { by, pic, dates };
+    return { by, pic, aq, dates };
   }
-  const groupShown = () => group(rows, pics && pics.rows);
+  const groupShown = () => group(rows, pics && pics.rows, airStatus() === "ready" ? airShown().rows : null);
+  // One air value of one slot, or null.
+  function airValue(g, d, slot, field) {
+    const a = g.aq && g.aq[d] && g.aq[d][slot];
+    const v = a ? a[field] : null;
+    return v == null || v === "" || !isFinite(v) ? null : Number(v);
+  }
   // The viewer's steps: every date and slot with a reading from any source or a picture, oldest first (night, then day).
   function steps(g) {
     const out = [];
@@ -346,6 +412,7 @@
     $("history-period").value = custom ? "custom" : route.period;
     sourceRadios().forEach(r => { r.checked = r.value === route.source; });
     setHidden($("history-source-hint"), route.source !== "avg");
+    setHidden($("history-air-hint"), !airAvailable());
     setHidden($("history-custom"), !custom);
     // While the panel is open its typed dates are kept (a source change mustn't reset them).
     const cr = customOpen ? null : customRange(route.period);
@@ -378,6 +445,8 @@
     const list = steps(g);
     if (stepIndex(list, sel) < 0) sel = defaultStep(list, g);
     shown = { g, steps: list, dates: g.dates.slice().reverse() };
+    if (route) setHidden($("history-air-hint"), !airAvailable());
+    setHidden($("history-air-msg"), airStatus() !== "failed");
     renderStats(g);
     renderTable(g);
     renderCharts(g);
@@ -417,6 +486,34 @@
       if (caption) li.appendChild(el("p", "stat-caption", caption));
       list.appendChild(li);
     });
+    if (airStatus() === "ready") list.appendChild(airTile(g));
+  }
+  // "Air quality peak" (spec 0015): the highest daily peak AQI, where a day's peak is the higher of its two values.
+  // The same value at 12am and 12pm gives Day; equal peaks on different dates give the newest (dates are newest first).
+  function airTile(g) {
+    let best = null, bestDate = null, bestSlot = null;
+    g.dates.forEach(d => {
+      const dv = airValue(g, d, "day", "european_aqi"), nv = airValue(g, d, "night", "european_aqi");
+      if (dv == null && nv == null) return;
+      const slot = nv != null && (dv == null || nv > dv) ? "night" : "day";
+      const v = slot === "day" ? dv : nv;
+      if (best == null || v > best) { best = v; bestDate = d; bestSlot = slot; }
+    });
+    const li = el("li", "stat stat-air");
+    li.appendChild(el("p", "stat-label", "Air quality peak"));
+    const value = el("p", "stat-value" + (best == null ? " stat-none" : ""), Wx.aqi.fmt(best));
+    const band = Wx.aqi.band(best);
+    if (band) {
+      const tag = el("span", "stat-band");
+      tag.appendChild(Wx.aqi.swatch(band));
+      tag.appendChild(el("span", "", band.label));
+      value.appendChild(document.createTextNode(" "));
+      value.appendChild(tag);
+    }
+    li.appendChild(value);
+    const slotLabel = bestSlot && SLOTS.find(([slot]) => slot === bestSlot)[1];
+    li.appendChild(el("p", "stat-caption", best == null ? "Not recorded yet" : Wx.fmt.day(bestDate) + ", " + slotLabel));
+    return li;
   }
 
   function renderTable(g) {
@@ -427,7 +524,9 @@
     const onPage = g.dates.slice(first, first + TABLE_ROWS);
     const table = $("history-table");
     table.textContent = "";
-    table.appendChild(el("caption", "visually-hidden", "Daily readings, " + SOURCES[source] + ", newest first"));
+    const withAir = airAvailable();
+    table.appendChild(el("caption", "visually-hidden", "Daily readings, " + SOURCES[source] + ", newest first" +
+      (withAir ? ". Air quality from Open-Meteo." : "")));
     const head = el("thead");
     const top = el("tr");
     const dateTh = el("th", "date", "Date");
@@ -438,13 +537,21 @@
     SLOTS.forEach(([, label]) => {
       const th = el("th", "slot-start", label);
       th.scope = "colgroup";
-      th.colSpan = FIELDS.length;
+      th.colSpan = FIELDS.length + (withAir ? 2 : 0);
       top.appendChild(th);
       FIELDS.forEach(([, name], i) => {
         const h = el("th", i ? "" : "slot-start", name);
         h.scope = "col";
         sub.appendChild(h);
       });
+      if (!withAir) return;
+      const aqiTh = el("th", "", "AQI");
+      aqiTh.scope = "col";
+      sub.appendChild(aqiTh);
+      const pmTh = el("th", "", "PM2.5 ");
+      pmTh.scope = "col";
+      pmTh.appendChild(el("span", "th-unit", "µg/m³"));
+      sub.appendChild(pmTh);
     });
     head.appendChild(top);
     head.appendChild(sub);
@@ -453,6 +560,8 @@
     onPage.forEach(d => {
       const tr = el("tr");
       tr.dataset.date = d;
+      // A date with only an air row isn't a viewer step, so its cells don't look clickable.
+      if (!g.by[d] && !g.pic[d]) tr.classList.add("is-air-only");
       const th = el("th", "date", Wx.fmt.day(d));
       th.scope = "row";
       tr.appendChild(th);
@@ -462,6 +571,7 @@
           td.dataset.slot = slot;
           tr.appendChild(td);
         });
+        if (withAir) airCells(g, d, slot).forEach(td => tr.appendChild(td));
       });
       body.appendChild(tr);
     });
@@ -470,6 +580,20 @@
     $("history-newer").disabled = page === 0;
     $("history-older").disabled = page >= pages - 1;
     markTable();
+  }
+  // The AQI cell ("[swatch] 32 Fair", the label as text) and the PM2.5 cell ("8.4") of one slot; missing values show "–".
+  function airCells(g, d, slot) {
+    const aqi = airValue(g, d, slot, "european_aqi"), band = Wx.aqi.band(aqi);
+    const a = el("td", "aqi-cell", band ? undefined : NONE);
+    if (band) {
+      a.appendChild(Wx.aqi.swatch(band));
+      a.appendChild(el("span", "aqi-num", Wx.aqi.fmt(aqi)));
+      a.appendChild(document.createTextNode(" " + band.label));
+    }
+    const pm = el("td", "pm-cell", Wx.aqi.num(airValue(g, d, slot, "pm2_5_ugm3")));
+    a.dataset.slot = slot;
+    pm.dataset.slot = slot;
+    return [a, pm];
   }
   // Outlines the selected date's Day or Night cells, when that row is on this page.
   function markTable() {
@@ -658,6 +782,7 @@
     setHidden($("history-charts-msg"), usable);
     setHidden($("history-temp-card"), !usable);
     setHidden($("history-avg-card"), !usable || len <= 31);
+    setHidden($("history-air-card"), !usable || airStatus() !== "ready");
     if (!usable) return;
     const c = colors();
     try {
@@ -667,6 +792,7 @@
       const day = temps("day"), night = temps("night");
       tempChart = draw($("history-temp-chart"), lineConfig(dates.map(Wx.fmt.day), day, night, c, false, true),
         summary("Day and night temperature", day, night));
+      if (airStatus() === "ready") airChart(g, dates, c);
 
       // Period averages: weeks from Monday up to 120 days, calendar months beyond, over the whole period.
       if (len > 31) {
@@ -693,7 +819,38 @@
       setHidden($("history-charts-msg"), false);
       setHidden($("history-temp-card"), true);
       setHidden($("history-avg-card"), true);
+      setHidden($("history-air-card"), true);
     }
+  }
+  // The air quality chart (spec 0015): day and night European AQI over the table's dates, y from 0 with grid lines on
+  // the band edges. With no AQI in the period, a short text takes the place of the canvas.
+  function airChart(g, dates, c) {
+    const aqi = slot => dates.map(d => airValue(g, d, slot, "european_aqi"));
+    const day = aqi("day"), night = aqi("night");
+    const has = day.concat(night).some(v => v != null);
+    setHidden($("history-air-box"), !has);
+    setHidden($("history-air-legend"), !has);
+    setHidden($("history-air-empty"), has);
+    if (!has) return;
+    const config = lineConfig(dates.map(Wx.fmt.day), day, night, c, false);
+    const y = config.options.scales.y;
+    y.min = 0;
+    y.suggestedMax = 60;
+    y.ticks = Object.assign({}, y.ticks, { stepSize: 20, callback: v => String(v) });
+    delete y.ticks.maxTicksLimit;
+    // The tooltip names the band, so it doesn't rely on colour: "Day (12pm): 32 Fair".
+    config.options.plugins.tooltip.callbacks = {
+      label: ctx => {
+        const band = Wx.aqi.band(ctx.parsed.y);
+        return ctx.dataset.label + ": " + Wx.aqi.fmt(ctx.parsed.y) + (band ? " " + band.label : "");
+      }
+    };
+    const spread = list => {
+      const v = list.filter(x => x != null);
+      return v.length ? Wx.aqi.fmt(Math.min(...v)) + " to " + Wx.aqi.fmt(Math.max(...v)) : "not recorded";
+    };
+    draw($("history-air-chart"), config, "European AQI, " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) +
+      ". Day " + spread(day) + ", night " + spread(night) + ".");
   }
 
   // --- Controls ---
