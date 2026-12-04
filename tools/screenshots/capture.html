@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather Insights screenshot</title>
+<style>
+/* Capture page (spec 0014, design brief docs/design/0014-landing-screenshots.md): one tile the size of the small file,
+   with plain device frames holding the real app, scaled. Never published (tools/ isn't staged by pages.yml). */
+html, body { margin: 0; overflow: hidden; }
+body { position: relative; width: 100vw; height: 100vh; }
+.tile { position: absolute; inset: 0; }
+.tile::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 60% 55% at 50% 45%, rgba(255,255,255,0.22), rgba(255,255,255,0) 70%); }
+.dev { position: absolute; background: #1d1d1f; box-shadow: 0 0 0 1px #3a3a3c, inset 0 0 0 1px rgba(255,255,255,0.08), 0 24px 48px -12px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.25); }
+.screen { position: absolute; overflow: hidden; background: #fff; }
+.screen iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
+.glare { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(135deg, rgba(255,255,255,0.05) 0, rgba(255,255,255,0) 45%); }
+.cam { position: absolute; border-radius: 50%; background: #0b0b0c; box-shadow: 0 0 0 1px #3a3a3c; transform: translate(-50%, -50%); }
+.base { position: absolute; height: 13px; border-radius: 0 0 12px 12px; background: linear-gradient(to bottom, #f5f5f7 0, #d2d2d7 2px, #c7c7cc 60%, #8e8e93 100%); box-shadow: 0 10px 18px -6px rgba(0,0,0,0.4); }
+.notch { position: absolute; top: 0; left: 50%; width: 96px; height: 4px; margin-left: -48px; border-radius: 0 0 5px 5px; background: #a1a1a6; }
+</style>
+</head>
+<body>
+<script src="capture.js"></script>
+</body>
+</html>
