@@ -586,3 +586,88 @@ million input tokens and 34,868 per million output tokens. A signed-in question 
 block is roughly 2,000 input tokens and up to 300 output tokens, so about 8 to 19 neurons; a visitor question is less.
 The function logs `prompt_tokens`, `completion_tokens` and an estimated `neurons_est` for each call, so you can tune
 `CHAT_GLOBAL_DAILY_LIMIT` from real numbers. Past the allowance, questions fail with "unavailable" and are refunded.
+
+## Spec 0015: air quality (owner checklist)
+
+**Before you start:** the 0002 migration must be applied and the `collect` function deployed and running (0002 steps
+1 to 7). Spec 0015 needs no new secret and no new cron job: Open-Meteo Air Quality is keyless, and the existing hourly
+`collect` job does the work.
+
+Do these in order, after the 0015 branch is merged, in the Supabase dashboard. The site works before, between and
+after them, and so does the redeployed collector if step 2 happens first (it then skips air quality quietly).
+
+### 1. Run the migration
+
+SQL Editor → New query. Paste the whole contents of `supabase/migrations/0007_air_quality.sql` and click Run.
+It creates the `air_quality` table with its RLS policy `air_quality_select_followed` and the `latest_air_quality`
+view.
+
+### 2. Redeploy the collect function
+
+Edge Functions → collect → Code (or Edit). Replace `index.ts` with the new `supabase/functions/collect/index.ts` and
+`logic.ts` with the new `supabase/functions/collect/logic.ts`, then click Deploy. Leave out `logic_test.ts` and
+`fixtures/`. Afterwards, check that "Enforce JWT verification" is still **off** in the function's Details.
+
+**CLI alternative:** `npx supabase functions deploy collect --no-verify-jwt --project-ref <project-ref> --use-api`
+
+### 3. Secrets and cron
+
+None. Nothing to add.
+
+### 4. RLS checks
+
+SQL Editor. Run each block on its own. Replace `<uid>` with your user id (Authentication → Users) and `<city>` with
+one of your followed city ids.
+
+```sql
+-- a) anon can't read: each select must fail with "permission denied"
+begin; set local role anon; select count(*) from public.air_quality; rollback;
+begin; set local role anon; select count(*) from public.latest_air_quality; rollback;
+-- b) a signed-in user sees only followed cities: must return 0
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+select count(*) from public.air_quality a
+  where not exists (select 1 from public.user_cities uc where uc.city_id = a.city_id and uc.user_id = '<uid>');
+rollback;
+-- c) writes are rejected: each statement, in its own block, must fail with "permission denied"
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+insert into public.air_quality (city_id, local_date, slot, observed_at) values (<city>, current_date, 'day', now());
+rollback;
+-- repeat c) with:  update public.air_quality set european_aqi = 1;   and:  delete from public.air_quality;
+```
+
+Check b) after air rows exist for a city you don't follow, or have a second account follow another city first.
+
+### 5. Check it works
+
+1. **Reply shape.** Run the function by hand as in the 0002 checks (step 7.2). The reply now also has `air_due`,
+   `air_inserted` and `air_skipped` (`air_due = air_inserted + air_skipped +` air failures). They're 0 unless a
+   followed city is in its local 12am or 12pm window.
+2. **Rows.** After the next 12am or 12pm local run for a followed city:
+   ```sql
+   select c.name, a.local_date, a.slot, a.european_aqi, a.pm2_5_ugm3, a.pm10_ugm3, a.fetched_at
+   from air_quality a join cities c on c.id = a.city_id
+   order by a.fetched_at desc limit 5;
+   ```
+   Each city has at most one row per date and slot, and the collect reply has `air_inserted` > 0.
+3. **Failures.** An air request that failed appears in the reply's `failed` list with `"source":"air-quality"`, and
+   the collect logs show the reason. Weather readings and pictures are stored as usual, and the next hourly run in the
+   same window tries again. Before step 1, the air step is skipped with no request and no `failed` entry.
+4. **The app.** Sign in: each city card shows "Air quality: not recorded yet" until its first row, then a line such
+   as "Air quality: 32 · Fair · PM2.5 8.4 µg/m³". History adds AQI and PM2.5 columns, an "Air quality (European AQI)"
+   chart and an "Air quality peak" tile.
+
+### Request budget
+
+One extra Open-Meteo request per due city per slot, so 2 per city per day, about 20 a day for 10 cities. That is far
+inside Open-Meteo's free limit. `european_aqi` is returned worldwide: outside Europe the API falls back to the global
+CAMS model (checked for New York, Tokyo and São Paulo on 2026-12-04).
+
+### Collector unit tests (run by hand)
+
+The air quality tests are in the same file as the other collector tests (see "Collector unit tests" under 0002):
+
+```sh
+deno test --allow-read supabase/functions/collect/logic_test.ts
+```

@@ -16,7 +16,9 @@
     invalid: { name: "AuthApiError", message: "Invalid login credentials", status: 400, code: "invalid_credentials" },
     unconfirmed: { name: "AuthApiError", message: "Email not confirmed", status: 400, code: "email_not_confirmed" },
     duplicate: { message: 'duplicate key value violates unique constraint "user_cities_pkey"', code: "23505", details: null, hint: null },
-    cityLimit: { message: "city_limit", code: "P0001", details: null, hint: "A user can follow up to 10 cities." }
+    cityLimit: { message: "city_limit", code: "P0001", details: null, hint: "A user can follow up to 10 cities." },
+    // PostgREST's reply for a table that doesn't exist yet (spec 0015, before the 0007 migration).
+    noTable: { message: "Could not find the table 'public.air_quality' in the schema cache", code: "PGRST205", details: null, hint: null }
   };
   // Open-Meteo geocoding replies (spec 0002), for mock.fetch[GEO_URL]. The last "par" result has no timezone, so the page drops it.
   const GEO_URL = "https://geocoding-api.open-meteo.com/v1/search";
@@ -47,11 +49,14 @@
   //                 Unscripted methods reply { data: null, error: null }.
   //   sb.config     the page's window.WX_CONFIG; sb.loaded = false simulates the CDN script failing to load.
   //   fireAuth(event, session) calls the page's onAuthStateChange listeners.
+  //   Air quality (spec 0015): "latest_air_quality.select" and "air_quality.select" default to a missing-table error
+  //   (SB_ERR.noTable), the state before the 0007 migration, in which the page looks exactly as it did before 0015.
   //   Readings are paged with range(); script them with sb.replies["readings.select"] = pages(rows), and the history
   //   view's city with sb.replies["cities.select"] = { data: cityRow or null, error } (its chain ends with maybeSingle).
   let sb = null;
   function resetSupabase() {
-    sb = { calls: [], replies: {}, listeners: [], loaded: true,
+    sb = { calls: [], replies: { "latest_air_quality.select": { data: null, error: SB_ERR.noTable }, "air_quality.select": { data: null, error: SB_ERR.noTable } },
+      listeners: [], loaded: true,
       config: { supabaseUrl: "https://mock.supabase.co", supabaseAnonKey: "mock-anon-key" } };
   }
   resetSupabase();
@@ -974,7 +979,8 @@
       ok("5 footer links " + href + " on Landing", links().includes(href) && visible(doc.querySelector('footer a[href="' + href + '"]')));
     }
     await signedIn();
-    ok("5 footer visible on signed-in screens", visible(doc.querySelector("footer")) && links().length === 6);
+    // Spec 0015 adds the air quality credit's three links.
+    ok("5 footer visible on signed-in screens", visible(doc.querySelector("footer")) && links().length === 9);
     $("settings-open").click();
     ok("5 footer visible on Settings", visible(doc.querySelector("footer")));
 
@@ -1368,7 +1374,7 @@
       byCanvas("history-temp-chart").config.data.datasets[0].borderDash.length === 0);
 
     // 9. Table card
-    const tcard = $("history-table-title").parentElement, wrap = doc.querySelector(".table-wrap"), note = tcard.querySelector(".hint");
+    const tcard = $("history-table-title").parentElement, wrap = doc.querySelector(".table-wrap"), note = tcard.querySelector(".hint:not(#history-air-msg)");
     ok("9 card holds title, wrap and note in order", tcard.contains(wrap) && !!note && before($("history-table-title"), wrap) && before(wrap, note));
     ok("9 pager follows the card", tcard.nextElementSibling === doc.querySelector(".history-pager"));
     const dc = doc.querySelector("#history-table tbody .date");
@@ -1906,8 +1912,8 @@
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
     eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012)", scripts.length, 10);
     const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
-    eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011)", hosts.join(","),
-      "api.met.no,cdn.jsdelivr.net,fonts.googleapis.com,fonts.gstatic.com,github.com,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
+    eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015)", hosts.join(","),
+      "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,github.com,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
     const js = (await Promise.all(["common.js", "cities.js", "history.js"].map(f => fetch("../" + f, { cache: "no-store" }).then(r => r.text())))).join("\n");
     ok("12 no GIBS host in browser code (images come from Storage)", !/gibs\.earthdata/.test(js) && !/gibs\.earthdata/.test(html));
     ok("12 no service-role key in browser code", !/service_role|SERVICE_ROLE/.test(js));
@@ -2159,7 +2165,7 @@
     ok("4 footer has the NASA credit", fp.includes("Imagery: NASA GIBS / EOSDIS") && hrefs(doc.querySelector("footer")).includes(NASA));
     ok("4 footer has the Windy credit with both links", fp.includes("Webcams provided by windy.com - add new webcam") &&
       [...doc.querySelectorAll("footer a")].filter(a => a.closest("p").textContent.includes("Webcams")).map(a => a.getAttribute("href")).join(",") === WINDY + "," + WADD);
-    eq("4 footer has 6 links", doc.querySelectorAll("footer a").length, 6);
+    eq("4 footer has 9 links (spec 0015 adds the air quality credit's 3)", doc.querySelectorAll("footer a").length, 9);
     const lt = doc.querySelector("#screen-landing").innerText;
     ok("4 NASA and Windy named only in the credits", [...doc.querySelectorAll("#screen-landing *")].filter(e => e.children.length === 0 && /nasa|windy/i.test(e.textContent)).every(e => e.closest(".feature-credit")));
     ok("4 no NASA or Windy picture on Landing", ![...doc.querySelectorAll("#screen-landing img")].some(i => /nasa|windy/i.test(i.getAttribute("src"))));
@@ -2708,9 +2714,263 @@
     ok("11 deno logic_test.ts exists (not run here: Deno isn't installed)", (await fetch("../supabase/functions/chat/logic_test.ts", { cache: "no-store" })).ok);
   }
 
+  // Air quality history (spec 0015, criteria 1 and 4-12 in the browser; 2 and 3 are Deno tests, 1's SQL checks need a live project)
+  async function airQuality() {
+    const U = { id: "u1", email: "ann@example.com" };
+    const PARIS = { id: 5, name: "Paris", admin1: "Île-de-France", country: "France", lat: 48.85, lon: 2.35, timezone: "Europe/Paris" };
+    const OTHER = { message: "permission denied for table air_quality", code: "42501", details: null, hint: null };
+    const css = await (await fetch("../style.css", { cache: "no-store" })).text();
+    const html = await (await fetch("../index.html", { cache: "no-store" })).text();
+    const sql = await (await fetch("../supabase/migrations/0007_air_quality.sql", { cache: "no-store" })).text();
+    const settle = () => wait(150);
+    const norm = t => t.replace(/\s+/g, " ").trim();
+    const visible = e => !!e && e.getClientRects().length > 0;
+    const cityRow = id => ({ city_id: id, added_at: "2026-10-01T00:00:00Z", cities: Object.assign({}, PARIS, { id }) });
+    const lr = (id, slot, d, t) => ({ city_id: id, source: "open-meteo", slot, local_date: d, temperature_c: t, feels_like_c: null,
+      humidity_pct: 60, wind_speed_ms: 5, precipitation_mm: 0.4, weather_code: null });
+    const aq = (slot, d, aqi, pm, o) => Object.assign({ city_id: 5, local_date: d, slot, european_aqi: aqi, pm2_5_ugm3: pm }, o);
+
+    // --- 1. Migration text ---
+    ok("1 air_quality is unique per city, date and slot", /create table public\.air_quality[\s\S]*unique \(city_id, local_date, slot\)/.test(sql));
+    ok("1 RLS enabled on air_quality", /alter table public\.air_quality enable row level security/.test(sql));
+    ok("1 latest_air_quality uses security_invoker", /create view public\.latest_air_quality with \(security_invoker = true\)/.test(sql));
+    ok("1 anon revoked on the table and the view", /revoke all on public\.air_quality, public\.latest_air_quality from anon/.test(sql));
+    ok("1 writes revoked from authenticated", /revoke insert, update, delete, truncate on public\.air_quality from authenticated/.test(sql));
+    ok("1 one select policy for followed cities by auth.uid()", /create policy "[^"]+" on public\.air_quality\s+for select to authenticated using \(exists \([\s\S]*?user_cities[\s\S]*?auth\.uid\(\)/.test(sql) &&
+      !/for\s+(insert|update|delete|all)/i.test(sql));
+    ok("1 values are >= 0 when set", ["european_aqi", "pm2_5_ugm3", "pm10_ugm3"].every(c => new RegExp(c + " real check \\(" + c + " is null or " + c + " >= 0\\)").test(sql)));
+
+    // --- 4. Bands ---
+    await loadPage(1280);
+    const band = v => { const b = win.Wx.aqi.band(v); return b && b.label; };
+    for (const [v, label] of [[0, "Good"], [20, "Good"], [20.4, "Good"], [20.5, "Fair"], [21, "Fair"], [60, "Moderate"], [61, "Poor"], [100, "Very poor"], [101, "Extremely poor"]]) {
+      eq("4 band of " + v, band(v), label);
+    }
+    eq("4 band of null", win.Wx.aqi.band(null), null);
+    eq("4 band key for 101", win.Wx.aqi.band(101).key, "extremely-poor");
+    eq("4 pm to one decimal with the unit", win.Wx.aqi.pm(8.44), "8.4 µg/m³");
+
+    // --- 5. Card line ---
+    const openCards = async (ids, airReply, o) => {
+      o = o || {};
+      clock.now = Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+      sb.replies["user_cities.select"] = { data: ids.map(cityRow), error: null };
+      sb.replies["latest_readings.select"] = { data: o.noReadings ? [] : ids.map(id => lr(id, "day", "2026-10-27", 12)), error: null };
+      sb.replies["latest_pictures.select"] = { data: [], error: null };
+      sb.replies["latest_air_quality.select"] = airReply;
+      mock.errors.length = 0;
+      sb.calls = [];
+      await loadPage(o.width || 1280);
+      await settle();
+    };
+    const card = id => doc.querySelector('#city-list > li[data-id="' + (id || 5) + '"]');
+    const line = id => card(id) && card(id).querySelector(".city-air");
+
+    await openCards([5], { data: [aq("day", "2026-10-27", 32, 8.44)], error: null });
+    eq("5 full line", line() && norm(line().textContent), "Air quality: 32 · Fair · PM2.5 8.4 µg/m³");
+    ok("5 Fair is text next to an aria-hidden swatch", !!line().querySelector(".aqi-swatch.aqi-fair[aria-hidden='true']") && line().textContent.includes("Fair"));
+    ok("5 the line is inside the summary, after its caption", !!card().querySelector(".city-summary > .city-caption + .city-air"));
+    ok("5 same slot and date as the summary: no air caption", !card().querySelector(".city-air-caption"));
+    ok("5 read latest_air_quality for the list", sbCalls("latest_air_quality.select").length === 1);
+
+    await openCards([5], { data: [aq("night", "2026-10-26", 32, 8.44)], error: null });
+    eq("5 an older air row gets its own caption", card().querySelector(".city-air-caption") && card().querySelector(".city-air-caption").textContent, "Night (12am), Oct 26");
+
+    await openCards([5], { data: [], error: null });
+    eq("5 no row: not recorded yet", line() && norm(line().textContent), "Air quality: not recorded yet");
+    ok("5 no row: no swatch", !line().querySelector(".aqi-swatch"));
+
+    await openCards([5], { data: [aq("day", "2026-10-27", null, 8.44)], error: null });
+    eq("5 PM2.5 only: a dash and the PM2.5 value", line() && norm(line().textContent), "Air quality: – · PM2.5 8.4 µg/m³");
+    ok("5 PM2.5 only: no swatch and no band", !line().querySelector(".aqi-swatch") && !/Good|Fair|Moderate|Poor/.test(line().textContent));
+    await openCards([5], { data: [aq("day", "2026-10-27", 32, null)], error: null });
+    eq("5 AQI only: PM2.5 is a dash", line() && norm(line().textContent), "Air quality: 32 · Fair · PM2.5 –");
+
+    await openCards([5], { data: [aq("day", "2026-10-27", 32, 8.44)], error: null }, { noReadings: true });
+    ok("5 a card with no readings puts the line after the lede", !!card().querySelector(".city-card > .lede + .city-air"));
+
+    // A newly added city shows its air line without a reload.
+    await openCards([], { data: [], error: null });
+    sb.replies["latest_air_quality.select"] = chain => ops(chain, "eq").some(a => a[0] === "city_id" && a[1] === 2988507)
+      ? { data: [aq("day", "2026-10-27", 45, 12.3, { city_id: 2988507 })], error: null } : { data: [], error: null };
+    sb.replies["rpc.follow_city"] = { data: null, error: null };
+    sb.replies["latest_readings.select"] = { data: [], error: null };
+    mock.fetch[GEO_URL] = GEO.par;
+    type($("city-query"), "Par"); await wait(400);
+    doc.querySelector('#city-results li[data-id="2988507"]').click(); await settle();
+    eq("5 a new city shows its air line without a reload", line(2988507) && norm(line(2988507).textContent), "Air quality: 45 · Moderate · PM2.5 12.3 µg/m³");
+    ok("5 loadAir asked for that city only", sbCalls("latest_air_quality.select").some(c => ops(c.args[0], "eq").some(a => a[0] === "city_id" && a[1] === 2988507)));
+
+    await openCards([5], { data: null, error: SB_ERR.network });
+    ok("5 a failed air query hides the line, the card still renders", !line() && !!card().querySelector(".city-summary") && !!card().querySelector(".city-media"));
+    eq("5 a failed air query logs nothing", mock.errors.join("|"), "");
+
+    // --- History ---
+    const hr = (source, slot, d, t) => ({ source, slot, local_date: d, temperature_c: t, feels_like_c: null, humidity_pct: 60, wind_speed_ms: 5,
+      precipitation_mm: 0.4, weather_code: null });
+    const READ = [hr("open-meteo", "day", "2026-10-27", 20), hr("met-norway", "day", "2026-10-27", 22), hr("open-meteo", "night", "2026-10-27", 10),
+      hr("open-meteo", "day", "2026-10-26", 18), hr("open-meteo", "night", "2026-10-24", 8)];
+    // Oct 27: day 30, night 55 (the peak). Oct 26: day 40, no night AQI. Oct 23: air only. Oct 24: readings, no air.
+    const AIR = [aq("day", "2026-10-27", 30, 8.44), aq("night", "2026-10-27", 55, 20.0), aq("day", "2026-10-26", 40, 5), aq("night", "2026-10-26", null, 6.1),
+      aq("day", "2026-10-23", 12, 3.1)];
+    const openHist = async (hash, airReply, o) => {
+      o = o || {};
+      clock.now = Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+      sb.replies["user_cities.select"] = { data: [cityRow(5)], error: null };
+      sb.replies["latest_readings.select"] = { data: [], error: null };
+      sb.replies["latest_air_quality.select"] = { data: [], error: null };
+      sb.replies["cities.select"] = { data: PARIS, error: null };
+      sb.replies["readings.select"] = pages(o.readings || READ);
+      sb.replies["city_pictures.select"] = { data: [], error: null };
+      sb.replies["air_quality.select"] = airReply;
+      mock.errors.length = 0;
+      await loadPage(o.width || 1280);
+      sb.calls = []; chart.made = [];
+      win.location.hash = hash; await settle();
+    };
+    const tr = d => doc.querySelector('#history-table tbody tr[data-date="' + d + '"]');
+    const airCells = d => [...tr(d).querySelectorAll("td.aqi-cell, td.pm-cell")].map(c => norm(c.textContent));
+    const subHeads = () => [...doc.querySelectorAll("#history-table thead tr:last-child th")].map(th => norm(th.textContent));
+    const airTile = () => doc.querySelector("#history-stats .stat-air");
+    const airChart = () => liveCharts().find(c => c.canvas.id === "history-air-chart");
+
+    // 7. Table
+    await openHist("#history/5/7d/avg", pages(AIR));
+    eq("7 each slot group has AQI and PM2.5 after Conditions", subHeads().join("|"),
+      "Temperature|Feels like|Humidity|Wind|Precipitation|Conditions|AQI|PM2.5 µg/m³|Temperature|Feels like|Humidity|Wind|Precipitation|Conditions|AQI|PM2.5 µg/m³");
+    eq("7 slot headers span 8 columns", [...doc.querySelectorAll("#history-table thead th[scope=colgroup]")].map(th => th.colSpan).join(","), "8,8");
+    eq("7 Oct 27 air cells (day, then night)", airCells("2026-10-27").join("|"), "30 Fair|8.4|55 Moderate|20.0");
+    ok("7 air cells carry data-slot", [...tr("2026-10-27").querySelectorAll("td.aqi-cell, td.pm-cell")].map(c => c.dataset.slot).join() === "day,day,night,night");
+    eq("7 a date with readings but no air row shows dashes", airCells("2026-10-24").join("|"), "–|–|–|–");
+    ok("7 an air-only date is a table row", !!tr("2026-10-23") && tr("2026-10-23").classList.contains("is-air-only") && airCells("2026-10-23")[0] === "12 Good");
+    eq("7 pagination counts the air-only date", $("history-page-info").textContent, "Days 1–5 of 5");
+    ok("7 the caption names both sources", doc.querySelector("#history-table caption").textContent.includes("Air quality from Open-Meteo"));
+    const hint = $("history-air-hint");
+    ok("7 the air hint shows under Source and describes the fieldset", visible(hint) && hint.textContent === "Air quality is from Open-Meteo for every source." &&
+      $("history-source").getAttribute("aria-describedby").split(" ").includes("history-air-hint"));
+    ok("7 air-only dates are not viewer steps", !$("history-pic-label").textContent.includes("Oct 23"));
+    tr("2026-10-27").querySelector('td[data-slot="night"]').click(); await settle();
+    const picked = [...tr("2026-10-27").querySelectorAll("td.is-pick")];
+    ok("7 selecting a slot outlines its air cells too", picked.length === 8 && picked[picked.length - 1].classList.contains("pm-cell") &&
+      picked[picked.length - 1].classList.contains("is-pick-last"), picked.length + "");
+    const before = airCells("2026-10-27").join("|");
+    for (const src of ["open-meteo", "met-norway", "avg"]) {
+      const r = doc.querySelector('#history-source input[value="' + src + '"]');
+      r.checked = true; r.dispatchEvent(new win.Event("change", { bubbles: true })); await settle();
+      ok("7 source " + src + ": air cells unchanged and the hint stays", airCells("2026-10-27").join("|") === before && visible($("history-air-hint")));
+    }
+    const tempBefore = norm(tr("2026-10-27").querySelector("td").textContent);
+    const f = doc.querySelector('input[name="unit"][value="F"]');
+    f.checked = true; f.dispatchEvent(new win.Event("change", { bubbles: true })); await settle();
+    ok("7 °F changes temperatures but no air cell", norm(tr("2026-10-27").querySelector("td").textContent) !== tempBefore &&
+      norm(tr("2026-10-27").querySelector("td").textContent).endsWith("°F") && airCells("2026-10-27").join("|") === before);
+    const c2 = doc.querySelector('input[name="unit"][value="C"]');
+    c2.checked = true; c2.dispatchEvent(new win.Event("change", { bubbles: true })); await settle();
+
+    // 8. Chart and tile
+    const ac = airChart();
+    ok("8 the air chart is drawn in its card", !!ac && visible($("history-air-card")) && $("history-air-title").textContent === "Air quality (European AQI)");
+    eq("8 aria-label names the range and the day and night spread", ac && ac.canvas.getAttribute("aria-label"), "European AQI, Oct 21 to Oct 27. Day 12 to 40, night 55 to 55.");
+    ok("8 the chart uses the table's dates (oldest first) and day/night AQI", !!ac && ac.config.data.labels.join() === "Oct 23,Oct 24,Oct 25,Oct 26,Oct 27" &&
+      ac.config.data.datasets[0].data.join() === "12,,,40,30" && ac.config.data.datasets[1].data.join() === ",,,,55");
+    ok("8 y-axis starts at 0 in steps of 20", !!ac && ac.config.options.scales.y.min === 0 && ac.config.options.scales.y.ticks.stepSize === 20);
+    ok("8 the tooltip names the band", !!ac && ac.config.options.plugins.tooltip.callbacks.label({ dataset: { label: "Day (12pm)" }, parsed: { y: 32 } }) === "Day (12pm): 32 Fair");
+    ok("8 the air canvas is not focusable", !$("history-air-chart").hasAttribute("tabindex"));
+    const temp = liveCharts().find(c => c.canvas.id === "history-temp-chart");
+    ok("8 the temperature chart includes the air-only date as a gap", !!temp && temp.config.data.labels[0] === "Oct 23" && temp.config.data.datasets[0].data[0] == null);
+    eq("8 peak tile: value, band and caption", airTile() && [airTile().querySelector(".stat-label").textContent, norm(airTile().querySelector(".stat-value").textContent),
+      airTile().querySelector(".stat-caption").textContent].join("|"), "Air quality peak|55 Moderate|Oct 27, Night (12am)");
+    ok("8 the tile's swatch is aria-hidden next to the band text", !!airTile().querySelector(".stat-band .aqi-swatch.aqi-moderate[aria-hidden='true']"));
+    ok("8 the four temperature tiles come first", doc.querySelectorAll("#history-stats > li").length === 5 && doc.querySelector("#history-stats > li:last-child") === airTile());
+
+    await openHist("#history/5/7d/avg", pages([aq("day", "2026-10-27", 33, 8), aq("night", "2026-10-27", 33, 9), aq("day", "2026-10-25", 33, 7)]));
+    eq("8 equal day and night on one date give Day, and equal peaks give the newest date", airTile() && airTile().querySelector(".stat-caption").textContent, "Oct 27, Day (12pm)");
+
+    await openHist("#history/5/7d/avg", pages([aq("day", "2026-10-27", null, 8), aq("night", "2026-10-26", null, 9.5)]));
+    ok("8 PM2.5 only: the empty chart text and no canvas", visible($("history-air-empty")) && $("history-air-empty").textContent === "No air quality index recorded for this period." &&
+      !airChart() && !visible($("history-air-box")));
+    eq("8 PM2.5 only: tile shows a dash and Not recorded yet", airTile() && [airTile().querySelector(".stat-value").textContent, airTile().querySelector(".stat-caption").textContent].join("|"),
+      "–|Not recorded yet");
+    eq("8 PM2.5 only: the table still shows PM2.5", airCells("2026-10-27").join("|"), "–|8.0|–|–");
+
+    // 6. Before the migration (the default reply): History looks exactly as before
+    await openHist("#history/5/7d/avg", { data: null, error: SB_ERR.noTable });
+    ok("6 no table: no air columns", !subHeads().includes("AQI") && !doc.querySelector("#history-table td.aqi-cell"));
+    ok("6 no table: hint, chart card, tile and message absent", $("history-air-hint").hidden && $("history-air-card").hidden && !airTile() && $("history-air-msg").hidden);
+    ok("6 no table: the caption is as before", !doc.querySelector("#history-table caption").textContent.includes("Air quality"));
+    ok("6 no table: no air-only rows and no air text on the page", !tr("2026-10-23") && !/air quality/i.test($("screen-history").innerText));
+    await openHist("#history/5/7d/avg", { data: null, error: { message: 'relation "public.air_quality" does not exist', code: "42P01" } });
+    ok("6 42P01 is treated as a missing table", $("history-air-msg").hidden && !subHeads().includes("AQI"));
+    await openCards([5], { data: null, error: SB_ERR.noTable });
+    ok("6 no table: the card has no air line", !line() && !!card().querySelector(".city-summary"));
+    eq("6 no console error", mock.errors.join("|"), "");
+
+    // 9. Other errors
+    await openHist("#history/5/7d/avg", { data: null, error: OTHER });
+    ok("9 an air error shows the quiet message", visible($("history-air-msg")) && $("history-air-msg").textContent === "Air quality couldn't be loaded.");
+    ok("9 the table and temperature chart still render", doc.querySelectorAll("#history-table tbody tr").length === 4 &&
+      !!liveCharts().find(c => c.canvas.id === "history-temp-chart") && $("history-error").hidden);
+    eq("9 air cells read dashes", airCells("2026-10-27").join("|"), "–|–|–|–");
+    ok("9 the hint stays, the air chart and tile are hidden", visible($("history-air-hint")) && $("history-air-card").hidden && !airTile());
+    const n = sbCalls("air_quality.select").length;
+    $("history-back").click(); await settle();
+    win.location.hash = "#history/5/7d/avg"; await settle();
+    ok("9 reopening the same period asks for air quality again", sbCalls("air_quality.select").length > n);
+    eq("9 no console error", mock.errors.join("|"), "");
+
+    // 10. Colour not the only signal; tokens in all three blocks
+    const block = sel => { const i = css.indexOf(sel); const a = css.indexOf("{", i), c = css.indexOf("}", a); return css.slice(a + 1, c); };
+    const TOKENS = ["--aqi-good", "--aqi-fair", "--aqi-moderate", "--aqi-poor", "--aqi-very-poor", "--aqi-extremely-poor"];
+    for (const [name, sel] of [[":root", ":root {"], ["the prefers-color-scheme dark block", ':root:not([data-theme="light"])'], ["the data-theme dark block", ':root[data-theme="dark"]']]) {
+      ok("10 the six --aqi-* tokens are in " + name, TOKENS.every(t => new RegExp(t + "\\s*:\\s*#[0-9a-f]{6}").test(block(sel))));
+    }
+    ok("10 the swatch colours use tokens, not literals", !/\.(aqi-|city-air|stat-band)[^{]*\{[^}]*#[0-9a-f]{3,6}/i.test(css.replace(/--[\w-]+\s*:[^;]+;/g, "")));
+    await openHist("#history/5/7d/avg", pages(AIR));
+    const swatches = [...doc.querySelectorAll(".aqi-swatch")];
+    ok("10 every swatch is aria-hidden and sits beside its band label", swatches.length > 0 && swatches.every(sw => sw.getAttribute("aria-hidden") === "true" &&
+      /Good|Fair|Moderate|Poor|Very poor|Extremely poor/.test(sw.parentElement.textContent)));
+
+    // 11. Footer and secrets
+    const credit = [...doc.querySelectorAll("footer p")].find(p => p.textContent.includes("Air quality"));
+    eq("11 footer credit", credit && norm(credit.textContent), "Air quality from Open-Meteo (CC BY 4.0), using Copernicus Atmosphere Monitoring Service data.");
+    ok("11 the credit links Open-Meteo and the licence", !!credit && [...credit.querySelectorAll("a")].map(a => a.getAttribute("href")).join(",") ===
+      "https://open-meteo.com/,https://creativecommons.org/licenses/by/4.0/,https://atmosphere.copernicus.eu/");
+    const js = (await Promise.all(["common.js", "cities.js", "history.js"].map(f => fetch("../" + f, { cache: "no-store" }).then(r => r.text())))).join("\n");
+    ok("11 no frontend file names the air quality API", !/air-quality-api\.open-meteo\.com/.test(js + html));
+    ok("11 no browser request to the air quality API", !mock.calls.some(u => /air-quality-api/.test(u)));
+    ok("11 no cron job or secret in the migration", !/cron\.schedule|vault\.|service_role|eyJ/i.test(sql.replace(/-- .*/g, "")));
+
+    // QA gaps: a period with air rows but no weather readings, and the tokens as computed in both themes
+    await openHist("#history/5/7d/avg", pages(AIR), { readings: [] });
+    ok("8 no weather readings but air rows: the table shows, not the empty state", $("history-empty").hidden && visible($("history-content")) && doc.querySelectorAll("#history-table tbody tr").length === 5);
+    eq("8 no weather readings: air cells still show", airCells("2026-10-27").join("|"), "30 Fair|8.4|55 Moderate|20.0");
+    ok("8 no weather readings: the tile and air chart still show", !!airTile() && norm(airTile().querySelector(".stat-value").textContent) === "55 Moderate" && !!airChart());
+    await openHist("#history/5/7d/avg", pages([]), { readings: [] });
+    ok("8 no readings and no air rows: the empty state", visible($("history-empty")) && !visible($("history-content")));
+    await openHist("#history/5/7d/avg", { data: null, error: OTHER });
+    ok("9 other air error: no air canvas, no tile, card hidden, only the message and dashes", !airChart() && !airTile() && $("history-air-card").hidden && visible($("history-air-msg")) && airCells("2026-10-27").every(c => c === "–"));
+    const rootEl = doc.documentElement, tokenVals = () => TOKENS.map(t => win.getComputedStyle(rootEl).getPropertyValue(t).trim());
+    rootEl.setAttribute("data-theme", "light"); const lightVals = tokenVals();
+    rootEl.setAttribute("data-theme", "dark"); const darkVals = tokenVals();
+    rootEl.removeAttribute("data-theme");
+    ok("10 the six --aqi-* tokens resolve to colours in light", lightVals.every(v => /^#[0-9a-f]{6}$/i.test(v)), lightVals.join());
+    ok("10 the six --aqi-* tokens resolve to colours in dark", darkVals.every(v => /^#[0-9a-f]{6}$/i.test(v)), darkVals.join());
+    ok("10 dark overrides differ from light", darkVals.join() !== lightVals.join());
+
+    // 12. 400px
+    await openCards([5], { data: [aq("day", "2026-10-27", 105, 140.44)], error: null }, { width: 400 });
+    let de = doc.documentElement;
+    ok("12 Your cities with an air line has no sideways scroll at 400px", !!line() && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+    await openHist("#history/5/7d/avg", pages(AIR.concat([aq("night", "2026-10-25", 105, 140.4)])), { width: 400 });
+    de = doc.documentElement;
+    ok("12 History with air data has no sideways scroll at 400px", visible($("history-air-card")) && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+  }
+
   // --- Runner ---
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality]];
 
   async function run() {
     const saved = {};
