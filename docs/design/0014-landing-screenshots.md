@@ -109,7 +109,7 @@ All six are JPEG files in `assets/shots/` (`<stem>-640.jpg` / `-1280.jpg`, hero 
 |---|---|---|
 | Hero | `hero-960.jpg`, `hero-1920.jpg` | Screenshot of Weather Insights: the Your cities screen with five Nordic cities, showing Oslo's latest temperature, with Stockholm's city card and its satellite picture beside it at phone size |
 | Your cities | `feature-cities-640.jpg`, `feature-cities-1280.jpg` | Screenshot of Weather Insights: the Your cities screen with Helsinki typed into the city search and a list of suggestions open above the saved cities |
-| Twice a day | `feature-readings-640.jpg`, `feature-readings-1280.jpg` | Screenshot of Weather Insights: Bergen's 12am and 12pm readings from Open-Meteo and MET Norway, side by side on its city card at phone size |
+| Twice a day | `feature-readings-640.jpg`, `feature-readings-1280.jpg` | Screenshot of Weather Insights: a city's 12am and 12pm readings from Open-Meteo and MET Norway, side by side on its city card at phone size |
 | History | `feature-history-640.jpg`, `feature-history-1280.jpg` | Screenshot of Weather Insights: the History chart for Oslo over the last 30 days, with day and night temperatures, the satellite picture viewer and the top of the daily readings table |
 | From above | `feature-satellite-640.jpg`, `feature-satellite-1280.jpg` | Screenshot of Weather Insights: the satellite picture viewer in Copenhagen's History at phone size, with a NASA satellite picture of the area and Older and Newer buttons |
 | Email | `feature-email-640.jpg`, `feature-email-1280.jpg` | Screenshot of Weather Insights: the daily digest email at phone size, opening with Oslo's day and night readings |
@@ -140,3 +140,10 @@ The owner approved the spec with "Approve, build it". The brief's open questions
 1. **Hero:** the laptop plus a phone in front, as described above.
 2. **Twice a day:** scroll the phone so the "Bergen" card heading is visible above the readings. If it can't fit with both sources' 12am and 12pm readings, the alt text drops the city name. Alt text never names what the picture doesn't show.
 3. **Capture window:** move it to late summer so the Nordic satellite pictures are in daylight. Fixed clock 2026-09-01 14:00 Europe/Oslo, fixtures from 2026-08-02 to 2026-09-01. Every date in the brief shifts with it, and the email digest is for 1 Sep. If `metno_nordic` has gaps in that window, move the window rather than fill them.
+
+## Build notes (developer, 2026-12-04)
+
+- **Twice a day:** both slots fill the phone screen, so the "Bergen" heading can't show with them (decision 2). The alt drops the city name, and the scroll puts the slots 16 app px below the screen top instead of cutting the picture caption half way.
+- **History:** the chat launcher covered Newer at the planned scroll, so the capture scrolls on until Newer clears it (about 24 app px). The chart cards' top edges then sit under the sticky bar, and the "Daily readings" title shows whole at the bottom.
+- **File sizes:** quality 80 where it fits the cap. The satellite texture makes History (55-60) and From above (70-75) step down until they fit.
+
