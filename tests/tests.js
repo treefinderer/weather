@@ -2942,6 +2942,23 @@
     ok("11 no browser request to the air quality API", !mock.calls.some(u => /air-quality-api/.test(u)));
     ok("11 no cron job or secret in the migration", !/cron\.schedule|vault\.|service_role|eyJ/i.test(sql.replace(/-- .*/g, "")));
 
+    // QA gaps: a period with air rows but no weather readings, and the tokens as computed in both themes
+    await openHist("#history/5/7d/avg", pages(AIR), { readings: [] });
+    ok("8 no weather readings but air rows: the table shows, not the empty state", $("history-empty").hidden && visible($("history-content")) && doc.querySelectorAll("#history-table tbody tr").length === 5);
+    eq("8 no weather readings: air cells still show", airCells("2026-10-27").join("|"), "30 Fair|8.4|55 Moderate|20.0");
+    ok("8 no weather readings: the tile and air chart still show", !!airTile() && norm(airTile().querySelector(".stat-value").textContent) === "55 Moderate" && !!airChart());
+    await openHist("#history/5/7d/avg", pages([]), { readings: [] });
+    ok("8 no readings and no air rows: the empty state", visible($("history-empty")) && !visible($("history-content")));
+    await openHist("#history/5/7d/avg", { data: null, error: OTHER });
+    ok("9 other air error: no air canvas, no tile, card hidden, only the message and dashes", !airChart() && !airTile() && $("history-air-card").hidden && visible($("history-air-msg")) && airCells("2026-10-27").every(c => c === "–"));
+    const rootEl = doc.documentElement, tokenVals = () => TOKENS.map(t => win.getComputedStyle(rootEl).getPropertyValue(t).trim());
+    rootEl.setAttribute("data-theme", "light"); const lightVals = tokenVals();
+    rootEl.setAttribute("data-theme", "dark"); const darkVals = tokenVals();
+    rootEl.removeAttribute("data-theme");
+    ok("10 the six --aqi-* tokens resolve to colours in light", lightVals.every(v => /^#[0-9a-f]{6}$/i.test(v)), lightVals.join());
+    ok("10 the six --aqi-* tokens resolve to colours in dark", darkVals.every(v => /^#[0-9a-f]{6}$/i.test(v)), darkVals.join());
+    ok("10 dark overrides differ from light", darkVals.join() !== lightVals.join());
+
     // 12. 400px
     await openCards([5], { data: [aq("day", "2026-10-27", 105, 140.44)], error: null }, { width: 400 });
     let de = doc.documentElement;
