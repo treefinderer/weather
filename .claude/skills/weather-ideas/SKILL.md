@@ -44,6 +44,12 @@ Pick two or three sources a day, and rotate so the ideas don't all come from one
 
 Only cite pages you actually opened today, and link each one.
 
+**Research minimum, before you choose:**
+- Run at least two web searches with different angles, for example one on user needs ("weather app" plus "wish", "missing" or "compare") and one on data (a new open dataset or API).
+- Open at least one result page with WebFetch and read it. A search-result snippet alone doesn't count as a source.
+- If a site fails to load (the sandbox may block hosts such as open-meteo.com), don't stop researching. Search for the same fact elsewhere, for example on GitHub, a docs mirror or a forum post. Never retry the same blocked host.
+- If, after that, you still have no page you opened, send the email anyway, but start its Why section with "No source could be opened today." and set Evidence to 1. Never invent a source or a link.
+
 ## 4. Fit rules
 
 An idea fits only if all of these hold:
@@ -84,5 +90,7 @@ Send exactly one email with the Resend connector, to the recipient and from the 
 <p><strong>Size.</strong> Small, medium or large, and why, in one sentence. Score: value X, effort X, reuse X, evidence X.</p>
 <p><strong>First step.</strong> One line the owner could paste to start a spec, e.g. "Write a spec for …".</p>
 ```
+
+Before sending, check that the Why section links at least one page you opened today, or says that none could be opened. Add a last line, in small print, listing any hosts that failed to load, so the owner can allow them in the cloud environment's network settings.
 
 If the Resend connector is missing or the send fails, don't try any other way to send. End the run with the full email text and the error, so the run log shows it.
