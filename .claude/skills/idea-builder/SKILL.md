@@ -18,12 +18,21 @@ You are the orchestrator. You brief the project agents in `.claude/agents/` and 
 
 1. `NNNN` is the next free number in `docs/specs/`. Make `<slug>` from the idea's name.
 2. Brief `product-analyst` to write `docs/specs/NNNN-<slug>.md` from the issue body, with at most about 12 checks, and to list open questions with a recommendation for each.
-3. **Stop conditions.** Check the spec. If it needs any of the following, stop before building and report, because these need the owner's hands:
+3. **Always write the spec, even if a stop condition is already obvious from the issue.** Never stop before the spec exists and has been through step 2. A stop only decides whether you build it.
+4. **Stop conditions.** These need the owner's hands:
    - a Supabase migration, a new or changed Edge Function, or a cron job (the owner deploys those by hand)
    - a new API key, secret or keyed service
    - a new runtime library beyond supabase-js and Chart.js 4
    - anything the issue's idea didn't ask for
-   If it only needs part of that, cut the spec to a frontend-only first slice, but only when that slice is still useful on its own.
+   If the spec only needs part of that, cut it to a frontend-only first slice, but only when that slice is still useful on its own.
+   If a stop condition applies to the whole idea, the spec must still be complete. It lists, in a "Backend steps for the owner" section, every Supabase change in order: migrations, Edge Functions, secrets and cron jobs. Then finish step 2 and go to **Stop with a spec** below.
+
+### Stop with a spec
+
+1. Create branch `spec/NNNN-<slug>` from `main`. Commit only the spec, plus the design brief if there is one, by explicit paths.
+2. Push that branch. Never push it to `main`. If the push is refused, include the full spec text in the report instead.
+3. Don't build anything. Send the report (section 5) with status `Spec ready`.
+4. To go ahead, the owner approves the spec in a normal session, where the regular ADLC lane takes it from there.
 
 ## 2. Evaluate the spec, then fold in the feedback
 
@@ -56,11 +65,16 @@ Use the `release` skill. In its changelog line, also link the issue.
 
 ## 5. Report
 
-Email the owner once, with the Resend connector, using the sender and recipient in the task instructions. Subject: `Weather Insights build: <name> - <Released | Stopped | Needs merge>`. In a few short lines, say:
+Email the owner once, with the Resend connector, using the sender and recipient in the task instructions. Subject: `Weather Insights build: <name> - <Released | Spec ready | Needs merge | Stopped>`. Use `Stopped` only when something failed, such as tests on `main`, two failed rounds, or a missing issue. In a few short lines, say:
 - what was built, with links to the spec and changelog entry on GitHub
 - what the spec evaluator changed
 - what's live
 - what wasn't verified
-- for a stop: the exact reason and what the owner needs to do
+- for `Spec ready`:
+  - the link to the spec on its branch, `https://github.com/treefinderer/weather/blob/spec/NNNN-<slug>/docs/specs/NNNN-<slug>.md`
+  - the stop reason
+  - the backend steps from the spec, in short
+  - one line the owner can paste into a session to continue: `Approve spec NNNN from branch spec/NNNN-<slug> and build it`
+- for `Stopped`: the exact reason and what the owner needs to do
 
 Never put a secret in the email. If Resend fails, end the run with the same text.
