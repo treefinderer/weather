@@ -3,19 +3,17 @@
 // have no row yet for that slot and stores one reading per source. Deploy with JWT verification off.
 // Spec 0009: in the night window it then stores the previous date's day and night satellite pictures from NASA GIBS,
 // once per city and shared by every follower. A picture failure never blocks or undoes a reading.
+// Spec 0015: at the same runs it also stores one Open-Meteo air quality row per city and slot (collectCity in logic.ts).
+// Before the 0007 migration has run, the air step is skipped quietly.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
-  dueSlot, MET_USER_AGENT, metUrl, openMeteoUrl, parseMet, parseOpenMeteo, PICTURE_BUCKET, PICTURE_OVERLAY, pictureProblem,
-  picturePlan, pictureUrl, type Due, type PicturePlan, type Reading, type Slot, type Source
+  type AirState, type City, collectCity, dueSlot, type Failure, type InsertResult, isMissingTable, MET_USER_AGENT,
+  PICTURE_BUCKET, PICTURE_OVERLAY, pictureProblem, picturePlan, pictureUrl, readingKey, type Due, type PicturePlan
 } from "./logic.ts";
 
 const FETCH_TIMEOUT_MS = 10000;
 const PICTURE_TIMEOUT_MS = 15000;
 const CITIES_AT_A_TIME = 5;
-const SOURCES: Source[] = ["open-meteo", "met-norway"];
-
-interface City { id: number; lat: number; lon: number; timezone: string }
-interface Failure { city_id: number; source: Source | "gibs" | null; slot?: Slot; error: string }
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -36,11 +34,6 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
     throw new Error("HTTP " + res.status);
   }
   return await res.json();
-}
-
-async function fetchReading(source: Source, city: City, now: Date): Promise<Reading> {
-  if (source === "open-meteo") return parseOpenMeteo(await getJson(openMeteoUrl(city.lat, city.lon)));
-  return parseMet(await getJson(metUrl(city.lat, city.lon), { "User-Agent": MET_USER_AGENT }), now);
 }
 
 // One GetMap request. Throws on a network error, the timeout, a non-2xx status, or a reply that isn't a usable JPEG.
@@ -69,7 +62,6 @@ async function fetchPicture(plan: PicturePlan): Promise<Uint8Array> {
   }
 }
 
-const rowKey = (cityId: number, source: string, localDate: string, slot: string) => [cityId, source, localDate, slot].join("|");
 const picKey = (cityId: number, localDate: string, slot: string) => [cityId, localDate, slot].join("|");
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -109,8 +101,27 @@ Deno.serve(async (req) => {
     const dates = [...new Set(due.map(d => d.slot.localDate))];
     const have = await db.from("readings").select("city_id, source, local_date, slot").in("city_id", ids).in("local_date", dates);
     if (have.error) console.error("collect: can't read existing readings", have.error);
-    for (const r of have.data || []) existing.add(rowKey(r.city_id, r.source, r.local_date, r.slot));
+    for (const r of have.data || []) existing.add(readingKey(r.city_id, r.source, r.local_date, r.slot));
   }
+
+  // Air quality rows that already exist for the due slots (spec 0015), keyed like pictures by city, date and slot.
+  // A missing table means the migration hasn't run: skip air entirely. Any other failed read means fetch anyway.
+  const haveAir = new Set<string>();
+  let airRead: "ok" | "no-table" | "failed" = "ok";
+  if (due.length) {
+    const ids = due.map(d => d.city.id);
+    const dates = [...new Set(due.map(d => d.slot.localDate))];
+    const have = await db.from("air_quality").select("city_id, local_date, slot").in("city_id", ids).in("local_date", dates);
+    if (have.error) {
+      airRead = isMissingTable(have.error) ? "no-table" : "failed";
+      if (airRead === "failed") console.error("collect: can't read existing air quality", have.error);
+    }
+    for (const r of have.data || []) haveAir.add(picKey(r.city_id, r.local_date, r.slot));
+  }
+  const airState = (city: City, slot: Due): AirState =>
+    airRead === "no-table" ? "no-table"
+      : haveAir.has(picKey(city.id, slot.localDate, slot.slot)) ? "present"
+      : airRead === "failed" ? "unknown" : "absent";
 
   // Pictures that already exist for the night-window cities, read the same way (a failed read means fetch anyway).
   const plans = new Map<number, PicturePlan[]>();
@@ -127,7 +138,9 @@ Deno.serve(async (req) => {
 
   // due, inserted and skipped count (city, source) pairs: due = inserted + skipped + source failures.
   // The picture counts are separate: pictures_due = pictures_inserted + pictures_skipped + picture failures.
+  // So are the air counts: air_due = air_inserted + air_skipped + air failures.
   let pairs = 0, inserted = 0, skipped = 0;
+  let airDue = 0, airInserted = 0, airSkipped = 0;
   let picsDue = 0, picsInserted = 0, picsSkipped = 0;
 
   // Uploads first, then the row. An object left by an earlier run whose row insert failed counts as already there,
@@ -154,30 +167,35 @@ Deno.serve(async (req) => {
     }
   }
 
-  async function collectCity({ city, slot }: { city: City; slot: Due }) {
-    await Promise.all(SOURCES.map(async (source) => {
-      pairs++;
-      if (existing.has(rowKey(city.id, source, slot.localDate, slot.slot))) { skipped++; return; }
-      try {
-        const reading = await fetchReading(source, city, now);
-        const res = await db.from("readings")
-          .upsert({ city_id: city.id, source, slot: slot.slot, local_date: slot.localDate, ...reading },
-            { onConflict: "city_id,source,local_date,slot", ignoreDuplicates: true })
-          .select("id");
-        if (res.error) throw new Error("insert: " + res.error.message);
-        if (res.data && res.data.length) inserted++; else skipped++;
-      } catch (e) {
-        console.error("collect: city " + city.id + " " + source + " failed:", message(e));
-        failed.push({ city_id: city.id, source, error: message(e) });
-      }
-    }));
+  // An upsert that ignores duplicates: a returned id means the row was stored, none means it was already there.
+  async function insertRow(table: string, onConflict: string, row: Record<string, unknown>): Promise<InsertResult> {
+    const res = await db.from(table).upsert(row, { onConflict, ignoreDuplicates: true }).select("id");
+    if (res.error) throw new Error("insert: " + res.error.message);
+    return res.data && res.data.length ? "inserted" : "duplicate";
+  }
+
+  async function runCity({ city, slot }: { city: City; slot: Due }) {
+    const r = await collectCity(city, slot, {
+      now, existing, air: airState(city, slot), getJson,
+      insertReading: row => insertRow("readings", "city_id,source,local_date,slot", row),
+      insertAir: row => insertRow("air_quality", "city_id,local_date,slot", row)
+    });
+    pairs += r.pairs; inserted += r.inserted; skipped += r.skipped;
+    airDue += r.air_due; airInserted += r.air_inserted; airSkipped += r.air_skipped;
+    for (const f of r.failed) {
+      console.error("collect: city " + city.id + " " + f.source + " failed:", f.error);
+      failed.push(f);
+    }
     // Pictures come after the city's readings, each in its own try/catch.
     await Promise.all((plans.get(city.id) || []).map(plan => storePicture(city, plan)));
   }
 
   for (let i = 0; i < due.length; i += CITIES_AT_A_TIME) {
-    await Promise.all(due.slice(i, i + CITIES_AT_A_TIME).map(collectCity));
+    await Promise.all(due.slice(i, i + CITIES_AT_A_TIME).map(runCity));
   }
 
-  return json({ due: pairs, inserted, skipped, pictures_due: picsDue, pictures_inserted: picsInserted, pictures_skipped: picsSkipped, failed });
+  return json({
+    due: pairs, inserted, skipped, pictures_due: picsDue, pictures_inserted: picsInserted, pictures_skipped: picsSkipped,
+    air_due: airDue, air_inserted: airInserted, air_skipped: airSkipped, failed
+  });
 });

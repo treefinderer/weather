@@ -2,6 +2,7 @@
 
 ## 2026-12-04
 
+- Air quality: city cards and History show the European air quality index and PM2.5 at the 12am and 12pm readings, with a chart and a peak tile, from Open-Meteo's keyless Air Quality API. Needs migration 0007 and a redeployed `collect` function; hidden until then. From the daily idea email ([issue #1](https://github.com/treefinderer/weather/issues/1), [spec 0015](docs/specs/0015-air-quality-history.md))
 - Landing page: six of the seven drawings are now screenshots of Weather Insights itself, in laptop and phone frames, made from real sample weather for Nordic cities and real NASA satellite pictures by a capture script in `tools/screenshots/`. Live view keeps its drawing. ([spec 0014](docs/specs/0014-landing-screenshots.md))
 
 ## 2026-11-05

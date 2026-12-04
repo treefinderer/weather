@@ -32,6 +32,13 @@
   --pick-bg: #eef4fd;
   --chat-bot-bg: #f5f5f7;
   --scrim: rgba(0, 0, 0, 0.32);
+  --aqi-good: #0e8fa0;
+  --aqi-fair: #2f9a5c;
+  --aqi-moderate: #a88600;
+  --aqi-poor: #d83a3a;
+  --aqi-very-poor: #960032;
+  --aqi-extremely-poor: #7d2181;
+  --aqi-outline: rgba(0, 0, 0, 0.3);
   --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -69,6 +76,13 @@
   --pick-bg: #14304d;
   --chat-bot-bg: #2c2c2e;
   --scrim: rgba(0, 0, 0, 0.6);
+  --aqi-good: #50d8e6;
+  --aqi-fair: #5cc98a;
+  --aqi-moderate: #e8c547;
+  --aqi-poor: #ff5c5c;
+  --aqi-very-poor: #e0457a;
+  --aqi-extremely-poor: #b87fd6;
+  --aqi-outline: rgba(255, 255, 255, 0.4);
   }
 }
 :root[data-theme="dark"] {
@@ -105,6 +119,13 @@
   --pick-bg: #14304d;
   --chat-bot-bg: #2c2c2e;
   --scrim: rgba(0, 0, 0, 0.6);
+  --aqi-good: #50d8e6;
+  --aqi-fair: #5cc98a;
+  --aqi-moderate: #e8c547;
+  --aqi-poor: #ff5c5c;
+  --aqi-very-poor: #e0457a;
+  --aqi-extremely-poor: #b87fd6;
+  --aqi-outline: rgba(255, 255, 255, 0.4);
 }
 
 * { box-sizing: border-box; }
@@ -312,10 +333,28 @@ form .link { display: block; margin-bottom: 12px; }
 .city-cond { display: inline-flex; align-items: center; gap: 10px; min-width: 0; margin: 0; font-size: clamp(17px, 0.3vw + 16px, 19px); font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .city-glyph { flex: none; display: block; width: 40px; height: 40px; }
 .city-caption { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.43; letter-spacing: 0; overflow-wrap: anywhere; }
+/* Air quality (spec 0015): a round band swatch, always next to the band label as text */
+.aqi-swatch { display: inline-block; flex: none; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--aqi-outline); }
+.aqi-good { background: var(--aqi-good); }
+.aqi-fair { background: var(--aqi-fair); }
+.aqi-moderate { background: var(--aqi-moderate); }
+.aqi-poor { background: var(--aqi-poor); }
+.aqi-very-poor { background: var(--aqi-very-poor); }
+.aqi-extremely-poor { background: var(--aqi-extremely-poor); }
+@media (forced-colors: active) {
+  .aqi-swatch { border: 1px solid CanvasText; }
+}
+.city-air { margin: 12px 0 0; font-size: 15px; line-height: 1.4; letter-spacing: 0; overflow-wrap: anywhere; }
+.city-card > .lede + .city-air { margin-top: 8px; }
+.city-air-label, .city-air-sep, .city-air-none, .city-air.is-empty { color: var(--muted); }
+.city-air-label { font-weight: 500; }
+.city-air-part { white-space: nowrap; }
+.city-air .aqi-num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.city-caption.city-air-caption { margin: 2px 0 0; }
 .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; }
 /* Satellite pictures (spec 0009): a square frame with a placeholder under the image, and a muted caption */
 .city-summary:has(+ .city-media) { margin-bottom: 16px; padding-bottom: 0; border-bottom: 0; }
-.city-card > .lede + .city-media { margin-top: 16px; }
+.city-card > .lede + .city-media, .city-card > .city-air + .city-media { margin-top: 16px; }
 .city-media { display: flex; flex-direction: column; gap: 16px; min-width: 0; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--hairline); }
 .city-media:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 .city-picture, .history-picture { width: 100%; min-width: 0; margin: 0; }
@@ -373,6 +412,7 @@ form .link { display: block; margin-bottom: 12px; }
 .history-source:disabled .segmented { opacity: 0.45; }
 .history-source:disabled .segmented label { cursor: default; background: transparent; }
 .history-source-field .hint { max-width: 420px; margin-top: 8px; }
+#history-source-hint:not([hidden]) + #history-air-hint { margin-top: 4px; }
 .history-custom { grid-column: 1 / -1; min-width: 0; margin: 4px 0 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--hairline); }
 .history-custom legend { float: left; width: 100%; padding: 0; }
 .history-dates { clear: both; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
@@ -392,6 +432,10 @@ form .link { display: block; margin-bottom: 12px; }
 .stat-night .stat-label::before { background: repeating-linear-gradient(90deg, var(--chart-night) 0 4px, transparent 4px 7px); }
 .stat-value { margin: 0; font-size: clamp(28px, 0.9vw + 24.4px, 34px); font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stat-value.stat-none { color: var(--muted); }
+.stat-air { grid-column: 1 / -1; }
+.stat-air .stat-label::before { display: none; }
+.stat-band { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; vertical-align: 0.2em; font-size: 15px; font-weight: 600; line-height: 1.3; letter-spacing: 0; color: var(--text); white-space: nowrap; }
+.stat-band .aqi-swatch { width: 12px; height: 12px; margin-right: 0; }
 .stat-caption { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.35; letter-spacing: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .history-charts { display: grid; gap: 16px; min-width: 0; }
 .chart-card, .history-table-card { min-width: 0; padding: 20px 24px 24px; background: var(--surface); border: 1px solid var(--card-line); border-radius: 18px; box-shadow: 0 4px 24px var(--shadow); }
@@ -409,6 +453,8 @@ form .link { display: block; margin-bottom: 12px; }
 .chart-box canvas { display: block; }
 #history-temp-chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 8px; }
 #history-temp-hint { margin: 12px 0 0; }
+#history-air-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
+.chart-empty { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.4; letter-spacing: 0; }
 .chart-card.pic-card { padding: 20px; }
 #screen-history .pic-card h3 { margin-bottom: 16px; }
 .pic-card .history-picture, .pic-nav { max-width: 480px; }
@@ -417,7 +463,7 @@ form .link { display: block; margin-bottom: 12px; }
 .pic-label { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (min-width: 900px) {
   .history-charts { grid-template-columns: minmax(0, 1fr) 360px; align-items: stretch; }
-  #history-charts-msg, #history-avg-card { grid-column: 1 / -1; }
+  #history-charts-msg, #history-air-card, #history-avg-card { grid-column: 1 / -1; }
   #history-temp-card { display: flex; flex-direction: column; }
   #history-temp-card .chart-box { flex: 1 1 auto; height: auto; min-height: clamp(240px, 12vw + 192px, 320px); }
   #history-temp-card[hidden] + .pic-card { grid-column: 1 / -1; width: 100%; max-width: 480px; }
@@ -425,6 +471,7 @@ form .link { display: block; margin-bottom: 12px; }
 .history-table-card { margin-top: 16px; }
 #history-table-title { margin-bottom: 16px; }
 .history-table-card .hint { margin: 12px 0 0; }
+.history-table-card #history-air-msg { margin: 0 0 12px; }
 .table-wrap { max-width: 100%; overflow-x: auto; background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; }
 .table-wrap:focus-visible { outline-offset: 2px; }
 .history-table { border-collapse: separate; border-spacing: 0; font-size: 14px; line-height: 1.43; letter-spacing: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -435,16 +482,20 @@ form .link { display: block; margin-bottom: 12px; }
 .history-table .date { position: sticky; left: 0; z-index: 1; text-align: left; font-weight: 500; background: var(--surface); border-right: 1px solid var(--hairline); }
 .history-table thead .date { z-index: 2; font-weight: 600; }
 .history-table .slot-start { border-left: 1px solid var(--hairline); }
+.history-table .th-unit { display: block; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.3; }
+.history-table td.aqi-cell { text-align: left; }
+.history-table .aqi-num { display: inline-block; min-width: 3ch; text-align: right; }
 /* The viewer's date and slot (spec 0009): an outlined block on the Day or Night cells, a bar on the Date cell */
 .history-table tbody td { cursor: pointer; }
+.history-table tbody tr.is-air-only td { cursor: default; }
 .history-table tbody td.is-pick { font-weight: 600; background: var(--pick-bg); box-shadow: inset 0 2px 0 var(--pick), inset 0 -2px 0 var(--pick); }
 .history-table tbody td.is-pick-first { box-shadow: inset 0 2px 0 var(--pick), inset 0 -2px 0 var(--pick), inset 2px 0 0 var(--pick); }
 .history-table tbody td.is-pick-last { box-shadow: inset 0 2px 0 var(--pick), inset 0 -2px 0 var(--pick), inset -2px 0 0 var(--pick); }
 .history-table tbody td.is-pick-first.is-pick-last { box-shadow: inset 0 0 0 2px var(--pick); }
 .history-table tbody .is-pick-date { font-weight: 700; box-shadow: inset 3px 0 0 var(--pick); }
 @media (hover: hover) {
-  .history-table tr:has(td[data-slot="day"]:hover) td[data-slot="day"]:not(.is-pick),
-  .history-table tr:has(td[data-slot="night"]:hover) td[data-slot="night"]:not(.is-pick) { background: var(--option-hover); }
+  .history-table tr:not(.is-air-only):has(td[data-slot="day"]:hover) td[data-slot="day"]:not(.is-pick),
+  .history-table tr:not(.is-air-only):has(td[data-slot="night"]:hover) td[data-slot="night"]:not(.is-pick) { background: var(--option-hover); }
 }
 .history-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 16px; }
 .history-pager .btn-secondary { flex: none; }
@@ -510,6 +561,7 @@ form .link { display: block; margin-bottom: 12px; }
   .city-head { margin-bottom: 12px; }
   .city-glyph { width: 32px; height: 32px; }
   .city-summary { margin-bottom: 16px; padding-bottom: 16px; }
+  .city-air { margin-top: 10px; }
   .city-media { margin-bottom: 16px; padding-bottom: 16px; }
   .webcam { margin-top: 16px; padding-top: 16px; }
   .slots { gap: 16px; }
