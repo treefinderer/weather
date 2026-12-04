@@ -1,0 +1,66 @@
+---
+name: idea-builder
+description: The auto lane for Weather Insights - turn an owner-approved "Build:" GitHub issue from the daily idea email into a spec, have an agent evaluate the spec, fold in the feedback, then build, review, test and release it (frontend only). Use when a cloud run is started by a "Build:" issue, or when the owner asks to build an approved idea end to end.
+---
+
+# Build an approved idea (auto lane)
+
+The owner pressed "Yes, build it" in a daily idea email and submitted the GitHub issue. That issue is the owner's approval of the idea **and** of this whole lane, so stage 1's owner gate is already met. Everything else in `CLAUDE.md` still applies: read it first, and follow its rules, roles and the ADLC stages below.
+
+You are the orchestrator. You brief the project agents in `.claude/agents/` and don't write feature code yourself.
+
+## 0. Start
+
+1. Read the issue that started this run: its number, title (`Build: <name>`) and body (the idea, why, how it fits, size). If you can't find it, stop and report.
+2. Make tests runnable. `tests/run.sh` needs headless Chrome. If it prints "the suite did not finish" because no Chrome was found, install one: `npx -y playwright install --with-deps chromium`. Then run `tests/run.sh` on `main`; it must print `RESULT: PASS` before you start. If it doesn't, stop and report.
+
+## 1. Spec
+
+1. `NNNN` is the next free number in `docs/specs/`. Make `<slug>` from the idea's name.
+2. Brief `product-analyst` to write `docs/specs/NNNN-<slug>.md` from the issue body, with at most about 12 checks, and to list open questions with a recommendation for each.
+3. **Stop conditions.** Check the spec. If it needs any of the following, stop before building and report, because these need the owner's hands:
+   - a Supabase migration, a new or changed Edge Function, or a cron job (the owner deploys those by hand)
+   - a new API key, secret or keyed service
+   - a new runtime library beyond supabase-js and Chart.js 4
+   - anything the issue's idea didn't ask for
+   If it only needs part of that, cut the spec to a frontend-only first slice, but only when that slice is still useful on its own.
+
+## 2. Evaluate the spec, then fold in the feedback
+
+1. Brief a fresh `general-purpose` agent as the **spec evaluator**. Give it only the spec path, `CLAUDE.md` and the issue body. Ask for a short verdict on these points:
+   - Does the spec deliver the idea?
+   - Is every check testable?
+   - Is it in scope for a day or two of work?
+   - Are there missing edge cases, such as 400px width, keyboard use, dark mode, errors or empty states?
+   - Does it conflict with any project rule?
+   - Does any stop condition apply?
+   Ask it to put every finding as "must fix" or "nice to have".
+2. Send every "must fix" and any worthwhile "nice to have" back to `product-analyst`. Answer the spec's open questions yourself by taking its recommendations, unless one would hit a stop condition, and record them in an "Owner decisions (auto lane)" section that cites the issue number.
+3. If the evaluator raised a "must fix", run it once more on the revised spec. If a "must fix" is still open after two rounds, stop and report.
+4. If the spec changes how the site looks, brief `designer` for `docs/design/NNNN-<slug>.md`.
+
+## 3. Build, review, QA
+
+Follow the ADLC table in `CLAUDE.md` exactly:
+- `developer` builds on `feature/NNNN-<slug>` until `tests/run.sh` passes.
+- `code-reviewer` reviews it, and REQUEST CHANGES goes back to `developer`.
+- `qa-tester` adds tests and writes `docs/qa/NNNN-<slug>.md`.
+
+Two failed rounds of review or QA mean stop and report.
+
+## 4. Release
+
+Use the `release` skill. In its changelog line, also link the issue.
+- If pushing to `main` is refused, for example because the cloud session may only push its own branches, don't work around it. Push the feature branch, and report with the branch name so the owner can merge it.
+- If the live curl check can't reach the site from the sandbox, say so. Don't call the release verified.
+
+## 5. Report
+
+Email the owner once, with the Resend connector, using the sender and recipient in the task instructions. Subject: `Weather Insights build: <name> - <Released | Stopped | Needs merge>`. In a few short lines, say:
+- what was built, with links to the spec and changelog entry on GitHub
+- what the spec evaluator changed
+- what's live
+- what wasn't verified
+- for a stop: the exact reason and what the owner needs to do
+
+Never put a secret in the email. If Resend fails, end the run with the same text.
