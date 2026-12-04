@@ -1,8 +1,9 @@
-// Deno unit tests for logic.ts (spec 0002, checks 8 and 9; spec 0009, checks 2 to 5). Run by hand (Deno isn't part of tests/run.sh):
+// Deno unit tests for logic.ts (spec 0002, checks 8 and 9; spec 0009, checks 2 to 5; spec 0015, checks 2 and 3). Run by hand (Deno isn't part of tests/run.sh):
 //   deno test --allow-read supabase/functions/collect/logic_test.ts
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
-  dueSlot, metUrl, parseMet, parseOpenMeteo, passDate, PICTURE_LAYERS, pictureBox, picturePlan, pictureProblem, pictureUrl
+  airQualityUrl, type CityDeps, collectCity, dueSlot, isMissingTable, metUrl, parseAirQuality, parseMet, parseOpenMeteo,
+  passDate, PICTURE_LAYERS, pictureBox, picturePlan, pictureProblem, pictureUrl, readingKey
 } from "./logic.ts";
 
 const fixture = (name: string) =>
@@ -182,4 +183,144 @@ Deno.test("pictureProblem: rejects GIBS's XML error, a blank JPEG and a missing 
   assertEquals(typeof pictureProblem("image/jpeg", xml), "string");
   assertEquals(typeof pictureProblem("image/jpeg", blank), "string");
   assertEquals(typeof pictureProblem(null, blank), "string");
+});
+
+// --- Spec 0015: air quality ---
+
+Deno.test("parseAirQuality maps the AQI, PM2.5 and PM10 with a UTC time and keeps only the current block", () => {
+  const body = fixture("open-meteo-air.json");
+  assertEquals(parseAirQuality(body), {
+    observed_at: "2026-12-04T22:00:00.000Z",
+    european_aqi: 53,
+    pm2_5_ugm3: 26.2,
+    pm10_ugm3: 33.2,
+    raw: body.current
+  });
+});
+
+Deno.test("parseAirQuality: a non-European city (Tokyo) still has european_aqi", () => {
+  const row = parseAirQuality(fixture("open-meteo-air-tokyo.json"));
+  assertEquals(row.european_aqi, 73);
+  assertEquals(row.pm2_5_ugm3, 75.4);
+});
+
+Deno.test("parseAirQuality throws with no AQI and no PM2.5, and keeps whichever one is present", () => {
+  assertThrows(() => parseAirQuality(fixture("open-meteo-air-empty.json")));
+  assertThrows(() => parseAirQuality({}));
+  const pmOnly = fixture("open-meteo-air.json");
+  pmOnly.current.european_aqi = null;
+  assertEquals(parseAirQuality(pmOnly).european_aqi, null);
+  assertEquals(parseAirQuality(pmOnly).pm2_5_ugm3, 26.2);
+});
+
+Deno.test("airQualityUrl asks for european_aqi, pm2_5 and pm10 in UTC, with no key", () => {
+  const url = new URL(airQualityUrl(48.8566, 2.3522));
+  assertEquals(url.origin + url.pathname, "https://air-quality-api.open-meteo.com/v1/air-quality");
+  assertEquals(url.searchParams.get("current"), "european_aqi,pm2_5,pm10");
+  assertEquals(url.searchParams.get("timezone"), "UTC");
+  assertEquals(url.searchParams.get("latitude"), "48.8566");
+  assertEquals([...url.searchParams.keys()].some(k => /key|token/i.test(k)), false);
+});
+
+Deno.test("isMissingTable is true for PGRST205 and 42P01 only", () => {
+  assertEquals(isMissingTable({ code: "PGRST205", message: "Could not find the table" }), true);
+  assertEquals(isMissingTable({ code: "42P01" }), true);
+  assertEquals(isMissingTable({ code: "42501" }), false);
+  assertEquals(isMissingTable({ code: "PGRST301" }), false);
+  assertEquals(isMissingTable(null), false);
+  assertEquals(isMissingTable(new Error("network")), false);
+});
+
+// collectCity with injected deps: no network or database.
+const CITY = { id: 2988507, lat: 48.8566, lon: 2.3522, timezone: "Europe/Paris" };
+const DUE = { slot: "day" as const, localDate: "2026-10-25", catchUp: false };
+const NOW = at("2026-10-25T12:05:00Z");
+const isAirUrl = (url: string) => url.startsWith("https://air-quality-api.open-meteo.com/");
+
+function fakeDeps(over: Partial<CityDeps> = {}) {
+  const urls: string[] = [];
+  const readings: Record<string, unknown>[] = [];
+  const airs: Record<string, unknown>[] = [];
+  const deps: CityDeps = {
+    now: NOW,
+    existing: new Set<string>(),
+    air: "absent",
+    getJson: (url: string) => {
+      urls.push(url);
+      if (isAirUrl(url)) return Promise.resolve(fixture("open-meteo-air.json"));
+      if (url.startsWith("https://api.met.no/")) return Promise.resolve(fixture("met-norway.json"));
+      return Promise.resolve(fixture("open-meteo.json"));
+    },
+    insertReading: (row) => { readings.push(row); return Promise.resolve("inserted" as const); },
+    insertAir: (row) => { airs.push(row); return Promise.resolve("inserted" as const); },
+    ...over
+  };
+  return { deps, urls, readings, airs };
+}
+
+Deno.test("collectCity: an air failure still stores both readings and lists one air-quality failure", async () => {
+  const f = fakeDeps();
+  const inner = f.deps.getJson;
+  f.deps.getJson = (url, headers) => isAirUrl(url) ? Promise.reject(new Error("HTTP 503")) : inner(url, headers);
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.readings.length, 2);
+  assertEquals(r.inserted, 2);
+  assertEquals(r.failed.length, 1);
+  assertEquals(r.failed[0].source, "air-quality");
+  assertEquals(r.failed[0].city_id, CITY.id);
+  assertEquals([r.air_due, r.air_inserted, r.air_skipped], [1, 0, 0]);
+});
+
+Deno.test("collectCity: with no air table, no air request is made and nothing is counted or listed for air", async () => {
+  const f = fakeDeps({ air: "no-table" });
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.urls.some(isAirUrl), false);
+  assertEquals([r.air_due, r.air_inserted, r.air_skipped], [0, 0, 0]);
+  assertEquals(r.failed, []);
+  assertEquals(r.inserted, 2);
+});
+
+Deno.test("collectCity: with the air row present, no air request is made and air_skipped is 1", async () => {
+  const f = fakeDeps({ air: "present" });
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.urls.some(isAirUrl), false);
+  assertEquals([r.air_due, r.air_inserted, r.air_skipped], [1, 0, 1]);
+});
+
+Deno.test("collectCity: with the air row absent, one air request is made and air_inserted is 1", async () => {
+  const f = fakeDeps({ air: "absent" });
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.urls.filter(isAirUrl).length, 1);
+  assertEquals([r.air_due, r.air_inserted, r.air_skipped], [1, 1, 0]);
+  assertEquals(f.airs[0], {
+    city_id: CITY.id, local_date: "2026-10-25", slot: "day",
+    observed_at: "2026-12-04T22:00:00.000Z", european_aqi: 53, pm2_5_ugm3: 26.2, pm10_ugm3: 33.2,
+    raw: fixture("open-meteo-air.json").current
+  });
+  assertEquals(r.failed, []);
+});
+
+Deno.test("collectCity: an unknown air state fetches anyway and a duplicate insert counts as skipped", async () => {
+  const f = fakeDeps({ air: "unknown", insertAir: () => Promise.resolve("duplicate" as const) });
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.urls.filter(isAirUrl).length, 1);
+  assertEquals([r.air_due, r.air_inserted, r.air_skipped], [1, 0, 1]);
+});
+
+Deno.test("collectCity: weather behaves as before (existing rows skipped, MET gets the User-Agent, failures listed)", async () => {
+  const headers: (Record<string, string> | undefined)[] = [];
+  const f = fakeDeps({ existing: new Set([readingKey(CITY.id, "open-meteo", DUE.localDate, DUE.slot)]) });
+  const inner = f.deps.getJson;
+  f.deps.getJson = (url, h) => { if (url.startsWith("https://api.met.no/")) headers.push(h); return inner(url, h); };
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals([r.pairs, r.inserted, r.skipped], [2, 1, 1]);
+  assertEquals(f.urls.some(u => u.startsWith("https://api.open-meteo.com/")), false);
+  assertEquals(typeof headers[0]?.["User-Agent"], "string");
+  assertEquals(f.readings[0].source, "met-norway");
+  assertEquals(f.readings[0].local_date, "2026-10-25");
+
+  const g = fakeDeps({ insertReading: () => Promise.reject(new Error("insert: boom")) });
+  const s = await collectCity(CITY, DUE, g.deps);
+  assertEquals(s.failed.map(x => x.source).sort(), ["met-norway", "open-meteo"]);
+  assertEquals(s.air_inserted, 1);
 });

@@ -1,6 +1,8 @@
 // Pure collector logic (spec 0002): slot selection, source URLs, and parsing each source's reply into a row.
 // Spec 0009 adds the satellite picture plan: the GIBS layers, the box around a city, the GetMap URL and the reply check.
-// No network or database access here, so logic_test.ts can check it against the recorded fixtures.
+// Spec 0015 adds air quality (URL, parser, the missing-table check) and collectCity, the per-city weather and air step.
+// No network or database access here (collectCity gets both through injected functions), so logic_test.ts can check
+// it against the recorded fixtures.
 
 export type Slot = "day" | "night";
 export type Source = "open-meteo" | "met-norway";
@@ -52,6 +54,13 @@ export function openMeteoUrl(lat: number, lon: number): string {
 const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
 export function metUrl(lat: number, lon: number): string {
   return "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=" + round4(lat) + "&lon=" + round4(lon);
+}
+
+// Open-Meteo Air Quality (spec 0015), keyless, CC BY 4.0, from Copernicus CAMS data. Outside Europe it falls back to
+// the global CAMS model, and european_aqi is still given there (checked on 2026-12-04 for New York, Tokyo and São Paulo).
+export function airQualityUrl(lat: number, lon: number): string {
+  return "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + lat + "&longitude=" + lon +
+    "&current=european_aqi,pm2_5,pm10&timezone=UTC";
 }
 
 // MET Norway's terms ask for a User-Agent naming the app and a contact.
@@ -118,6 +127,102 @@ export function parseMet(body: Json, nowUtc: Date): Reading {
     // Only the chosen entry and the meta block, not the full 9-day forecast.
     raw: { meta: props.meta === undefined ? null : props.meta, entry }
   };
+}
+
+// --- Air quality (spec 0015) ---
+
+export interface AirReading {
+  observed_at: string;
+  european_aqi: number | null;
+  pm2_5_ugm3: number | null;
+  pm10_ugm3: number | null;
+  raw: unknown; // the reply's current block only
+}
+
+// Current air quality from Open-Meteo. Values the API leaves out are null. Throws when both the AQI and PM2.5 are
+// missing, so no empty row is written and a catch-up hour retries.
+export function parseAirQuality(body: Json): AirReading {
+  const cur = body && body.current;
+  const aqi = num(cur && cur.european_aqi);
+  const pm25 = num(cur && cur.pm2_5);
+  if (aqi === null && pm25 === null) throw new Error("air-quality: no AQI and no PM2.5");
+  return { observed_at: utcTime(cur.time), european_aqi: aqi, pm2_5_ugm3: pm25, pm10_ugm3: num(cur.pm10), raw: cur };
+}
+
+// True when a Supabase error means the table or view doesn't exist yet (the migration hasn't run). PostgREST answers
+// PGRST205 for a table missing from its schema cache; Postgres's own undefined_table is 42P01.
+export function isMissingTable(error: unknown): boolean {
+  const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined;
+  return code === "PGRST205" || code === "42P01";
+}
+
+// --- One city's run: weather readings and air quality (spec 0015) ---
+
+export interface City { id: number; lat: number; lon: number; timezone: string }
+export interface Failure { city_id: number; source: Source | "gibs" | "air-quality" | null; slot?: Slot; error: string }
+
+// What the collector knows about the city's air row for the due slot. "unknown": the existence read failed for
+// another reason, so fetch anyway (the insert ignores duplicates). "no-table": the migration hasn't run, so skip.
+export type AirState = "present" | "absent" | "unknown" | "no-table";
+// An insert either stores the row or finds one already there (ignored duplicate); any other problem throws.
+export type InsertResult = "inserted" | "duplicate";
+
+export interface CityDeps {
+  now: Date;
+  existing: ReadonlySet<string>; // readingKey()s of the readings already stored
+  air: AirState;
+  getJson: (url: string, headers?: Record<string, string>) => Promise<unknown>;
+  insertReading: (row: Record<string, unknown>) => Promise<InsertResult>;
+  insertAir: (row: Record<string, unknown>) => Promise<InsertResult>;
+}
+
+export interface CityResult {
+  pairs: number; inserted: number; skipped: number;
+  air_due: number; air_inserted: number; air_skipped: number;
+  failed: Failure[];
+}
+
+export const SOURCES: Source[] = ["open-meteo", "met-norway"];
+export const readingKey = (cityId: number, source: string, localDate: string, slot: string) =>
+  [cityId, source, localDate, slot].join("|");
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// Stores the due slot's missing readings (one per source) and its air quality row, each in its own try/catch, so
+// one failure never blocks or undoes another. pairs = inserted + skipped + source failures, and
+// air_due = air_inserted + air_skipped + air failures; with no air table nothing is requested or counted for air.
+export async function collectCity(city: City, due: Due, deps: CityDeps): Promise<CityResult> {
+  const out: CityResult = { pairs: 0, inserted: 0, skipped: 0, air_due: 0, air_inserted: 0, air_skipped: 0, failed: [] };
+
+  const weather = SOURCES.map(async (source) => {
+    out.pairs++;
+    if (deps.existing.has(readingKey(city.id, source, due.localDate, due.slot))) { out.skipped++; return; }
+    try {
+      const reading = source === "open-meteo"
+        ? parseOpenMeteo(await deps.getJson(openMeteoUrl(city.lat, city.lon)))
+        : parseMet(await deps.getJson(metUrl(city.lat, city.lon), { "User-Agent": MET_USER_AGENT }), deps.now);
+      const res = await deps.insertReading({ city_id: city.id, source, slot: due.slot, local_date: due.localDate, ...reading });
+      if (res === "inserted") out.inserted++; else out.skipped++;
+    } catch (e) {
+      out.failed.push({ city_id: city.id, source, error: errorText(e) });
+    }
+  });
+
+  const air = (async () => {
+    if (deps.air === "no-table") return;
+    out.air_due++;
+    if (deps.air === "present") { out.air_skipped++; return; }
+    try {
+      const row = parseAirQuality(await deps.getJson(airQualityUrl(city.lat, city.lon)));
+      const res = await deps.insertAir({ city_id: city.id, local_date: due.localDate, slot: due.slot, ...row });
+      if (res === "inserted") out.air_inserted++; else out.air_skipped++;
+    } catch (e) {
+      out.failed.push({ city_id: city.id, source: "air-quality", slot: due.slot, error: errorText(e) });
+    }
+  })();
+
+  await Promise.all([...weather, air]);
+  return out;
 }
 
 // --- Satellite pictures (spec 0009) ---
