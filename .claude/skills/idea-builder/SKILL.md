@@ -60,6 +60,7 @@ Two failed rounds of review or QA mean stop and report.
 ## 4. Release
 
 Use the `release` skill. In its changelog line, also link the issue.
+- Add `Closes #<issue number>` as an extra `-m` paragraph in the merge commit message, so GitHub closes the issue when the merge reaches `main`. Only for a release: on `Spec ready` or `Stopped`, leave the issue open.
 - If pushing to `main` is refused, for example because the cloud session may only push its own branches, don't work around it. Push the feature branch, and report with the branch name so the owner can merge it.
 - If the live curl check can't reach the site from the sandbox, say so. Don't call the release verified.
 
