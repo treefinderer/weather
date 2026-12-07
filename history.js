@@ -977,12 +977,13 @@
         interaction: { mode: "index", intersect: false },
         plugins: {
           legend: { display: false },
-          // The band is given as text: "UV (12pm): 6 High", "Birch: 240 grains/m³ High".
+          // The band is given as text: "UV (12pm): 6 High", "Birch: 240 grains/m³ High". A pollen value that rounds to 0
+          // shows no band, so "None" is never displayed.
           tooltip: { usePointStyle: true, borderColor: c.grid, borderWidth: 1, padding: 10, boxPadding: 4, callbacks: {
             label: ctx => {
               const key = ctx.dataset.wxKey, v = ctx.parsed.y;
               return key === "uv" ? ctx.dataset.label + ": " + Wx.uv.fmt(v) + " " + Wx.uv.band(v)
-                : ctx.dataset.label + ": " + Wx.pollen.fmt(v) + " grains/m³ " + Wx.pollen.band(key, v);
+                : ctx.dataset.label + ": " + Wx.pollen.fmt(v) + " grains/m³" + (Wx.pollen.on(v) ? " " + Wx.pollen.band(key, v) : "");
             }
           } }
         },

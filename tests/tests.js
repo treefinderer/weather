@@ -3129,6 +3129,7 @@
       ch && ch.canvas.getAttribute("aria-label"));
     eq("7 tooltip names the UV band", ch && ch.config.options.plugins.tooltip.callbacks.label({ dataset: set(ch, "UV (12pm)"), parsed: { y: 6 } }), "UV (12pm): 6 High");
     eq("7 tooltip names the pollen band", ch && ch.config.options.plugins.tooltip.callbacks.label({ dataset: set(ch, "Birch"), parsed: { y: 240 } }), "Birch: 240 grains/m³ High");
+    eq("7 tooltip shows no band for pollen that rounds to 0", ch && ch.config.options.plugins.tooltip.callbacks.label({ dataset: set(ch, "Birch"), parsed: { y: 0.3 } }), "Birch: 0 grains/m³");
     eq("7 the legend lists the drawn lines", legendText(), "UV (12pm) Birch");
     ok("7 the canvas is not focusable", !$("history-uvp-chart").hasAttribute("tabindex"));
 
