@@ -3070,6 +3070,14 @@
     doc.querySelector('#city-results li[data-id="2988507"]').click(); await settle();
     const later = sbCalls("latest_air_quality.select").map(c => selected(c.args[0]));
     ok("6 the fallback is remembered for the session", later.length === 1 && !/uv_index/.test(later[0]), later.join(" / "));
+    const PGRST = { message: "Could not find the 'uv_index' column of 'air_quality' in the schema cache", code: "PGRST204", details: null, hint: null };
+    await openCards(chain => (/uv_index/.test(selected(chain)) ? { data: null, error: PGRST } : { data: [old("day", "2026-10-27")], error: null }));
+    ok("6 PGRST204 gives exactly the 0015 line, no chip", !chip() && line() && norm(line().textContent) === LINE_0015 && mock.errors.length === 0);
+    await openCards({ data: [row("day", "2026-10-27", 4, [0.4, 0, 0])], error: null });
+    eq("5 pollen 0.4 stays hidden on the chip", chipText(), "UV 4 · Moderate");
+    await openCards({ data: [row("day", "2026-10-27", 4, [0, 0, 0.6])], error: null });
+    eq("5 pollen 0.6 is shown on the chip", chipText(), "UV 4 · Moderate · Pollen: Low (Grass)");
+    ok("11 the card adds no focus stop beyond the 0015 ones", !card().querySelector(".city-air [tabindex], .city-air a, .city-air button, .city-air input"));
     await openCards({ data: null, error: SB_ERR.noTable });
     ok("6 no table: no chip and no air line", !chip() && !line());
     await openCards({ data: null, error: OTHER });
