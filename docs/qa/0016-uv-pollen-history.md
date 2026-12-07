@@ -21,3 +21,5 @@ Added: PGRST204 fallback, chip at pollen 0.4 and 0.6, no focus stops on the card
 
 ## Findings
 - Minor: the chart tooltip for a pollen point under 0.5 (a 0 on a day in a type that has pollen elsewhere in the period) reads "Birch: 0 grains/m³ None". History.js line 985 uses `Wx.pollen.band`, which returns "None" below 1. Spec says "None" is never displayed. Not a test failure; no check asserts it. Reproduce: open History for a period with birch 0 on one date and 240 on another, then hover the 0 point.
+
+Update: the tooltip finding was fixed in 21d49e0, with a check added (1236/1236).
