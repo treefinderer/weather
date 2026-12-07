@@ -2451,10 +2451,10 @@
         win.scrollTo(0, 0);
         const r0 = b.getBoundingClientRect();
         win.scrollTo(0, 1e6); await wait(30);
-        const r = b.getBoundingClientRect(), cs = win.getComputedStyle(b);
+        const r = b.getBoundingClientRect(), cs = win.getComputedStyle(b), de = doc.documentElement; // fixed elements sit inside the scrollbars, so measure from clientWidth/Height, not innerWidth/Height
         ok("2 launcher is fixed, 56px, 16px from the bottom-right on " + name + " at " + w,
-          cs.position === "fixed" && r.width === 56 && r.height === 56 && Math.abs(win.innerWidth - r.right - 16) < 1 && Math.abs(win.innerHeight - r.bottom - 16) < 1 && r.top === r0.top,
-          JSON.stringify([cs.position, r.width, r.height, win.innerWidth - r.right, win.innerHeight - r.bottom]));
+          cs.position === "fixed" && r.width === 56 && r.height === 56 && Math.abs(de.clientWidth - r.right - 16) < 1 && Math.abs(de.clientHeight - r.bottom - 16) < 1 && r.top === r0.top,
+          JSON.stringify([cs.position, r.width, r.height, de.clientWidth - r.right, de.clientHeight - r.bottom]));
         const over = [...doc.querySelectorAll("a[href], button, input, select, textarea, [tabindex='0']")]
           .filter(e => e !== b && visible(e) && !e.closest("#chat-panel") && hit(e.getBoundingClientRect(), r)).map(e => e.id || e.textContent.trim().slice(0, 20));
         ok("2 launcher covers no link or control after scrolling to the end of " + name + " at " + w, over.length === 0, over.join(", "));
