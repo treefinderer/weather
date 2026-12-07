@@ -351,6 +351,11 @@ form .link { display: block; margin-bottom: 12px; }
 .city-air-part { white-space: nowrap; }
 .city-air .aqi-num { font-weight: 600; font-variant-numeric: tabular-nums; }
 .city-caption.city-air-caption { margin: 2px 0 0; }
+/* UV and pollen chip (spec 0016): all text in --text, since --muted is below AA on --badge-bg */
+.uvp-chip { display: inline-block; max-width: 100%; padding: 1px 8px; border-radius: 10px; background: var(--badge-bg); color: var(--text);
+  font-size: 13px; font-weight: 500; line-height: 1.4; letter-spacing: 0; vertical-align: 1px; overflow-wrap: anywhere; }
+.uvp-part { white-space: nowrap; }
+.uvp-num { font-weight: 600; font-variant-numeric: tabular-nums; }
 .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; }
 /* Satellite pictures (spec 0009): a square frame with a placeholder under the image, and a muted caption */
 .city-summary:has(+ .city-media) { margin-bottom: 16px; padding-bottom: 0; border-bottom: 0; }
@@ -434,6 +439,12 @@ form .link { display: block; margin-bottom: 12px; }
 .stat-value.stat-none { color: var(--muted); }
 .stat-air { grid-column: 1 / -1; }
 .stat-air .stat-label::before { display: none; }
+.stat-uvp { grid-column: 1 / -1; }
+.stat-uvp .stat-label::before { display: none; }
+.uvp-peaks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 24px; margin: 0; padding: 0; list-style: none; }
+.uvp-peaks > li { min-width: 0; }
+.uvp-peak { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.uvp-sep { color: var(--muted); }
 .stat-band { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; vertical-align: 0.2em; font-size: 15px; font-weight: 600; line-height: 1.3; letter-spacing: 0; color: var(--text); white-space: nowrap; }
 .stat-band .aqi-swatch { width: 12px; height: 12px; margin-right: 0; }
 .stat-caption { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.35; letter-spacing: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -449,11 +460,17 @@ form .link { display: block; margin-bottom: 12px; }
 .legend-glyph::after { width: 7px; height: 7px; background: var(--chart-day); border-radius: 50%; }
 .legend-night .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-night) 0 6px, transparent 6px 10px); }
 .legend-night .legend-glyph::after { width: 6px; height: 6px; background: var(--chart-night); border-radius: 0; }
+.legend-alder .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-night) 0 3px, transparent 3px 6px); }
+.legend-alder .legend-glyph::after { width: 6px; height: 6px; background: var(--chart-night); border-radius: 0; }
+.legend-birch .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--aqi-extremely-poor) 0 8px, transparent 8px 12px); }
+.legend-birch .legend-glyph::after { width: 8px; height: 7px; background: var(--aqi-extremely-poor); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.legend-grass .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--ok) 0 10px, transparent 10px 13px, var(--ok) 13px 16px, transparent 16px 19px); }
+.legend-grass .legend-glyph::after { width: 6px; height: 6px; background: var(--ok); border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
 .chart-box { position: relative; height: clamp(240px, 12vw + 192px, 320px); min-width: 0; }
 .chart-box canvas { display: block; }
 #history-temp-chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 8px; }
 #history-temp-hint { margin: 12px 0 0; }
-#history-air-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
+#history-air-card .chart-box, #history-uvp-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
 .chart-empty { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.4; letter-spacing: 0; }
 .chart-card.pic-card { padding: 20px; }
 #screen-history .pic-card h3 { margin-bottom: 16px; }
@@ -463,7 +480,7 @@ form .link { display: block; margin-bottom: 12px; }
 .pic-label { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (min-width: 900px) {
   .history-charts { grid-template-columns: minmax(0, 1fr) 360px; align-items: stretch; }
-  #history-charts-msg, #history-air-card, #history-avg-card { grid-column: 1 / -1; }
+  #history-charts-msg, #history-air-card, #history-uvp-card, #history-avg-card { grid-column: 1 / -1; }
   #history-temp-card { display: flex; flex-direction: column; }
   #history-temp-card .chart-box { flex: 1 1 auto; height: auto; min-height: clamp(240px, 12vw + 192px, 320px); }
   #history-temp-card[hidden] + .pic-card { grid-column: 1 / -1; width: 100%; max-width: 480px; }

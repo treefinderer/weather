@@ -1,6 +1,7 @@
 // Pure collector logic (spec 0002): slot selection, source URLs, and parsing each source's reply into a row.
 // Spec 0009 adds the satellite picture plan: the GIBS layers, the box around a city, the GetMap URL and the reply check.
 // Spec 0015 adds air quality (URL, parser, the missing-table check) and collectCity, the per-city weather and air step.
+// Spec 0016 adds the UV index and alder, birch and grass pollen to the same air request and row.
 // No network or database access here (collectCity gets both through injected functions), so logic_test.ts can check
 // it against the recorded fixtures.
 
@@ -58,9 +59,10 @@ export function metUrl(lat: number, lon: number): string {
 
 // Open-Meteo Air Quality (spec 0015), keyless, CC BY 4.0, from Copernicus CAMS data. Outside Europe it falls back to
 // the global CAMS model, and european_aqi is still given there (checked on 2026-12-04 for New York, Tokyo and São Paulo).
+// Pollen comes from the European model only: outside Europe the API returns it as null (checked on 2026-12-07 for New York).
 export function airQualityUrl(lat: number, lon: number): string {
   return "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + lat + "&longitude=" + lon +
-    "&current=european_aqi,pm2_5,pm10&timezone=UTC";
+    "&current=european_aqi,pm2_5,pm10,uv_index,alder_pollen,birch_pollen,grass_pollen&timezone=UTC";
 }
 
 // MET Norway's terms ask for a User-Agent naming the app and a contact.
@@ -136,17 +138,25 @@ export interface AirReading {
   european_aqi: number | null;
   pm2_5_ugm3: number | null;
   pm10_ugm3: number | null;
+  uv_index: number | null; // spec 0016, no unit
+  alder_pollen: number | null; // spec 0016, grains/m³
+  birch_pollen: number | null;
+  grass_pollen: number | null;
   raw: unknown; // the reply's current block only
 }
 
 // Current air quality from Open-Meteo. Values the API leaves out are null. Throws when both the AQI and PM2.5 are
-// missing, so no empty row is written and a catch-up hour retries.
+// missing, so no empty row is written and a catch-up hour retries. UV and pollen never decide it (spec 0016).
 export function parseAirQuality(body: Json): AirReading {
   const cur = body && body.current;
   const aqi = num(cur && cur.european_aqi);
   const pm25 = num(cur && cur.pm2_5);
   if (aqi === null && pm25 === null) throw new Error("air-quality: no AQI and no PM2.5");
-  return { observed_at: utcTime(cur.time), european_aqi: aqi, pm2_5_ugm3: pm25, pm10_ugm3: num(cur.pm10), raw: cur };
+  return {
+    observed_at: utcTime(cur.time), european_aqi: aqi, pm2_5_ugm3: pm25, pm10_ugm3: num(cur.pm10),
+    uv_index: num(cur.uv_index), alder_pollen: num(cur.alder_pollen), birch_pollen: num(cur.birch_pollen),
+    grass_pollen: num(cur.grass_pollen), raw: cur
+  };
 }
 
 // True when a Supabase error means the table or view doesn't exist yet (the migration hasn't run). PostgREST answers

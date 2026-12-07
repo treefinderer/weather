@@ -155,6 +155,67 @@
         s.className = "aqi-swatch aqi-" + band.key;
         s.setAttribute("aria-hidden", "true");
         return s;
+      },
+      // Spec 0016: queries also name the UV and pollen columns. Before the 0008 migration they don't exist and the query
+      // fails with an unknown column, so it is run once more with the 0015 columns only, and every later query of the
+      // session skips them. run(cols) does the query and resolves to { data, error }.
+      EXTRA_COLS: "uv_index, alder_pollen, birch_pollen, grass_pollen",
+      noExtra: false,
+      missingColumn(e) {
+        return !!e && (e.code === "42703" || e.code === "PGRST204" || /column .* does not exist/i.test(String(e.message || "")));
+      },
+      async select(run, cols) {
+        const aqi = window.Wx.aqi;
+        if (!aqi.noExtra) {
+          const res = await run(cols + ", " + aqi.EXTRA_COLS);
+          if (!res || !res.error || !aqi.missingColumn(res.error)) return res;
+          aqi.noExtra = true;
+        }
+        return run(cols);
+      }
+    },
+    // UV index (spec 0016), WHO bands. No unit; the value is rounded first, so the number and the band always agree.
+    uv: {
+      BANDS: [[2, "Low"], [5, "Moderate"], [7, "High"], [10, "Very high"], [Infinity, "Extreme"]],
+      // True when a row has the 0016 fields (the 0008 migration has run and they were asked for).
+      has: row => !!row && typeof row === "object" && "uv_index" in row,
+      // The value as a number, or null.
+      val: v => (v == null || v === "" || !isFinite(v) ? null : Number(v)),
+      band(v) {
+        const n = window.Wx.uv.val(v);
+        if (n === null) return null;
+        const r = Math.round(n);
+        return window.Wx.uv.BANDS.find(([max]) => r <= max)[1];
+      },
+      fmt(v) { const n = window.Wx.uv.val(v); return n === null ? null : round(n); }
+    },
+    // Alder, birch and grass pollen (spec 0016) in grains/m³, on the US National Allergy Bureau scale (tree scale for
+    // alder and birch). A value counts only when it rounds to at least 1; below that the band is "None", never shown.
+    pollen: {
+      TYPES: [["alder", "Alder"], ["birch", "Birch"], ["grass", "Grass"]],
+      BANDS: {
+        alder: [[14, "Low"], [89, "Moderate"], [1499, "High"], [Infinity, "Very high"]],
+        birch: [[14, "Low"], [89, "Moderate"], [1499, "High"], [Infinity, "Very high"]],
+        grass: [[4, "Low"], [19, "Moderate"], [199, "High"], [Infinity, "Very high"]]
+      },
+      RANK: ["None", "Low", "Moderate", "High", "Very high"],
+      col: type => type + "_pollen",
+      // True when a value is shown: it rounds to at least 1.
+      on: v => window.Wx.uv.val(v) !== null && Math.round(Number(v)) >= 1,
+      band(type, v) {
+        const n = window.Wx.uv.val(v), bands = window.Wx.pollen.BANDS[type];
+        if (n === null || !bands) return null;
+        const r = Math.round(n);
+        return r < 1 ? "None" : bands.find(([max]) => r <= max)[1];
+      },
+      fmt(v) {
+        const n = window.Wx.uv.val(v);
+        return n === null ? null : Math.round(n).toLocaleString("en-US");
+      },
+      // True when any pollen value of any type in the rows is shown.
+      any(rows) {
+        const p = window.Wx.pollen;
+        return (rows || []).some(r => r && p.TYPES.some(([t]) => p.on(r[p.col(t)])));
       }
     },
     // A readable label for an Open-Meteo WMO code or a MET Norway symbol code; null or unknown codes give "–".
