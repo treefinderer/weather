@@ -671,3 +671,62 @@ The air quality tests are in the same file as the other collector tests (see "Co
 ```sh
 deno test --allow-read supabase/functions/collect/logic_test.ts
 ```
+
+## Spec 0016: UV and pollen (owner checklist)
+
+**Before you start:** the 0015 steps above must be done (the `air_quality` table exists and `collect` writes it).
+Spec 0016 needs no new secret and no new cron job. The UV index and alder, birch and grass pollen come from the same
+keyless Open-Meteo Air Quality request, and are stored as four nullable columns on the same `air_quality` rows.
+
+Do these in order, after the 0016 branch is merged, in the Supabase dashboard. The site works before, between and
+after them: until step 1 it shows the 0015 air display unchanged.
+
+### 1. Run the migration
+
+SQL Editor → New query. Paste the whole contents of `supabase/migrations/0008_uv_pollen.sql` and click Run. It adds
+`uv_index`, `alder_pollen`, `birch_pollen` and `grass_pollen` (all `real`, nullable, `>= 0`) to `air_quality`, and
+recreates `latest_air_quality` with `security_invoker` so the view includes them. Existing rows keep null.
+
+### 2. Check the migration
+
+1. `select uv_index, birch_pollen from public.latest_air_quality limit 1;` runs without error.
+2. Re-run the 0015 RLS checks (0015 step 4, a to c). They must give the same results.
+
+### 3. Redeploy the collect function
+
+This must come **after** step 1. Edge Functions → collect → Code. Replace `logic.ts` with the new
+`supabase/functions/collect/logic.ts`, leave `index.ts` as it is, then click Deploy. Afterwards, check that "Enforce
+JWT verification" is still **off**.
+
+**Rollback:** if `collect` was deployed before the migration, its air inserts are rejected (weather readings are still
+stored). Either run the migration at once, or redeploy the previous `logic.ts` (from `main`) until you can.
+
+### 4. Secrets
+
+None. The API stays keyless.
+
+### 5. Cron
+
+No change. The existing hourly `collect` job does the work.
+
+### 6. Check collection
+
+After the next 12pm local run for a followed city:
+
+```sql
+select local_date, slot, uv_index, alder_pollen, birch_pollen, grass_pollen from air_quality order by fetched_at desc limit 5;
+```
+
+UV shows for every city. Pollen may be 0 or null, especially in winter. Outside Europe the API returns pollen as null
+(checked for New York on 2026-12-07), so the app shows no pollen there.
+
+### 7. Resume the build
+
+If the build stopped for these steps, in a Claude Code session paste
+`Approve spec 0016 from branch spec/0016-uv-pollen-history and build it`.
+
+### Collector unit tests (run by hand)
+
+```sh
+deno test --allow-read supabase/functions/collect/logic_test.ts
+```

@@ -2968,9 +2968,253 @@
     ok("12 History with air data has no sideways scroll at 400px", visible($("history-air-card")) && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
   }
 
+  // UV and pollen history (spec 0016, criteria 1 and 4-12 in the browser; 2 and 3 are Deno tests, 1's SQL checks and 11's
+  // manual checks need a live project or a person, so only their text and DOM parts are checked here)
+  async function uvPollen() {
+    const U = { id: "u1", email: "ann@example.com" };
+    const PARIS = { id: 5, name: "Paris", admin1: "Île-de-France", country: "France", lat: 48.85, lon: 2.35, timezone: "Europe/Paris" };
+    const OTHER = { message: "permission denied for table air_quality", code: "42501", details: null, hint: null };
+    const NO_COLUMN = { message: "column air_quality.uv_index does not exist", code: "42703", details: null, hint: null };
+    const css = await (await fetch("../style.css", { cache: "no-store" })).text();
+    const sql = await (await fetch("../supabase/migrations/0008_uv_pollen.sql", { cache: "no-store" })).text();
+    const deno = await (await fetch("../supabase/functions/collect/logic_test.ts", { cache: "no-store" })).text();
+    const settle = () => wait(150);
+    const norm = t => t.replace(/\s+/g, " ").trim();
+    const visible = e => !!e && e.getClientRects().length > 0;
+    const cityRow = id => ({ city_id: id, added_at: "2026-10-01T00:00:00Z", cities: Object.assign({}, PARIS, { id }) });
+    // An air row with UV and pollen; p is [alder, birch, grass].
+    const row = (slot, d, uv, p, o) => Object.assign({ city_id: 5, local_date: d, slot, european_aqi: 32, pm2_5_ugm3: 8.44, uv_index: uv,
+      alder_pollen: p ? p[0] : null, birch_pollen: p ? p[1] : null, grass_pollen: p ? p[2] : null }, o);
+    const old = (slot, d) => ({ city_id: 5, local_date: d, slot, european_aqi: 32, pm2_5_ugm3: 8.44 });
+    const selected = chain => String((ops(chain, "select")[0] || [""])[0]);
+    // A reply that fails like PostgREST when the 0016 columns are asked for before the 0008 migration.
+    const noColumns = rows => chain => (/uv_index/.test(selected(chain)) ? { data: null, error: NO_COLUMN } : pages(rows)(chain));
+
+    // --- 1. Migration text ---
+    for (const c of ["uv_index", "alder_pollen", "birch_pollen", "grass_pollen"]) {
+      ok("1 adds " + c + " as a nullable real, >= 0 when set", new RegExp("add column " + c + " real check \\(" + c + " is null or " + c + " >= 0\\)").test(sql));
+    }
+    ok("1 recreates latest_air_quality with security_invoker", /create or replace view public\.latest_air_quality with \(security_invoker = true\)/.test(sql));
+    ok("1 revokes all on the view from anon", /revoke all on public\.latest_air_quality from anon/.test(sql));
+    ok("1 no new table, policy, cron job or secret", !/create table|create policy|cron\.schedule|vault\.|service_role/i.test(sql.replace(/-- .*/g, "")));
+    ok("2 deno tests cover the URL and UV and pollen parsing (not run here: Deno isn't installed)",
+      /uv_index,alder_pollen,birch_pollen,grass_pollen/.test(deno) && /UV and pollen without the AQI and PM2\.5 still throw/.test(deno));
+
+    // --- 4. Bands ---
+    await loadPage(1280);
+    const W = win.Wx;
+    for (const [v, b] of [[2.4, "Low"], [2.5, "Moderate"], [5, "Moderate"], [6, "High"], [10, "Very high"], [11, "Extreme"], [0, "Low"]]) eq("4 UV band of " + v, W.uv.band(v), b);
+    eq("4 UV band of null", W.uv.band(null), null);
+    eq("4 UV fmt of null", W.uv.fmt(null), null);
+    for (const [t, v, b] of [["birch", 14, "Low"], ["birch", 15, "Moderate"], ["grass", 5, "Moderate"], ["grass", 200, "Very high"], ["alder", 1500, "Very high"], ["grass", 0.4, "None"]]) {
+      eq("4 pollen band of " + t + " " + v, W.pollen.band(t, v), b);
+    }
+    eq("4 pollen band of null", W.pollen.band("birch", null), null);
+    eq("4 pollen fmt of null", W.pollen.fmt(null), null);
+    eq("4 pollen fmt groups thousands", W.pollen.fmt(1500.2), "1,500");
+    eq("4 any is false for 0 and null", W.pollen.any([{ alder_pollen: 0, birch_pollen: null, grass_pollen: 0 }, { alder_pollen: null }]), false);
+    eq("4 any is false for 0.4", W.pollen.any([{ grass_pollen: 0.4 }]), false);
+    eq("4 any is true for 0.6", W.pollen.any([{ birch_pollen: 0, grass_pollen: 0.6 }]), true);
+
+    // --- 5. Card chip ---
+    const openCards = async (airReply, o) => {
+      o = o || {};
+      clock.now = Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+      sb.replies["user_cities.select"] = { data: [cityRow(5)], error: null };
+      sb.replies["latest_readings.select"] = { data: [], error: null };
+      sb.replies["latest_pictures.select"] = { data: [], error: null };
+      sb.replies["latest_air_quality.select"] = airReply;
+      mock.errors.length = 0;
+      sb.calls = [];
+      await loadPage(o.width || 1280);
+      await settle();
+    };
+    const card = () => doc.querySelector('#city-list > li[data-id="5"]');
+    const line = () => card() && card().querySelector(".city-air");
+    const chip = () => card() && card().querySelector(".city-air .uvp-chip");
+    const chipText = () => chip() && norm(chip().textContent.replace(/\u00a0/g, " "));
+    const LINE_0015 = "Air quality: 32 · Fair · PM2.5 8.4 µg/m³";
+
+    await openCards({ data: [row("day", "2026-10-27", 6.2, [0, 120, 3])], error: null });
+    eq("5 UV 6.2, birch 120, grass 3, alder 0", chipText(), "UV 6 · High · Pollen: High (Birch)");
+    ok("5 the chip is the last part of the air line", !!line() && line().lastElementChild === chip());
+    ok("5 the chip is not focusable", !chip().hasAttribute("tabindex") && chip().tagName === "SPAN" && !chip().querySelector("a, button, [tabindex]"));
+    await openCards({ data: [row("day", "2026-10-27", 1, [40, 41, 3])], error: null });
+    eq("5 every type at the top band is named, highest first", chipText(), "UV 1 · Low · Pollen: Moderate (Birch, Alder)");
+    await openCards({ data: [row("day", "2026-10-27", 4, [0, 0, 0])], error: null });
+    eq("5 UV 4 with pollen 0: UV only", chipText(), "UV 4 · Moderate");
+    await openCards({ data: [row("day", "2026-10-27", 4, null)], error: null });
+    eq("5 UV 4 with pollen null: UV only", chipText(), "UV 4 · Moderate");
+    await openCards({ data: [row("night", "2026-10-27", 0, [0.4, 0, 0])], error: null });
+    eq("5 a 12am UV 0 is shown, pollen 0.4 is not", chipText(), "UV 0 · Low");
+    ok("5 the chip keeps the row's slot caption", !!card().querySelector(".city-air-caption") && card().querySelector(".city-air-caption").textContent === "Night (12am), Oct 27");
+    await openCards({ data: [row("day", "2026-10-27", null, [0, 0, 0])], error: null });
+    ok("5 UV null, pollen 0: no chip", !!line() && !chip());
+    eq("5 UV null, pollen 0: the 0015 line is unchanged", line() && norm(line().textContent), LINE_0015);
+    await openCards({ data: [row("day", "2026-10-27", null, [0, 0, 25])], error: null });
+    eq("5 UV null with pollen: pollen part only", chipText(), "Pollen: High (Grass)");
+
+    // --- 6. 0015 display unchanged: before the migration, no table, another error ---
+    await openCards({ data: [old("day", "2026-10-27")], error: null });
+    ok("6 rows without the new fields: no chip and the 0015 line", !chip() && line() && norm(line().textContent) === LINE_0015);
+    await openCards(noColumns([old("day", "2026-10-27")]));
+    const cardSelects = sbCalls("latest_air_quality.select").map(c => selected(c.args[0]));
+    ok("6 an unknown column is retried once with the 0015 columns", cardSelects.length === 2 && /uv_index/.test(cardSelects[0]) && !/uv_index|pollen/.test(cardSelects[1]), cardSelects.join(" / "));
+    ok("6 after the retry: no chip and the 0015 line", !chip() && line() && norm(line().textContent) === LINE_0015);
+    // The fallback is kept for the session: adding a city asks once, without the new columns.
+    sb.replies["rpc.follow_city"] = { data: null, error: null };
+    mock.fetch[GEO_URL] = GEO.par;
+    sb.calls = [];
+    type($("city-query"), "Par"); await wait(400);
+    doc.querySelector('#city-results li[data-id="2988507"]').click(); await settle();
+    const later = sbCalls("latest_air_quality.select").map(c => selected(c.args[0]));
+    ok("6 the fallback is remembered for the session", later.length === 1 && !/uv_index/.test(later[0]), later.join(" / "));
+    await openCards({ data: null, error: SB_ERR.noTable });
+    ok("6 no table: no chip and no air line", !chip() && !line());
+    await openCards({ data: null, error: OTHER });
+    ok("6 another error: no chip and no air line", !chip() && !line());
+    eq("6 cards log no error", mock.errors.join("|"), "");
+
+    // --- History ---
+    const openHist = async (airRows, o) => {
+      o = o || {};
+      clock.now = o.now || Date.UTC(2027, 2, 31, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+      sb.replies["user_cities.select"] = { data: [cityRow(5)], error: null };
+      sb.replies["latest_readings.select"] = { data: [], error: null };
+      sb.replies["latest_air_quality.select"] = { data: [], error: null };
+      sb.replies["cities.select"] = { data: PARIS, error: null };
+      sb.replies["readings.select"] = pages([{ source: "open-meteo", slot: "day", local_date: "2027-03-30", temperature_c: 12, feels_like_c: null,
+        humidity_pct: 60, wind_speed_ms: 5, precipitation_mm: 0, weather_code: null }]);
+      sb.replies["city_pictures.select"] = { data: [], error: null };
+      sb.replies["air_quality.select"] = Array.isArray(airRows) ? pages(airRows) : airRows;
+      mock.errors.length = 0;
+      await loadPage(o.width || 1280);
+      sb.calls = []; chart.made = [];
+      win.location.hash = o.hash || "#history/5/30d/avg"; await settle();
+    };
+    const uvpChart = () => liveCharts().find(c => c.canvas.id === "history-uvp-chart");
+    const airChart = () => liveCharts().find(c => c.canvas.id === "history-air-chart");
+    const tile = () => doc.querySelector("#history-stats .stat-uvp");
+    const tileText = () => tile() && [...tile().querySelectorAll(".uvp-peaks > li")].map(li => norm([...li.children].map(p => p.textContent).join(" ").replace(/\u00a0/g, " ")));
+    const legendText = () => [...$("history-uvp-legend").children].map(i => norm(i.textContent)).join(" ");
+    const set = (c, label) => c && c.config.data.datasets.find(d => d.label === label);
+    const at = (c, date) => c.config.data.labels.indexOf(date);
+
+    // 8's example period: UV 5 on Mar 3 and 8 on Mar 20 (12pm), birch 30 at 12am and 240 at 12pm on Mar 28, other pollen 0.
+    const MARCH = [row("day", "2027-03-03", 5, [0, 0, 0]), row("night", "2027-03-03", 0, [0, 0, 0]), row("day", "2027-03-20", 8, [0, 0, 0]),
+      row("night", "2027-03-20", 9, [0, 0, 0]), row("night", "2027-03-28", 0, [0, 30, 0]), row("day", "2027-03-28", 4, [0, 240, 0])];
+    await openHist(MARCH);
+
+    // 7. Chart
+    const ch = uvpChart();
+    ok("7 the UV and pollen chart is drawn in its card", !!ch && visible($("history-uvp-card")) && $("history-uvp-title").textContent === "UV and pollen");
+    ok("7 the card sits right after the air card", $("history-air-card").nextElementSibling === $("history-uvp-card"));
+    eq("7 lines drawn: UV and birch only", ch && ch.config.data.datasets.map(d => d.label).join(), "UV (12pm),Birch");
+    eq("7 UV uses each date's 12pm value", ch && [at(ch, "Mar 3"), at(ch, "Mar 20"), at(ch, "Mar 28")].map(i => set(ch, "UV (12pm)").data[i]).join(), "5,8,4");
+    eq("7 birch uses the date's higher value", ch && set(ch, "Birch").data[at(ch, "Mar 28")], 240);
+    ok("7 a date with no value is a null gap", !!ch && set(ch, "UV (12pm)").data[at(ch, "Mar 10")] === null && set(ch, "UV (12pm)").spanGaps === false);
+    ok("7 UV on the left axis from 0, pollen on a right axis from 0", !!ch && set(ch, "UV (12pm)").yAxisID === "y" && set(ch, "Birch").yAxisID === "y1" &&
+      ch.config.options.scales.y.min === 0 && ch.config.options.scales.y1.min === 0 && ch.config.options.scales.y1.position === "right");
+    ok("7 the aria-label summarises range, UV and pollen peaks", !!ch && /^UV and pollen, Mar \d+ to Mar 31\. UV at 12pm 4 to 8\. Pollen peaks: birch 240 on Mar 28\.$/.test(ch.canvas.getAttribute("aria-label")),
+      ch && ch.canvas.getAttribute("aria-label"));
+    eq("7 tooltip names the UV band", ch && ch.config.options.plugins.tooltip.callbacks.label({ dataset: set(ch, "UV (12pm)"), parsed: { y: 6 } }), "UV (12pm): 6 High");
+    eq("7 tooltip names the pollen band", ch && ch.config.options.plugins.tooltip.callbacks.label({ dataset: set(ch, "Birch"), parsed: { y: 240 } }), "Birch: 240 grains/m³ High");
+    eq("7 the legend lists the drawn lines", legendText(), "UV (12pm) Birch");
+    ok("7 the canvas is not focusable", !$("history-uvp-chart").hasAttribute("tabindex"));
+
+    // 8. Tile
+    eq("8 tile: UV 8 on Mar 20 and Birch 240 on Mar 28 Day, no grass or alder", (tileText() || []).join(" / "), "UV 8 · Very high Mar 20 / Birch 240 · High Mar 28, Day (12pm)");
+    ok("8 the tile comes after the air tile", !!tile() && !!doc.querySelector("#history-stats .stat-air + .stat-uvp"));
+    eq("8 tile label", tile() && tile().querySelector(".stat-label").textContent, "UV and pollen peak");
+
+    await openHist([row("day", "2027-03-10", 6, [0, 50, 0]), row("day", "2027-03-25", 6, [0, 50, 0]), row("night", "2027-03-25", 0, [0, 50, 0])]);
+    eq("8 equal values: the newer date, Day on the same date", (tileText() || []).join(" / "), "UV 6 · High Mar 25 / Birch 50 · Moderate Mar 25, Day (12pm)");
+
+    await openHist([row("day", "2027-03-28", 3, [0, 0, 0]), row("day", "2027-03-29", 2, [0, 0, 0]), row("night", "2027-03-29", 1, [0, 0, 0])]);
+    const ch2 = uvpChart();
+    ok("7 no pollen above 0: UV only and no right axis", !!ch2 && ch2.config.data.datasets.length === 1 && !ch2.config.options.scales.y1);
+    ok("7 no pollen above 0: no pollen sentence in the aria-label", !!ch2 && !/Pollen/.test(ch2.canvas.getAttribute("aria-label")));
+
+    await openHist([row("day", "2027-03-28", null, [0, 0, 0]), row("night", "2027-03-28", null, [0.3, 0, null])]);
+    ok("7 UV null and pollen 0: the empty text and no canvas", visible($("history-uvp-empty")) && $("history-uvp-empty").textContent === "No UV or pollen recorded for this period." &&
+      !uvpChart() && !visible($("history-uvp-box")) && $("history-uvp-legend").hidden);
+    eq("8 UV null and no pollen: a dash and Not recorded yet", tile() && [tile().querySelector(".stat-value").textContent, tile().querySelector(".stat-caption").textContent].join("|"), "–|Not recorded yet");
+
+    // 6. History before the migration, with no table and with another error
+    const hist0015 = () => !!airChart() && !uvpChart() && $("history-uvp-card").hidden && !tile() && !!doc.querySelector("#history-stats .stat-air");
+    await openHist([old("day", "2027-03-28"), old("night", "2027-03-28")]);
+    ok("6 History rows without the new fields: the 0015 display only", hist0015());
+    await openHist(noColumns([old("day", "2027-03-28")]));
+    const histSelects = sbCalls("air_quality.select").map(c => selected(c.args[0]));
+    ok("6 History retries an unknown column with the 0015 columns", histSelects.length === 2 && /uv_index/.test(histSelects[0]) && !/uv_index/.test(histSelects[1]), histSelects.join(" / "));
+    ok("6 after the retry: the 0015 display only", hist0015());
+    await openHist({ data: null, error: SB_ERR.noTable });
+    ok("6 no table: no UV and pollen card or tile", $("history-uvp-card").hidden && !tile() && $("history-air-card").hidden);
+    await openHist({ data: null, error: OTHER });
+    ok("6 another error: no UV and pollen card or tile, the 0015 message shows", $("history-uvp-card").hidden && !tile() && visible($("history-air-msg")));
+    eq("6 History logs no error", mock.errors.join("|"), "");
+    chart.loaded = false;
+    await openHist(MARCH);
+    ok("7 without Chart.js the card is hidden", $("history-uvp-card").hidden);
+    chart.loaded = true;
+
+    // 9. Units and source radios change nothing
+    await openHist(MARCH.concat([row("day", "2027-03-30", 3, [2, 0, 6])]));
+    const snap = () => JSON.stringify([tileText(), uvpChart() && uvpChart().config.data.datasets.map(d => d.data), uvpChart() && uvpChart().canvas.getAttribute("aria-label")]);
+    const base = snap();
+    const radio = (sel) => { const r = doc.querySelector(sel); r.checked = true; r.dispatchEvent(new win.Event("change", { bubbles: true })); };
+    radio('input[name="unit"][value="F"]'); await settle();
+    eq("9 °F changes no UV or pollen value in History", snap(), base);
+    for (const src of ["open-meteo", "met-norway", "avg"]) {
+      radio('#history-source input[value="' + src + '"]'); await settle();
+      eq("9 source " + src + " changes no UV or pollen value", snap(), base);
+    }
+    radio('input[name="unit"][value="C"]'); await settle();
+    await openCards({ data: [row("day", "2026-10-27", 6.2, [0, 120, 3])], error: null });
+    radio('input[name="unit"][value="F"]'); await settle();
+    eq("9 °F changes no chip value", chipText(), "UV 6 · High · Pollen: High (Birch)");
+    radio('input[name="unit"][value="C"]'); await settle();
+
+    // 10. Not colour alone; existing tokens with dark overrides
+    await openHist(MARCH.concat([row("day", "2027-03-30", 3, [2, 0, 6])]));
+    const c3 = uvpChart();
+    eq("10 all four lines in order", c3 && c3.config.data.datasets.map(d => d.label).join(), "UV (12pm),Alder,Birch,Grass");
+    ok("10 every line has its own dash pattern and marker", !!c3 && new Set(c3.config.data.datasets.map(d => JSON.stringify(d.borderDash))).size === 4 &&
+      new Set(c3.config.data.datasets.map(d => d.pointStyle)).size === 4);
+    eq("10 the legend names each line", legendText(), "UV (12pm) Alder Birch Grass");
+    const cssVal = t => win.getComputedStyle(doc.documentElement).getPropertyValue(t).trim();
+    eq("10 line colours come from existing tokens", c3 && c3.config.data.datasets.map(d => d.borderColor).join(),
+      ["--chart-day", "--chart-night", "--aqi-extremely-poor", "--ok"].map(cssVal).join());
+    const block = sel => { const i = css.indexOf(sel); const a = css.indexOf("{", i), c = css.indexOf("}", a); return css.slice(a + 1, c); };
+    for (const [name, sel] of [[":root", ":root {"], ["the prefers-color-scheme dark block", ':root:not([data-theme="light"])'], ["the data-theme dark block", ':root[data-theme="dark"]']]) {
+      ok("10 the tokens used are in " + name, ["--chart-day", "--chart-night", "--aqi-extremely-poor", "--ok", "--badge-bg", "--text", "--muted"].every(t => new RegExp(t + "\\s*:").test(block(sel))));
+    }
+    ok("10 no uv or pollen colour token", !/--(uv|pollen)[\w-]*\s*:/.test(css));
+    ok("10 the new rules use no colour literals", !/\.(uvp-|legend-(alder|birch|grass)|stat-uvp)[^{]*\{[^}]*#[0-9a-f]{3,6}/i.test(css));
+    ok("10 every tile entry shows its band as text", tileText().every(t => /· (Low|Moderate|High|Very high|Extreme)\b/.test(t)), tileText().join(" / "));
+
+    // 11 and 12. 400px, keyboard and nothing extra
+    await openCards({ data: [row("day", "2026-10-27", 11.4, [1600, 1700, 250], { european_aqi: 105, pm2_5_ugm3: 140.44 })], error: null }, { width: 400 });
+    let de = doc.documentElement;
+    eq("11 the longest chip", chipText(), "UV 11 · Extreme · Pollen: Very high (Birch, Alder, Grass)");
+    ok("11 Your cities with a long chip has no sideways scroll at 400px", !!chip() && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+    await openHist(MARCH.concat([row("day", "2027-03-30", 3, [2, 0, 6])]), { width: 400 });
+    de = doc.documentElement;
+    ok("11 History with the UV and pollen chart has no sideways scroll at 400px", visible($("history-uvp-card")) && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+    ok("11 no new focus stop in the card or the tile", !$("history-uvp-card").querySelector("[tabindex], a, button, input") && !tile().querySelector("[tabindex], a, button, input"));
+    const js = (await Promise.all(["common.js", "cities.js", "history.js"].map(f => fetch("../" + f, { cache: "no-store" }).then(r => r.text())))).join("\n");
+    ok("12 no frontend file names the air quality API", !/air-quality-api\.open-meteo\.com/.test(js));
+    ok("12 no History table column for UV or pollen", ![...doc.querySelectorAll("#history-table thead th")].some(th => /UV|pollen/i.test(th.textContent)));
+    const credit = [...doc.querySelectorAll("footer p")].find(p => p.textContent.includes("Air quality"));
+    eq("12 the footer credit is unchanged", credit && norm(credit.textContent), "Air quality from Open-Meteo (CC BY 4.0), using Copernicus Atmosphere Monitoring Service data.");
+    eq("12 no console error", mock.errors.join("|"), "");
+  }
+
   // --- Runner ---
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen]];
 
   async function run() {
     const saved = {};
