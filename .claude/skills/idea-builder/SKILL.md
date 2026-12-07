@@ -14,6 +14,7 @@ You are the orchestrator. You brief the project agents in `.claude/agents/` and 
 1. **Pick the issue.**
    - If a GitHub webhook started this run, its context names the issue. Use that one.
    - If a schedule started it (no GitHub context), this is a **sweep**. List the open issues by `treefinderer` whose title starts with `Build: `. Skip any labelled `auto:released`, `auto:spec-ready` or `auto:needs-owner`. Also skip any labelled `auto:building` that was updated in the last 3 hours, since another run has it. Take the oldest one that's left. If none is left, end quietly: no email, no changes.
+   - **Already done?** If `CHANGELOG.md` or `docs/specs/` shows this idea has already shipped, don't build it again. Comment with a link to the spec and changelog entry, label it `auto:released`, and close it. A sweep then moves on to the next issue.
    - Read its number, title (`Build: <name>`) and body (the idea, why, how it fits, size). If you can't, stop and report.
 2. **Claim it.** Use `gh` to add the label `auto:building` and remove `auto:stopped`. Create a label if it's missing. If `gh` can't write labels, carry on and say so in the report.
 3. **Make tests runnable.** `tests/run.sh` needs headless Chrome. If it prints "the suite did not finish" because no Chrome was found, install one: `npx -y playwright install --with-deps chromium`. Then run `tests/run.sh` on `main`.
