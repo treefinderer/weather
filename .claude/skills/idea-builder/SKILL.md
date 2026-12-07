@@ -11,8 +11,20 @@ You are the orchestrator. You brief the project agents in `.claude/agents/` and 
 
 ## 0. Start
 
-1. Read the issue that started this run: its number, title (`Build: <name>`) and body (the idea, why, how it fits, size). If you can't find it, stop and report.
-2. Make tests runnable. `tests/run.sh` needs headless Chrome. If it prints "the suite did not finish" because no Chrome was found, install one: `npx -y playwright install --with-deps chromium`. Then run `tests/run.sh` on `main`; it must print `RESULT: PASS` before you start. If it doesn't, stop and report.
+1. **Pick the issue.**
+   - If a GitHub webhook started this run, its context names the issue. Use that one.
+   - If a schedule started it (no GitHub context), this is a **sweep**. List the open issues by `treefinderer` whose title starts with `Build: `. Skip any labelled `auto:released`, `auto:spec-ready` or `auto:needs-owner`. Also skip any labelled `auto:building` that was updated in the last 3 hours, since another run has it. Take the oldest one that's left. If none is left, end quietly: no email, no changes.
+   - Read its number, title (`Build: <name>`) and body (the idea, why, how it fits, size). If you can't, stop and report.
+2. **Claim it.** Use `gh` to add the label `auto:building` and remove `auto:stopped`. Create a label if it's missing. If `gh` can't write labels, carry on and say so in the report.
+3. **Make tests runnable.** `tests/run.sh` needs headless Chrome. If it prints "the suite did not finish" because no Chrome was found, install one: `npx -y playwright install --with-deps chromium`. Then run `tests/run.sh` on `main`.
+4. **If `main` doesn't pass, fix it. Don't stop.** First find the cause.
+   - **A sandbox or test-harness difference.** One example is Linux classic scrollbars, which take up space where macOS overlay scrollbars don't.
+   - **A real frontend bug.**
+   Either way, fix it through the normal lane before starting the idea:
+   - `developer` works on `fix/<short-slug>`.
+   - `code-reviewer` reviews it, and must confirm that no check was weakened or deleted just to get a pass.
+   - Ship it with the `release` skill.
+   Then continue with `main` green. Stop only if the fix needs a stop condition from section 1, or if two rounds fail.
 
 ## 1. Spec
 
@@ -66,7 +78,7 @@ Use the `release` skill. In its changelog line, also link the issue.
 
 ## 5. Report
 
-Email the owner once, with the Resend connector, using the sender and recipient in the task instructions. Subject: `Weather Insights build: <name> - <Released | Spec ready | Needs merge | Stopped>`. Use `Stopped` only when something failed, such as tests on `main`, two failed rounds, or a missing issue. In a few short lines, say:
+Email the owner once, with the Resend connector, using the sender and recipient in the task instructions. Subject: `Weather Insights build: <name> - <Released | Spec ready | Needs merge | Stopped>`. Use `Stopped` only when something failed, such as two failed rounds, a fix for `main` that couldn't land, or a missing issue. In a few short lines, say:
 - what was built, with links to the spec and changelog entry on GitHub
 - what the spec evaluator changed
 - what's live
@@ -79,3 +91,13 @@ Email the owner once, with the Resend connector, using the sender and recipient 
 - for `Stopped`: the exact reason and what the owner needs to do
 
 Never put a secret in the email. If Resend fails, end the run with the same text.
+
+## 6. Leave the issue's state, so the sweep knows what to do
+
+Before the report, remove `auto:building` and set exactly one of these labels, then add a one-line comment saying `Auto lane attempt N: <status> - <reason>`:
+- `auto:released`: released. `Closes #N` also closes the issue.
+- `auto:spec-ready`: the spec branch is pushed, and the backend is waiting for the owner.
+- `auto:stopped`: something failed that a later run might get past, such as a network error, a flaky sandbox or a refused push. The sweep re-runs it every 6 hours.
+- `auto:needs-owner`: the third `Stopped` attempt (count the `Auto lane attempt` comments), or a stop that needs the owner's decision. The sweep leaves it alone.
+
+On `auto:stopped`, the email subject says `Stopped, retrying automatically`, so the owner knows nothing is needed yet.
