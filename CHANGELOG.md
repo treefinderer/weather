@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-07
+
+- UV and pollen: city cards show the latest UV index and, where there is pollen, the alder, birch or grass level. History gets a "UV and pollen" chart and a peak tile. The data comes from the same keyless Open-Meteo Air Quality call. Needs migration 0008 and a redeployed `collect` function; hidden until then. From the daily idea email ([issue #2](https://github.com/treefinderer/weather/issues/2), [spec 0016](docs/specs/0016-uv-pollen-history.md))
+
 ## 2026-12-04
 
 - Air quality: city cards and History show the European air quality index and PM2.5 at the 12am and 12pm readings, with a chart and a peak tile, from Open-Meteo's keyless Air Quality API. Needs migration 0007 and a redeployed `collect` function; hidden until then. From the daily idea email ([issue #1](https://github.com/treefinderer/weather/issues/1), [spec 0015](docs/specs/0015-air-quality-history.md))

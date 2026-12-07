@@ -39,7 +39,7 @@ EOF
 
 # Virtual time fast-forwards the suite's timers; the budget only has to exceed its total waits.
 DOM=$("$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
-  --user-data-dir="$PROFILE" --window-size=1400,1000 --virtual-time-budget=120000 \
+  --user-data-dir="$PROFILE" --window-size=1400,1000 --virtual-time-budget=200000 \
   --dump-dom "http://127.0.0.1:$PORT/tests/" 2>/dev/null) || true
 
 printf '%s' "$DOM" | python3 -c '

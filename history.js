@@ -1,8 +1,10 @@
 // Weather history: one city's daily day and night readings for a chosen period and source, as a table, a temperature
 // graph, period averages and summary tiles, in the user's unit (specs 0003 and 0007), with a satellite picture viewer linked
-// to the graph and the table (spec 0009), and air quality columns, chart and peak tile (spec 0015).
+// to the graph and the table (spec 0009), air quality columns, chart and peak tile (spec 0015), and a UV and pollen
+// chart and peak tile from the same air rows (spec 0016).
 // Opened by #history/<cityId>/<period>/<source> hashes.
-// Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic and Wx.aqi, plus the global Chart (Chart.js 4).
+// Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv and Wx.pollen, plus the
+// global Chart (Chart.js 4).
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -201,10 +203,11 @@
     const all = [];
     for (let p = 0; p < MAX_PAGES; p++) {
       const start = p * PAGE_SIZE;
-      const res = await request(() => sb.from("air_quality").select(AIR_COLS).eq("city_id", cityId)
+      // Wx.aqi.select drops the UV and pollen columns (spec 0016) when they don't exist yet.
+      const res = await Wx.aqi.select(cols => request(() => sb.from("air_quality").select(cols).eq("city_id", cityId)
         .gte("local_date", from).lte("local_date", to)
         .order("local_date", { ascending: false }).order("slot", { ascending: true })
-        .range(start, start + PAGE_SIZE - 1));
+        .range(start, start + PAGE_SIZE - 1)), AIR_COLS);
       if (res.error) return { error: res.error };
       const got = Array.isArray(res.data) ? res.data : [];
       got.forEach(r => {
@@ -237,6 +240,13 @@
   // Air columns, hint and caption show once the table is known to exist: loaded, or failed for another reason.
   const airStatus = () => { const a = airShown(); return a ? a.status : "loading"; };
   const airAvailable = () => airStatus() === "ready" || airStatus() === "failed";
+  // The UV and pollen chart and tile (spec 0016) show when the air rows loaded with their 0016 fields. Rows from before the
+  // 0008 migration lack them; with no rows at all, the fallback flag tells.
+  const uvpReady = () => {
+    if (airStatus() !== "ready" || Wx.aqi.noExtra) return false;
+    const list = airShown().rows || [];
+    return !list.length || list.some(Wx.uv.has);
+  };
 
   // The period's pictures and one batch of signed URLs. A failure leaves the history as it is: the viewer then shows
   // "Picture unavailable" for the pictures it knows of (all of them when the list itself failed).
@@ -487,6 +497,7 @@
       list.appendChild(li);
     });
     if (airStatus() === "ready") list.appendChild(airTile(g));
+    if (uvpReady()) list.appendChild(uvpTile(g));
   }
   // "Air quality peak" (spec 0015): the highest daily peak AQI, where a day's peak is the higher of its two values.
   // The same value at 12am and 12pm gives Day; equal peaks on different dates give the newest (dates are newest first).
@@ -513,6 +524,64 @@
     li.appendChild(value);
     const slotLabel = bestSlot && SLOTS.find(([slot]) => slot === bestSlot)[1];
     li.appendChild(el("p", "stat-caption", best == null ? "Not recorded yet" : Wx.fmt.day(bestDate) + ", " + slotLabel));
+    return li;
+  }
+
+  // The period's UV and pollen (spec 0016), over the table's dates newest first: the 12pm UV of each date, and for each
+  // pollen type with a shown value (rounds to at least 1) its daily higher value and the slot it came from (Day on a tie).
+  function uvpSeries(g) {
+    const uv = g.dates.map(d => airValue(g, d, "day", "uv_index"));
+    const pollen = [];
+    Wx.pollen.TYPES.forEach(([type, name]) => {
+      const col = Wx.pollen.col(type);
+      const daily = g.dates.map(d => {
+        const dv = airValue(g, d, "day", col), nv = airValue(g, d, "night", col);
+        if (dv == null && nv == null) return null;
+        return nv != null && (dv == null || nv > dv) ? { v: nv, slot: "night" } : { v: dv, slot: "day" };
+      });
+      if (daily.some(x => x && Wx.pollen.on(x.v))) pollen.push({ type, name, daily });
+    });
+    return { uv, pollen };
+  }
+  // "UV and pollen peak" (spec 0016): the highest 12pm UV and each shown pollen type's highest value. Dates are newest
+  // first, so only a strictly higher value replaces one and equal values keep the newest date.
+  function uvpTile(g) {
+    const ser = uvpSeries(g);
+    const peak = list => {
+      let best = -1;
+      list.forEach((x, i) => { if (x != null && (best < 0 || x > list[best])) best = i; });
+      return best;
+    };
+    const entries = [];
+    const ui = peak(ser.uv);
+    if (ui >= 0) {
+      const v = ser.uv[ui];
+      entries.push(["UV", Wx.uv.fmt(v), Wx.uv.band(v), Wx.fmt.day(g.dates[ui])]);
+    }
+    ser.pollen.forEach(p => {
+      const i = peak(p.daily.map(x => (x ? x.v : null)));
+      const x = p.daily[i];
+      entries.push([p.name, Wx.pollen.fmt(x.v), Wx.pollen.band(p.type, x.v),
+        Wx.fmt.day(g.dates[i]) + ", " + SLOTS.find(([slot]) => slot === x.slot)[1]]);
+    });
+    const li = el("li", "stat stat-uvp");
+    li.appendChild(el("p", "stat-label", "UV and pollen peak"));
+    if (!entries.length) {
+      li.appendChild(el("p", "stat-value stat-none", NONE));
+      li.appendChild(el("p", "stat-caption", "Not recorded yet"));
+      return li;
+    }
+    const list = el("ul", "uvp-peaks");
+    entries.forEach(([name, num, band, caption]) => {
+      const item = el("li");
+      const line = el("p", "uvp-peak", name + "\u00a0" + num + " ");
+      line.appendChild(el("span", "uvp-sep", "·"));
+      line.appendChild(document.createTextNode("\u00a0" + band.replace(/ /g, "\u00a0")));
+      item.appendChild(line);
+      item.appendChild(el("p", "stat-caption", caption));
+      list.appendChild(item);
+    });
+    li.appendChild(list);
     return li;
   }
 
@@ -668,7 +737,8 @@
   function colors() {
     const css = getComputedStyle(document.documentElement);
     const v = name => css.getPropertyValue(name).trim();
-    return { day: v("--chart-day"), night: v("--chart-night"), grid: v("--chart-grid"), text: v("--chart-text"), pick: v("--pick") };
+    return { day: v("--chart-day"), night: v("--chart-night"), grid: v("--chart-grid"), text: v("--chart-text"), pick: v("--pick"),
+      alder: v("--chart-night"), birch: v("--aqi-extremely-poor"), grass: v("--ok") };
   }
   // The temperature chart's selected point as { dataset, index } in its data (day is dataset 0, night 1), or null.
   function chartPick() {
@@ -783,6 +853,7 @@
     setHidden($("history-temp-card"), !usable);
     setHidden($("history-avg-card"), !usable || len <= 31);
     setHidden($("history-air-card"), !usable || airStatus() !== "ready");
+    setHidden($("history-uvp-card"), !usable || !uvpReady());
     if (!usable) return;
     const c = colors();
     try {
@@ -793,6 +864,7 @@
       tempChart = draw($("history-temp-chart"), lineConfig(dates.map(Wx.fmt.day), day, night, c, false, true),
         summary("Day and night temperature", day, night));
       if (airStatus() === "ready") airChart(g, dates, c);
+      if (uvpReady()) uvpChart(g, dates, c);
 
       // Period averages: weeks from Monday up to 120 days, calendar months beyond, over the whole period.
       if (len > 31) {
@@ -820,6 +892,7 @@
       setHidden($("history-temp-card"), true);
       setHidden($("history-avg-card"), true);
       setHidden($("history-air-card"), true);
+      setHidden($("history-uvp-card"), true);
     }
   }
   // The air quality chart (spec 0015): day and night European AQI over the table's dates, y from 0 with grid lines on
@@ -851,6 +924,84 @@
     };
     draw($("history-air-chart"), config, "European AQI, " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) +
       ". Day " + spread(day) + ", night " + spread(night) + ".");
+  }
+
+  // The UV and pollen chart (spec 0016): the 12pm UV on the left axis and each shown pollen type's daily higher value on
+  // a right axis in grains/m³, over the table's dates. The lines differ by dash and marker as well as colour, and the HTML
+  // legend lists only the lines drawn. With no UV and no shown pollen, a short text takes the place of the canvas.
+  const UVP_LINES = { uv: ["UV (12pm)", "day", [], "circle"], alder: ["Alder", "alder", [3, 3], "rect"],
+    birch: ["Birch", "birch", [8, 4], "triangle"], grass: ["Grass", "grass", [10, 3, 3, 3], "rectRot"] };
+  function uvpChart(g, dates, c) {
+    const ser = uvpSeries(g);
+    // uvpSeries runs newest first; the chart runs oldest first.
+    const uv = ser.uv.slice().reverse();
+    const hasUv = uv.some(v => v != null);
+    const has = hasUv || ser.pollen.length > 0;
+    const legend = $("history-uvp-legend");
+    legend.textContent = "";
+    setHidden($("history-uvp-box"), !has);
+    setHidden(legend, !has);
+    setHidden($("history-uvp-empty"), has);
+    if (!has) return;
+    const lines = [["uv", uv]].concat(ser.pollen.map(p => [p.type, p.daily.slice().reverse().map(x => (x ? x.v : null))]));
+    const radius = dates.length <= 45 ? 3 : 0;
+    const datasets = lines.map(([key, data]) => {
+      const [label, color, dash, style] = UVP_LINES[key];
+      const item = el("span", "legend-item legend-" + key);
+      item.appendChild(el("span", "legend-glyph"));
+      item.appendChild(document.createTextNode(label));
+      legend.appendChild(item);
+      return {
+        label, data, borderColor: c[color], backgroundColor: c[color], borderWidth: 2.5, borderDash: dash, pointStyle: style,
+        pointRadius: radius, pointHoverRadius: 5, pointBorderWidth: 0, pointHitRadius: 8, spanGaps: false, tension: 0,
+        yAxisID: key === "uv" ? "y" : "y1", wxKey: key
+      };
+    });
+    const font = { family: getComputedStyle(document.body).fontFamily, size: 12 };
+    const ticks = extra => Object.assign({ color: c.text, font }, extra);
+    const title = text => ({ display: true, text, color: c.text, font });
+    const scales = {
+      x: { grid: { display: false }, border: { color: c.grid }, ticks: ticks({ autoSkip: true, autoSkipPadding: 16, maxRotation: 0 }) },
+      y: { min: 0, suggestedMax: 6, grid: { color: c.grid }, border: { display: false }, title: title("UV"),
+        ticks: ticks({ padding: 8, stepSize: 2, precision: 0, callback: v => String(v) }) }
+    };
+    if (ser.pollen.length) {
+      scales.y1 = { position: "right", min: 0, grid: { drawOnChartArea: false }, border: { display: false }, title: title("grains/m³"),
+        ticks: ticks({ padding: 8, maxTicksLimit: 5, precision: 0, callback: v => Math.round(v).toLocaleString("en-US") }) };
+    }
+    const config = {
+      type: "line",
+      data: { labels: dates.map(Wx.fmt.day), datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          // The band is given as text: "UV (12pm): 6 High", "Birch: 240 grains/m³ High". A pollen value that rounds to 0
+          // shows no band, so "None" is never displayed.
+          tooltip: { usePointStyle: true, borderColor: c.grid, borderWidth: 1, padding: 10, boxPadding: 4, callbacks: {
+            label: ctx => {
+              const key = ctx.dataset.wxKey, v = ctx.parsed.y;
+              return key === "uv" ? ctx.dataset.label + ": " + Wx.uv.fmt(v) + " " + Wx.uv.band(v)
+                : ctx.dataset.label + ": " + Wx.pollen.fmt(v) + " grains/m³" + (Wx.pollen.on(v) ? " " + Wx.pollen.band(key, v) : "");
+            }
+          } }
+        },
+        scales
+      }
+    };
+    // "UV and pollen, Mar 1 to Mar 31. UV at 12pm 0 to 8. Pollen peaks: birch 240 on Mar 28, grass 12 on Mar 30."
+    const uvVals = uv.filter(v => v != null);
+    let label = "UV and pollen, " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) + ". " +
+      (hasUv ? "UV at 12pm " + Wx.uv.fmt(Math.min(...uvVals)) + " to " + Wx.uv.fmt(Math.max(...uvVals)) + "." : "UV not recorded.");
+    if (ser.pollen.length) {
+      label += " Pollen peaks: " + ser.pollen.map(p => {
+        let best = null, at = null;
+        p.daily.forEach((x, i) => { if (x && (best == null || x.v > best)) { best = x.v; at = g.dates[i]; } });
+        return p.name.toLowerCase() + " " + Wx.pollen.fmt(best) + " on " + Wx.fmt.day(at);
+      }).join(", ") + ".";
+    }
+    draw($("history-uvp-chart"), config, label);
   }
 
   // --- Controls ---
