@@ -11,13 +11,21 @@
     "interval": "seconds",
     "european_aqi": "EAQI",
     "pm2_5": "μg/m³",
-    "pm10": "μg/m³"
+    "pm10": "μg/m³",
+    "uv_index": "",
+    "alder_pollen": "grains/m³",
+    "birch_pollen": "grains/m³",
+    "grass_pollen": "grains/m³"
   },
   "current": {
     "time": "2026-12-04T22:00",
     "interval": 3600,
     "european_aqi": 53,
     "pm2_5": 26.2,
-    "pm10": 33.2
+    "pm10": 33.2,
+    "uv_index": 1.35,
+    "alder_pollen": 4.2,
+    "birch_pollen": 18.6,
+    "grass_pollen": 0.9
   }
 }

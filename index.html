@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
-<link rel="stylesheet" href="style.css?v=2026120402">
+<link rel="stylesheet" href="style.css?v=2026120701">
 </head>
 <body>
 <header class="topbar">
@@ -320,6 +320,14 @@
           <div class="chart-box" id="history-air-box"><canvas id="history-air-chart" role="img"></canvas></div>
           <p class="chart-empty" id="history-air-empty" hidden>No air quality index recorded for this period.</p>
         </section>
+        <section class="chart-card" id="history-uvp-card" aria-labelledby="history-uvp-title" hidden>
+          <div class="chart-head">
+            <h3 id="history-uvp-title">UV and pollen</h3>
+            <p class="chart-legend" id="history-uvp-legend" aria-hidden="true"></p>
+          </div>
+          <div class="chart-box" id="history-uvp-box"><canvas id="history-uvp-chart" role="img"></canvas></div>
+          <p class="chart-empty" id="history-uvp-empty" hidden>No UV or pollen recorded for this period.</p>
+        </section>
         <section class="chart-card" id="history-avg-card" aria-labelledby="history-avg-title" hidden>
           <div class="chart-head">
             <h3 id="history-avg-title">Averages</h3>
@@ -522,14 +530,14 @@
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=2026120402"></script>
-<script src="common.js?v=2026120402"></script>
-<script src="auth.js?v=2026120402"></script>
-<script src="webcam.js?v=2026120402"></script>
-<script src="cities.js?v=2026120402"></script>
+<script src="config.js?v=2026120701"></script>
+<script src="common.js?v=2026120701"></script>
+<script src="auth.js?v=2026120701"></script>
+<script src="webcam.js?v=2026120701"></script>
+<script src="cities.js?v=2026120701"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
-<script src="history.js?v=2026120402"></script>
-<script src="notifications.js?v=2026120402"></script>
-<script src="chat.js?v=2026120402"></script>
+<script src="history.js?v=2026120701"></script>
+<script src="notifications.js?v=2026120701"></script>
+<script src="chat.js?v=2026120701"></script>
 </body>
 </html>

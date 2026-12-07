@@ -1,4 +1,4 @@
-// Deno unit tests for logic.ts (spec 0002, checks 8 and 9; spec 0009, checks 2 to 5; spec 0015, checks 2 and 3). Run by hand (Deno isn't part of tests/run.sh):
+// Deno unit tests for logic.ts (spec 0002, checks 8 and 9; spec 0009, checks 2 to 5; spec 0015, checks 2 and 3; spec 0016, checks 2 and 3). Run by hand (Deno isn't part of tests/run.sh):
 //   deno test --allow-read supabase/functions/collect/logic_test.ts
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
@@ -194,6 +194,10 @@ Deno.test("parseAirQuality maps the AQI, PM2.5 and PM10 with a UTC time and keep
     european_aqi: 53,
     pm2_5_ugm3: 26.2,
     pm10_ugm3: 33.2,
+    uv_index: 1.35,
+    alder_pollen: 4.2,
+    birch_pollen: 18.6,
+    grass_pollen: 0.9,
     raw: body.current
   });
 });
@@ -213,10 +217,10 @@ Deno.test("parseAirQuality throws with no AQI and no PM2.5, and keeps whichever 
   assertEquals(parseAirQuality(pmOnly).pm2_5_ugm3, 26.2);
 });
 
-Deno.test("airQualityUrl asks for european_aqi, pm2_5 and pm10 in UTC, with no key", () => {
+Deno.test("airQualityUrl asks for the AQI, PM, UV and pollen in UTC, with no key", () => {
   const url = new URL(airQualityUrl(48.8566, 2.3522));
   assertEquals(url.origin + url.pathname, "https://air-quality-api.open-meteo.com/v1/air-quality");
-  assertEquals(url.searchParams.get("current"), "european_aqi,pm2_5,pm10");
+  assertEquals(url.searchParams.get("current"), "european_aqi,pm2_5,pm10,uv_index,alder_pollen,birch_pollen,grass_pollen");
   assertEquals(url.searchParams.get("timezone"), "UTC");
   assertEquals(url.searchParams.get("latitude"), "48.8566");
   assertEquals([...url.searchParams.keys()].some(k => /key|token/i.test(k)), false);
@@ -295,6 +299,7 @@ Deno.test("collectCity: with the air row absent, one air request is made and air
   assertEquals(f.airs[0], {
     city_id: CITY.id, local_date: "2026-10-25", slot: "day",
     observed_at: "2026-12-04T22:00:00.000Z", european_aqi: 53, pm2_5_ugm3: 26.2, pm10_ugm3: 33.2,
+    uv_index: 1.35, alder_pollen: 4.2, birch_pollen: 18.6, grass_pollen: 0.9,
     raw: fixture("open-meteo-air.json").current
   });
   assertEquals(r.failed, []);
@@ -323,4 +328,49 @@ Deno.test("collectCity: weather behaves as before (existing rows skipped, MET ge
   const s = await collectCity(CITY, DUE, g.deps);
   assertEquals(s.failed.map(x => x.source).sort(), ["met-norway", "open-meteo"]);
   assertEquals(s.air_inserted, 1);
+});
+
+// --- Spec 0016: UV and pollen ---
+
+Deno.test("parseAirQuality: a European city gives the UV index and all three pollen values", () => {
+  const row = parseAirQuality(fixture("open-meteo-air.json"));
+  assertEquals([row.uv_index, row.alder_pollen, row.birch_pollen, row.grass_pollen], [1.35, 4.2, 18.6, 0.9]);
+});
+
+// Outside Europe the live API returns pollen as null (New York, checked on 2026-12-07), which the fixture records.
+Deno.test("parseAirQuality: a non-European city (Tokyo) gives the UV index and null pollen", () => {
+  const row = parseAirQuality(fixture("open-meteo-air-tokyo.json"));
+  assertEquals(row.uv_index, 0.05);
+  assertEquals([row.alder_pollen, row.birch_pollen, row.grass_pollen], [null, null, null]);
+  const zero = fixture("open-meteo-air-tokyo.json");
+  Object.assign(zero.current, { alder_pollen: 0, birch_pollen: 0, grass_pollen: 0 });
+  assertEquals(parseAirQuality(zero).birch_pollen, 0);
+});
+
+Deno.test("parseAirQuality: missing UV and pollen fields are null", () => {
+  const body = fixture("open-meteo-air.json");
+  for (const k of ["uv_index", "alder_pollen", "birch_pollen", "grass_pollen"]) delete body.current[k];
+  const row = parseAirQuality(body);
+  assertEquals([row.uv_index, row.alder_pollen, row.birch_pollen, row.grass_pollen], [null, null, null, null]);
+});
+
+Deno.test("parseAirQuality: UV and pollen without the AQI and PM2.5 still throw", () => {
+  const body = fixture("open-meteo-air-empty.json");
+  Object.assign(body.current, { uv_index: 3, alder_pollen: 1, birch_pollen: 20, grass_pollen: 5 });
+  assertThrows(() => parseAirQuality(body));
+});
+
+Deno.test("collectCity: the air row carries UV and pollen, and an air failure still stores both readings", async () => {
+  const f = fakeDeps({ air: "absent" });
+  await collectCity(CITY, DUE, f.deps);
+  const row = f.airs[0];
+  assertEquals([row.uv_index, row.alder_pollen, row.birch_pollen, row.grass_pollen], [1.35, 4.2, 18.6, 0.9]);
+
+  const g = fakeDeps({ air: "absent" });
+  const inner = g.deps.getJson;
+  g.deps.getJson = (url, headers) => isAirUrl(url) ? Promise.reject(new Error("HTTP 503")) : inner(url, headers);
+  const r = await collectCity(CITY, DUE, g.deps);
+  assertEquals(g.readings.length, 2);
+  assertEquals(g.airs.length, 0);
+  assertEquals(r.failed.map(x => x.source), ["air-quality"]);
 });

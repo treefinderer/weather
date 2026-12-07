@@ -1,7 +1,8 @@
 // Your cities: search (Open-Meteo geocoding), follow up to 10 cities, remove them, and show each city's
 // latest day and night reading per source in the user's unit (spec 0002), its newest satellite picture (spec 0009)
-// and its Live view webcam block (spec 0010, built by webcam.js), plus its latest air quality line (spec 0015).
-// Uses Wx.supabase, Wx.user, Wx.unit, Wx.fmt, Wx.pic, Wx.aqi and Wx.webcam.
+// and its Live view webcam block (spec 0010, built by webcam.js), plus its latest air quality line (spec 0015) with a
+// UV and pollen chip (spec 0016).
+// Uses Wx.supabase, Wx.user, Wx.unit, Wx.fmt, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen and Wx.webcam.
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -267,11 +268,42 @@
     p.appendChild(first);
     p.appendChild(document.createTextNode(" "));
     p.appendChild(el("span", "city-air-part", "PM2.5 " + Wx.aqi.pm(row.pm2_5_ugm3)));
+    const chip = uvpChip(row);
+    if (chip) {
+      p.appendChild(document.createTextNode(" "));
+      p.appendChild(chip);
+    }
     const out = [p];
     if (!ref || ref.date !== row.local_date || ref.slot !== row.slot) {
       out.push(el("p", "city-caption city-air-caption", Wx.pic.when(row.local_date, row.slot)));
     }
     return out;
+  }
+  // "UV 6 · High · Pollen: High (Birch)" (spec 0016), from the same row as the air line, or null when the row has no UV
+  // and no pollen to show (including rows from before the 0008 migration). The pollen part names every type at the
+  // highest band reached, highest value first.
+  function uvpChip(row) {
+    if (!Wx.uv.has(row)) return null;
+    const uv = Wx.uv.fmt(row.uv_index);
+    const shown = Wx.pollen.TYPES.map(([t, name]) => ({ name, v: Number(row[Wx.pollen.col(t)]), band: Wx.pollen.band(t, row[Wx.pollen.col(t)]) }))
+      .filter(x => Wx.pollen.on(x.v));
+    if (uv === null && !shown.length) return null;
+    const chip = el("span", "uvp-chip");
+    if (uv !== null) {
+      const part = el("span", "uvp-part");
+      part.appendChild(document.createTextNode("UV\u00a0"));
+      part.appendChild(el("span", "uvp-num", uv));
+      part.appendChild(document.createTextNode("\u00a0·\u00a0" + Wx.uv.band(row.uv_index) + (shown.length ? "\u00a0·" : "")));
+      chip.appendChild(part);
+    }
+    if (shown.length) {
+      const rank = b => Wx.pollen.RANK.indexOf(b);
+      const top = Math.max(...shown.map(x => rank(x.band)));
+      const names = shown.filter(x => rank(x.band) === top).sort((a, b) => b.v - a.v || a.name.localeCompare(b.name)).map(x => x.name);
+      if (uv !== null) chip.appendChild(document.createTextNode(" "));
+      chip.appendChild(el("span", "uvp-part", ("Pollen: " + Wx.pollen.RANK[top] + " (" + names.join(", ") + ")").replace(/ /g, "\u00a0")));
+    }
+    return chip;
   }
   // The picture block (spec 0009), built once per city and updated in place.
   function mediaFor(c) {
@@ -426,7 +458,7 @@
     renderAll();
     // Pictures and air quality are optional: their queries run alongside, and their failure never blocks the list.
     const pics = request(() => sb.from("latest_pictures").select(PICTURE_COLS));
-    const airQ = request(() => sb.from("latest_air_quality").select(AIR_COLS));
+    const airQ = Wx.aqi.select(cols => request(() => sb.from("latest_air_quality").select(cols)), AIR_COLS);
     const userCities = cols => request(() => sb.from("user_cities").select("city_id, added_at, cities(id, name, admin1, country, lat, lon, timezone" + cols + ")")
       .eq("user_id", uid).order("added_at", { ascending: true }));
     let [uc, lr] = await Promise.all([
@@ -463,7 +495,8 @@
   }
 
   // Stores a latest_air_quality reply for these cities and re-renders the cards. A failed reply (including a missing
-  // table before the 0007 migration) changes nothing, so those cards show no air line.
+  // table before the 0007 migration) changes nothing, so those cards show no air line. Before the 0008 migration
+  // Wx.aqi.select asks again without the UV and pollen columns, so the rows lack them and the card shows no chip.
   function applyAir(g, ids, res) {
     if (g !== gen || !res || res.error) return;
     const got = {};
@@ -655,7 +688,7 @@
   // A newly added city's latest air quality row, which exists when someone else already follows the city.
   async function loadAir(id) {
     const g = gen;
-    const res = await request(() => Wx.supabase.from("latest_air_quality").select(AIR_COLS).eq("city_id", id));
+    const res = await Wx.aqi.select(cols => request(() => Wx.supabase.from("latest_air_quality").select(cols).eq("city_id", id)), AIR_COLS);
     applyAir(g, [id], res);
   }
 
