@@ -3364,6 +3364,27 @@
     eq("11 signing in afterwards shows the user's own cities", cards().map(c => c.querySelector(".city-name").textContent).join("|"), "Paris, Île-de-France, France");
     ok("11 the signed-in list has its search and Remove again", visible($("city-search")) && !!$("city-list").querySelector("[data-remove]") && $("demo-banner").hidden);
 
+    // 8b. Keyboard: hidden controls are out of the tab order
+    await enterDemo();
+    const tabbable = [...doc.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")].filter(e => visible(e) && e.tabIndex >= 0 && !e.disabled);
+    const tabbableIds = tabbable.map(e => e.id).filter(Boolean);
+    ok("8 Settings, Sign out, search and chat are not tabbable in demo", !["settings-open", "sign-out", "city-search", "chat-open", "city-search-input"].some(i => tabbableIds.includes(i)));
+    ok("8 no tabbable Remove or add control", !tabbable.some(e => e.matches("[data-remove]") || /Remove|Add city/i.test(e.textContent)));
+    ok("8 Sign up, Exit demo and unit radios are tabbable", ["demo-signup", "demo-exit"].every(i => tabbableIds.includes(i)) && tabbable.some(e => e.name === "demo-unit"));
+    // Errors inside the demo
+    const goodHist = mock.fetch[DEMO];
+    mock.fetch[DEMO] = u => (u.includes("?") ? { __http: 404, body: {} } : summary);
+    cards()[0].querySelector("[data-history]").click(); await settle();
+    ok("9 a 404 for the city shows the no-longer-in-your-list message", visible($("history-gone")));
+    $("history-back").click(); await settle();
+    let hn = histReqs().length;
+    mock.fetch[DEMO] = u => (u.includes("?") ? { __http: 503, body: {} } : summary);
+    cards()[1].querySelector("[data-history]").click(); await settle();
+    ok("9 a failed history shows the error and Try again", visible($("history-error")) && visible($("history-retry")));
+    mock.fetch[DEMO] = goodHist;
+    $("history-retry").click(); await settle();
+    ok("9 a failure is not cached: Try again requests again and renders", histReqs().length > hn + 1 && $("history-table").querySelectorAll("tbody tr").length >= 2);
+
     // 12. Unavailable and phone
     for (const [name, reply] of [["a network error", null], ["404", { __http: 404, body: { message: "not found" } }], ["no cities", { cities: [] }], ["a 503", { __http: 503, body: { error: "unavailable" } }]]) {
       summary = reply;
