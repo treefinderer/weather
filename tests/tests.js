@@ -938,7 +938,7 @@
     ok("2 opens on Landing", shown("landing") && !shown("signin") && !shown("shell"));
     eq("2 headline", $("landing-title").textContent.trim(), "Weather, remembered.");
     ok("2 subhead", visible(hero().querySelector(".hero-sub")) && hero().querySelector(".hero-sub").textContent.trim().length > 10);
-    eq("2 hero buttons", btnsIn(hero()).join("|"), "Get started|Sign in");
+    eq("2 hero buttons", btnsIn(hero()).join("|"), "Get started|Demo|Sign in");
     ok("2 header Sign in shown, account hidden", visible($("header-signin")) && $("account").hidden);
     ok("2 closing Get started", btnsIn(doc.querySelector(".closing")).join("|") === "Get started");
     ok("2 landing makes no API calls", mock.calls.length === 0, mock.calls.join(","));
@@ -960,7 +960,7 @@
 
     // 4. Sign out returns to Landing
     await signedIn(); $("sign-out").click(); await settle();
-    ok("4 sign out shows Landing with Get started", shown("landing") && btnsIn(hero()).join("|") === "Get started|Sign in" && $("account").hidden);
+    ok("4 sign out shows Landing with Get started", shown("landing") && btnsIn(hero()).join("|") === "Get started|Demo|Sign in" && $("account").hidden);
 
     // 5. Feature text, note, steps
     await signedOut();
@@ -1049,7 +1049,7 @@
     fireAuth("PASSWORD_RECOVERY", { user: U }); await settle();
     ok("logo on Set a new password shows signed-out Landing", (() => { if (!shown("reset")) return false; $("brand-link").click(); return true; })());
     await settle();
-    ok("logo on reset: Landing signed out, Get started and Sign in", shown("landing") && !shown("reset") && btnsIn(hero()).join("|") === "Get started|Sign in");
+    ok("logo on reset: Landing signed out, Get started and Sign in", shown("landing") && !shown("reset") && btnsIn(hero()).join("|") === "Get started|Demo|Sign in");
 
     // 10. 400px
     await signedOut(400);
@@ -1079,7 +1079,7 @@
     ok("12 --font ends in a generic family", /,\s*(sans-serif|system-ui)\s*$/.test(font.trim()) && /system-ui|-apple-system|Segoe UI/.test(font), font);
     ok("12 reduced-motion rule removes animations and transitions", /prefers-reduced-motion:\s*reduce[\s\S]*?(animation|transition)[^;]*(none|0(\.\d+)?s|0\.01ms)/.test(css));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,notifications.js,chat.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,notifications.js,chat.js,demo.js");
     const local = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]+rel="stylesheet"[^>]*\shref)="([^"]+)"/g)].map(m => m[1]).filter(u => !/^https?:/.test(u));
     const vers = local.map(u => (u.match(/\?v=(\d{10})$/) || [])[1]);
     ok("12 every local script and stylesheet has the same ?v= cache-busting query", local.length >= 7 && vers.every(v => v && v === vers[0]), local.join(","));
@@ -1236,7 +1236,7 @@
       ok("12 --seg-track and --seg-hover in " + name, /--seg-track\s*:/.test(b) && /--seg-hover\s*:/.test(b));
     }
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,notifications.js,chat.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,notifications.js,chat.js,demo.js");
   }
 
   // History redesign (spec 0007, criteria 2-11; 1 is the suite itself, 12 dark-mode looks are manual)
@@ -1412,7 +1412,7 @@
     const undef = used.filter(n => !new RegExp(n + "\\s*:").test(block(":root {")));
     ok("12 every var() used is defined in :root", undef.length === 0, undef.join(","));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,notifications.js,chat.js");
+    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,notifications.js,chat.js,demo.js");
   }
 
   // City search autocomplete (spec 0008, criteria 1-12; dark-mode and motion looks are manual)
@@ -1612,7 +1612,7 @@
     // 12. No new scripts or external URLs
     const html = await (await fetch("../index.html", { cache: "no-store" })).text();
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].length;
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012)", scripts, 10);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017)", scripts, 11);
   }
 
   // Satellite pictures (spec 0009). The collector (checks 2 to 5) is covered by logic_test.ts (Deno, run by hand) and a live run.
@@ -1910,7 +1910,7 @@
     }
     ok("12 the new colours use tokens, not literals", !/\.(pic-|history-picture|is-pick)[^{]*\{[^}]*#[0-9a-f]{3,6}/i.test(css.replace(/--[\w-]+\s*:[^;]+;/g, "")));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012)", scripts.length, 10);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017)", scripts.length, 11);
     const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
     eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015)", hosts.join(","),
       "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,github.com,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
@@ -2197,7 +2197,7 @@
     }
     ok("6 no external image on Landing", [...doc.querySelectorAll("#screen-landing img")].every(i => /^assets\/([^/]+\.svg|shots\/[^/]+\.jpg)$/.test(i.getAttribute("src")) &&
       (i.getAttribute("srcset") || "").split(",").every(c => !c.trim() || /^assets\/shots\/[^/\s]+\.jpg \d+w$/.test(c.trim()))) && !/<img[^>]+src="https?:/.test(html) && !/srcset="[^"]*https?:/.test(html));
-    eq("6 script tag count unchanged (10, chat.js added by spec 0012)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 10);
+    eq("6 script tag count unchanged (11: chat.js added by spec 0012, demo.js by 0017)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 11);
     ok("6 no script inside Landing", !doc.querySelector("#screen-landing script") && !/<script\b(?![^>]*src=)/.test(html));
 
     // 7. Phone width: no sideways scroll, image above text, signed out and in
@@ -3221,9 +3221,179 @@
     eq("12 no console error", mock.errors.join("|"), "");
   }
 
+  // Demo mode (spec 0017): the demo Edge Function is mocked; nothing calls the live function.
+  async function demoMode() {
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    const U = { id: "u1", email: "ann@example.com" };
+    const visible = el => !!el && el.getClientRects().length > 0;
+    const norm = t => t.replace(/\s+/g, " ").trim();
+    const shown = id => !$("screen-" + id).hidden;
+    const settle = () => wait(150);
+    const READ = (date, slot, source, t) => ({ source, slot, local_date: date, temperature_c: t, feels_like_c: t - 2, humidity_pct: 70,
+      wind_speed_ms: 3, precipitation_mm: 0, weather_code: "3" });
+    const CITY = (id, name, t) => ({ id, name, admin1: "Region", country: "Norway", lat: 59.9, lon: 10.7, timezone: "Europe/Oslo",
+      webcam_status: null, webcam_title: null, webcam_page_url: null, webcam_player_url: null,
+      readings: [READ("2026-12-07", "day", "open-meteo", t), READ("2026-12-07", "day", "met-norway", t)],
+      air: { local_date: "2026-12-07", slot: "day", european_aqi: 22, pm2_5_ugm3: 5.1, uv_index: 1, alder_pollen: 0, birch_pollen: 0, grass_pollen: 0 },
+      picture: { local_date: "2026-12-06", slot: "day", layer: "VIIRS_SNPP_CorrectedReflectance_TrueColor", bbox: [59, 10, 61, 12], url: "https://mock.supabase.co/storage/v1/object/sign/x.jpg?token=t" } });
+    const SUMMARY = { cities: [CITY(11, "Oslo", 10), CITY(12, "Bergen", 20)] };
+    const HIST = { readings: [READ("2026-12-06", "day", "open-meteo", 10), READ("2026-12-06", "night", "open-meteo", 4), READ("2026-12-05", "day", "met-norway", 8)],
+      air: [{ local_date: "2026-12-06", slot: "day", european_aqi: 30, pm2_5_ugm3: 7 }, { local_date: "2026-12-05", slot: "day", european_aqi: 25, pm2_5_ugm3: 6 }],
+      pictures: [{ local_date: "2026-12-05", slot: "day", layer: "VIIRS_SNPP_CorrectedReflectance_TrueColor", bbox: [59, 10, 61, 12], url: "https://mock.supabase.co/storage/v1/object/sign/y.jpg?token=t" }] };
+    let summary = SUMMARY;
+    mock.fetch[DEMO] = u => (u.includes("?") ? HIST : summary);
+    const demoReqs = () => mock.requests.filter(r => r.url.startsWith(DEMO));
+    const histReqs = () => demoReqs().filter(r => r.url.includes("?city="));
+    const signedOut = async w => {
+      clock.now = Date.UTC(2026, 11, 7, 12);
+      sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+      await loadPage(w || 1280);
+    };
+    const press = async () => { $("demo-open").click(); await settle(); };
+    const enterDemo = async w => { await signedOut(w); await press(); };
+    const cards = () => [...$("city-list").querySelectorAll(".city-card")];
+    const temps = () => [...doc.querySelectorAll(".city-temp")].map(e => e.textContent).join(",");
+    const noScroll = (name) => { const de = doc.documentElement; ok(name, de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth); };
+
+    // 1. No credentials or ids in the frontend
+    const src = f => fetch("../" + f, { cache: "no-store" }).then(r => r.text());
+    // Code only: the comments name auth.js and Supabase Auth.
+    const demoJs = (await src("demo.js")).split("\n").filter(l => !/^\s*\/\//.test(l)).join("\n");
+    const front = (await Promise.all(["index.html", "config.js", "common.js", "auth.js", "webcam.js", "cities.js", "history.js",
+      "notifications.js", "chat.js", "demo.js"].map(src))).join("\n");
+    ok("1 demo.js calls no auth method and no Supabase client", !/auth\.|signIn|Wx\.supabase|\.from\(|\.rpc\(/.test(demoJs));
+    ok("1 no frontend file names a service-role key, a password or DEMO_USER_ID", !/service_role|SERVICE_ROLE|DEMO_USER_ID|password\s*[:=]\s*["']/.test(front));
+    ok("1 no frontend file holds a user id (UUID)", !/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(front));
+
+    // 6. Demo button
+    await signedOut();
+    const hero = $("screen-landing").querySelector(".hero .hero-actions.when-out");
+    const btn = $("demo-open");
+    ok("6 Demo button is in the hero actions", !!btn && btn.parentElement === hero && btn.tagName === "BUTTON" && norm(btn.textContent) === "Demo");
+    ok("6 Demo button is visible and a Tab stop", visible(btn) && btn.tabIndex === 0 && !btn.disabled);
+    const order = [...hero.querySelectorAll("button")].map(b => norm(b.textContent)).join("|");
+    eq("6 hero Tab order", order, "Get started|Demo|Sign in");
+    ok("6 no Demo button in the closing band", !doc.querySelector(".closing #demo-open, .closing .btn-demo"));
+    noScroll("6 Landing has no sideways scroll at 1280");
+    sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+    await loadPage(1280);
+    ok("6 Demo button absent while signed in", !visible($("demo-open")));
+
+    // 7. Entering
+    await signedOut();
+    const baseCalls = sb.calls.length;
+    $("demo-open").click();
+    ok("7 button shows Loading the demo… and is disabled while it runs", $("demo-open").disabled && norm($("demo-open").textContent) === "Loading the demo…");
+    await settle();
+    ok("7 Your cities shows", shown("shell") && !shown("landing"));
+    eq("7 both demo cards", cards().map(c => c.querySelector(".city-name").textContent).join("|"), "Oslo, Region, Norway|Bergen, Region, Norway");
+    eq("7 banner text", norm($("demo-banner-text").textContent), "Demo — sign up to track your own cities");
+    ok("7 banner is a labelled region and visible", visible($("demo-banner")) && $("demo-banner").getAttribute("aria-labelledby") === "demo-banner-text");
+    ok("7 Sign up and Exit demo buttons", visible($("demo-signup")) && norm($("demo-signup").textContent) === "Sign up" && visible($("demo-exit")) && norm($("demo-exit").textContent) === "Exit demo");
+    ok("7 focus on the Your cities heading", doc.activeElement === $("cities-title"));
+    ok("7 one summary request, GET with the anon key", demoReqs().length === 1 && demoReqs()[0].url === DEMO && demoReqs()[0].method === "GET" &&
+      demoReqs()[0].headers && demoReqs()[0].headers.apikey === "mock-anon-key" && !demoReqs()[0].headers.Authorization);
+    ok("7 cards show readings, air quality and a picture", cards().every(c => c.querySelector(".city-temp") && c.querySelector(".city-air") && c.querySelector(".pic-frame")));
+    ok("7 button back to Demo after entering", !$("demo-open").disabled && norm($("demo-open").textContent) === "Demo");
+
+    // 8. Read-only UI
+    ok("8 city search hidden", !visible($("city-search")) && $("city-search").hidden);
+    ok("8 no Remove buttons", !$("city-list").querySelector("[data-remove]") && ![...$("city-list").querySelectorAll("button")].some(b => /Remove/.test(b.textContent)));
+    ok("8 count, limit and empty prompt hidden", $("cities-count").hidden && $("cities-limit").hidden && $("cities-empty-art").hidden && !norm($("cities-status").textContent));
+    ok("8 Settings, account email and Sign out hidden", !visible($("settings-open")) && !visible($("account-email")) && !visible($("sign-out")));
+    ok("8 header Sign in shown", visible($("header-signin")));
+    ok("8 chat launcher hidden", $("chat-open").hidden && !visible($("chat-open")));
+    eq("8 no Supabase call while entering demo", sb.calls.slice(baseCalls).map(c => c.method).join(","), "");
+    ok("8 no other function or API called", mock.requests.every(r => r.url.startsWith(DEMO)), mock.requests.map(r => r.url).join(","));
+
+    // 9. History in demo
+    let before = sb.calls.length;
+    cards()[0].querySelector("[data-history]").click(); await settle();
+    ok("9 History shows with the banner", shown("history") && visible($("demo-banner")));
+    eq("9 History title", $("history-title").textContent, "Oslo, Region, Norway");
+    eq("9 one history request", histReqs().length, 1);
+    ok("9 history request names the city and the 30-day period", histReqs()[0] && /\?city=11&from=2026-11-08&to=2026-12-07$/.test(histReqs()[0].url), histReqs()[0] && histReqs()[0].url);
+    ok("9 table rendered", $("history-table").querySelectorAll("tbody tr").length >= 2);
+    ok("9 temperature chart drawn", liveCharts().some(c => c.canvas.id === "history-temp-chart"));
+    ok("9 air quality chart drawn", liveCharts().some(c => c.canvas.id === "history-air-chart") && visible($("history-air-card")));
+    $("history-period").value = "7d"; $("history-period").dispatchEvent(new win.Event("change", { bubbles: true })); await settle();
+    eq("9 changing the period makes one new history request", histReqs().length, 2);
+    ok("9 the new request is for 7 days", /from=2026-12-01&to=2026-12-07$/.test(histReqs()[1].url), histReqs()[1].url);
+    $("history-period").value = "30d"; $("history-period").dispatchEvent(new win.Event("change", { bubbles: true })); await settle();
+    eq("9 a period already loaded is served from memory", histReqs().length, 2);
+    eq("9 no Supabase call in History", sb.calls.slice(before).map(c => c.method).join(","), "");
+    noScroll("9 History in demo has no sideways scroll at 1280");
+
+    // 10. Unit
+    const reqsBefore = mock.requests.length;
+    before = sb.calls.length;
+    const statsC = norm($("history-stats").textContent);
+    doc.querySelector('input[name="demo-unit"][value="F"]').click(); await settle();
+    ok("10 History temperatures switch to °F", /°F/.test(norm($("history-stats").textContent)) && !/°C/.test(norm($("history-stats").textContent)) && statsC !== norm($("history-stats").textContent));
+    $("history-back").click(); await settle();
+    ok("10 Back to cities returns to the demo list", shown("shell") && cards().length === 2 && visible($("demo-banner")));
+    eq("10 card temperatures in °F", temps(), "50°F,68°F");
+    ok("10 the toggle sends no request", mock.requests.length === reqsBefore && sb.calls.length === before);
+    ok("10 the stored unit radios are untouched", doc.querySelector('input[name="unit"][value="C"]').checked);
+    doc.querySelector('input[name="demo-unit"][value="C"]').click(); await settle();
+    eq("10 card temperatures back in °C", temps(), "10°C,20°C");
+    doc.querySelector('input[name="demo-unit"][value="F"]').click(); await settle();
+
+    // 11. Leaving
+    $("demo-exit").click(); await settle();
+    ok("11 Exit demo shows Landing", shown("landing") && !shown("shell") && !shown("history"));
+    ok("11 focus on the Landing heading", doc.activeElement === $("landing-title"));
+    ok("11 banner hidden, chat launcher back", $("demo-banner").hidden && !$("chat-open").hidden);
+    ok("11 demo data cleared", win.Wx.demo.active === false && win.Wx.demo.cities.length === 0 && cards().length === 0);
+    eq("11 unit back to °C after Exit demo", win.Wx.unit, "C");
+    ok("11 demo toggle back on °C", doc.querySelector('input[name="demo-unit"][value="C"]').checked);
+    await press();
+    ok("11 Demo can be entered again", shown("shell") && cards().length === 2);
+    $("demo-signup").click(); await settle();
+    ok("11 banner Sign up shows the Sign up screen", shown("signup") && doc.activeElement === $("signup-title"));
+    ok("11 demo mode off after Sign up", win.Wx.demo.active === false && $("demo-banner").hidden && cards().length === 0);
+    $("brand-link").click(); await settle();
+    await press();
+    ok("11 header Sign in is in the demo header", visible($("header-signin")) && shown("shell"));
+    $("header-signin").click(); await settle();
+    ok("11 header Sign in leaves demo mode and shows Sign in", shown("signin") && win.Wx.demo.active === false);
+    sb.replies["auth.signInWithPassword"] = { data: { session: { user: U } }, error: null };
+    sb.replies["user_cities.select"] = { data: [{ city_id: 5, added_at: "2026-10-01T00:00:00Z", cities: { id: 5, name: "Paris", admin1: "Île-de-France", country: "France", lat: 48.8, lon: 2.3, timezone: "Europe/Paris" } }], error: null };
+    type($("signin-email"), "ann@example.com"); type($("signin-password"), "Secret12345");
+    $("signin-form").dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true })); await settle();
+    eq("11 signing in afterwards shows the user's own cities", cards().map(c => c.querySelector(".city-name").textContent).join("|"), "Paris, Île-de-France, France");
+    ok("11 the signed-in list has its search and Remove again", visible($("city-search")) && !!$("city-list").querySelector("[data-remove]") && $("demo-banner").hidden);
+
+    // 12. Unavailable and phone
+    for (const [name, reply] of [["a network error", null], ["404", { __http: 404, body: { message: "not found" } }], ["no cities", { cities: [] }], ["a 503", { __http: 503, body: { error: "unavailable" } }]]) {
+      summary = reply;
+      await signedOut();
+      mock.errors.length = 0;
+      await press();
+      ok("12 " + name + ": stays on Landing", shown("landing") && !shown("shell") && $("demo-banner").hidden);
+      eq("12 " + name + ": friendly message", norm($("demo-msg").textContent), "The demo isn't available right now. Please try again later.");
+      ok("12 " + name + ": button enabled again", !$("demo-open").disabled && norm($("demo-open").textContent) === "Demo");
+      eq("12 " + name + ": no uncaught error", mock.errors.join("|"), "");
+    }
+    summary = SUMMARY;
+    await press();
+    ok("12 the message clears when Demo is pressed again and works", !norm($("demo-msg").textContent) && shown("shell"));
+    await signedOut(400);
+    noScroll("12 Landing has no sideways scroll at 400");
+    const r1 = $("demo-open").getBoundingClientRect(), r0 = $("demo-open").parentElement.querySelector(".btn").getBoundingClientRect();
+    ok("12 Demo shares the first hero line with Get started at 400", Math.abs(r1.top - r0.top) < 2, r0.top + " vs " + r1.top);
+    await press();
+    noScroll("12 Your cities in demo has no sideways scroll at 400");
+    const bt = $("demo-banner-text").getBoundingClientRect(), ba = $("demo-signup").getBoundingClientRect();
+    ok("12 banner buttons wrap below the text at 400", ba.top >= bt.bottom - 1);
+    cards()[0].querySelector("[data-history]").click(); await settle();
+    noScroll("12 History in demo has no sideways scroll at 400");
+    eq("12 no console error", mock.errors.join("|"), "");
+  }
+
   // --- Runner ---
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode]];
 
   async function run() {
     const saved = {};

@@ -2,7 +2,8 @@
 // graph, period averages and summary tiles, in the user's unit (specs 0003 and 0007), with a satellite picture viewer linked
 // to the graph and the table (spec 0009), air quality columns, chart and peak tile (spec 0015), and a UV and pollen
 // chart and peak tile from the same air rows (spec 0016).
-// Opened by #history/<cityId>/<period>/<source> hashes.
+// Opened by #history/<cityId>/<period>/<source> hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
+// each period from Wx.demo.history (the demo Edge Function), never from Supabase.
 // Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv and Wx.pollen, plus the
 // global Chart (Chart.js 4).
 (function () {
@@ -64,6 +65,7 @@
   let airKey = "";           // the period air belongs to
   let airSeq = 0;            // bumped by every air load and reset, so an older reply is dropped
   let rowsKey = "";          // the period of rows, "cityId|from|to"
+  let demoOn = false;        // showing a demo city (spec 0017)
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -155,7 +157,7 @@
   function sync() {
     const screen = $("screen-history"), shell = $("screen-shell");
     const other = OTHER_SCREENS.some(s => !$("screen-" + s).hidden);
-    const want = !!(userId && route && !other);
+    const want = !!((userId || demoOn) && route && !other);
     if (want) {
       setHidden(shell, true);
       if (screen.hidden) {
@@ -167,7 +169,7 @@
     } else if (!screen.hidden) {
       screen.hidden = true;
       destroyCharts();
-      if (!other && userId) {
+      if (!other && (userId || demoOn)) {
         setHidden(shell, false);
         const btn = $("city-list").querySelector('button[data-history="' + lastCityId + '"]');
         (btn || $("cities-title")).focus();
@@ -278,8 +280,9 @@
     const sb = Wx.supabase;
     // A reply for a route that is no longer on show (a newer load, another city or back to the list) is dropped.
     const stale = () => s !== seq || route !== r;
-    if (!r || !sb) return;
+    if (!r || !(sb || demoOn)) return;
     renderControls();
+    if (demoOn) return loadDemo(s, r, stale);
     if (!city || city.id !== r.cityId) {
       city = null;
       renderHeader();
@@ -293,14 +296,7 @@
         timezone: c.timezone || "UTC" };
       renderHeader();
     }
-    const today = todayIn(city.timezone);
-    let rg = isPreset(r.period) ? { from: addDays(today, -(PRESETS[r.period] - 1)), to: today } : customRange(r.period);
-    if (!rg || rg.to > today) {
-      // A custom range that ends after the city's today is invalid, so it becomes the default period.
-      r.period = "30d";
-      replaceHash(hashFor(r.cityId, r.period, r.source));
-      rg = { from: addDays(today, -29), to: today };
-    }
+    const rg = rangeFor(r);
     range = rg;
     renderControls();
     const key = r.cityId + "|" + rg.from + "|" + rg.to;
@@ -318,6 +314,20 @@
       if (stale()) return;
       picCache[key] = pr;
     }
+    showPeriod(key, r);
+  }
+  // The period's range for the route, in the city's local dates; an invalid custom range becomes the default period.
+  function rangeFor(r) {
+    const today = todayIn(city.timezone);
+    let rg = isPreset(r.period) ? { from: addDays(today, -(PRESETS[r.period] - 1)), to: today } : customRange(r.period);
+    if (!rg || rg.to > today) {
+      r.period = "30d";
+      replaceHash(hashFor(r.cityId, r.period, r.source));
+      rg = { from: addDays(today, -29), to: today };
+    }
+    return rg;
+  }
+  function showPeriod(key, r) {
     rows = cache[key];
     rowsKey = key;
     pics = picCache[key];
@@ -325,6 +335,47 @@
     // A new period or source starts on the first table page; a unit change or a reopen keeps the page.
     if (key + "|" + r.source !== pageKey) { pageKey = key + "|" + r.source; page = 0; }
     setView("ready");
+  }
+
+  // Demo mode: one demo function request per city and period, kept in the same caches as a signed-in load. A failure
+  // isn't cached; a period whose air read failed, or whose signed URLs are getting old, is asked for again.
+  async function loadDemo(s, r, stale) {
+    if (!city || city.id !== r.cityId) {
+      const c = (Wx.demo.cities || []).find(x => x && Number(x.id) === r.cityId);
+      if (!c) { city = null; renderHeader(); return setView("gone"); }
+      city = { id: r.cityId, name: c.name || "", admin1: c.admin1 || "", country: c.country || "", lat: c.lat, lon: c.lon,
+        timezone: c.timezone || "UTC" };
+      renderHeader();
+    }
+    const rg = rangeFor(r);
+    range = rg;
+    renderControls();
+    const key = r.cityId + "|" + rg.from + "|" + rg.to;
+    const fresh = cache[key] && airCache[key] && picCache[key] && Date.now() - picCache[key].at < PIC_MAX_AGE_MS;
+    if (!fresh) {
+      setView("loading");
+      airSeq++;
+      air = { status: "loading", rows: [] };
+      airKey = key;
+      const res = await Wx.demo.history(r.cityId, rg.from, rg.to);
+      if (stale()) return;
+      if (res.status === 404) return setView("gone");
+      if (!res.data) return setView("error");
+      const d = res.data, list = v => (Array.isArray(v) ? v.filter(x => x && typeof x === "object") : []);
+      cache[key] = list(d.readings);
+      if (Array.isArray(d.air)) airCache[key] = list(d.air);
+      const out = { rows: [], urls: {}, failed: false, at: Date.now() };
+      list(d.pictures).forEach(p => {
+        if (!parseIso(p.local_date) || (p.slot !== "day" && p.slot !== "night")) return;
+        const path = "demo:" + p.local_date + "/" + p.slot;
+        out.rows.push(Object.assign({}, p, { storage_path: path }));
+        if (typeof p.url === "string" && /^https:\/\//.test(p.url)) out.urls[path] = p.url;
+      });
+      picCache[key] = out;
+    }
+    air = airCache[key] ? { status: "ready", rows: airCache[key] } : { status: "failed", rows: [] };
+    airKey = key;
+    showPeriod(key, r);
   }
 
   function reset() {
@@ -345,6 +396,7 @@
     page = 0;
     pageKey = "";
     customOpen = false;
+    demoOn = false;
     setView("idle");
     renderHeader();
   }
@@ -1088,6 +1140,18 @@
     }
   }
   Wx.onAccountChange(onAccount);
+
+  // --- Demo mode (spec 0017) ---
+  // demo.js fires wx-demo when demo mode starts, ends or its unit changes. Starting and ending drop all data and any
+  // history hash, so a demo city never shows for a signed-in user and vice versa; a unit change re-renders from memory.
+  document.addEventListener("wx-demo", () => {
+    const on = !!(Wx.demo && Wx.demo.active);
+    if (on === demoOn) { render(); return; }
+    reset();
+    demoOn = on;
+    if (route) { replaceHash(""); route = null; }
+    sync();
+  });
   apply();
   if (Wx.user) onAccount(Wx.user);
 })();

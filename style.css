@@ -605,6 +605,21 @@ form .link { display: block; margin-bottom: 12px; }
   .history-table th, .history-table td { padding: 8px 12px; }
   .footer-inner { padding: 20px 16px calc(104px + env(safe-area-inset-bottom)); }
 }
+/* Demo mode (demo.js, spec 0017): the hero's Demo button and unavailable message, and the banner over Your cities and History */
+.hero-actions .btn-demo { display: inline-block; width: auto; min-height: 44px; padding: 12px 22px; font-size: 17px; }
+.btn-demo:disabled { cursor: progress; }
+.hero .demo-msg { max-width: 30em; margin: 20px auto 0; color: var(--text); font-size: clamp(17px, 0.3vw + 16px, 19px); font-weight: 400; line-height: 1.45; text-align: center; }
+.app > .demo-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; width: calc(100% - 44px); max-width: 936px; margin: 24px auto 0; padding: 16px 20px; background: var(--surface); border: 1px solid var(--card-line); border-left: 4px solid var(--accent); border-radius: 18px; box-shadow: 0 4px 24px var(--shadow); }
+.demo-banner-text { flex: 1 1 260px; min-width: 0; margin: 0; font-size: 17px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.demo-banner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; }
+.demo-banner .btn { display: inline-block; width: auto; min-height: 44px; padding: 0 20px; font-size: 15px; }
+.demo-banner .btn-secondary { min-height: 44px; padding: 0 18px; font-size: 15px; }
+.demo-unit { min-width: 0; margin: 0; padding: 0; border: 0; }
+.demo-unit .segmented { width: 120px; }
+@media (max-width: 734px) {
+  .app > .demo-banner { width: calc(100% - 32px); margin-top: 16px; padding: 16px; }
+}
+
 /* Chat assistant (chat.js, spec 0012): launcher, desktop card, phone sheet */
 .chat-launcher { position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 40;
   display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; background: var(--btn-bg);

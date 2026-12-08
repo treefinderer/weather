@@ -2,7 +2,8 @@
 // latest day and night reading per source in the user's unit (spec 0002), its newest satellite picture (spec 0009)
 // and its Live view webcam block (spec 0010, built by webcam.js), plus its latest air quality line (spec 0015) with a
 // UV and pollen chip (spec 0016).
-// Uses Wx.supabase, Wx.user, Wx.unit, Wx.fmt, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen and Wx.webcam.
+// In demo mode (spec 0017) it shows Wx.demo.cities from demo.js instead, read-only: no search, no Remove, no Supabase call.
+// Uses Wx.supabase, Wx.user, Wx.unit, Wx.fmt, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen, Wx.webcam and Wx.demo.
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -54,6 +55,7 @@
   let pendingQuery = null;   // the query of the search still running
   let shownQuery = null;     // the query whose suggestions are in the list
   let active = -1;           // index of the highlighted suggestion, -1 for none
+  let demo = false;          // showing the demo cities (spec 0017)
 
   function setMsg(id, text, kind) {
     const el = $(id);
@@ -100,12 +102,14 @@
   // --- Rendering ---
   function renderCount() {
     const ready = state === "ready";
-    $("cities-count").hidden = !ready;
+    // The demo is read-only: no count, search, limit, Try again or empty-state prompt.
+    $("city-search").hidden = demo;
+    $("cities-count").hidden = !ready || demo;
     $("cities-count").textContent = cities.length + " of " + LIMIT + " cities";
-    $("cities-limit").hidden = !(ready && cities.length >= LIMIT);
-    $("cities-retry").hidden = state !== "error";
+    $("cities-limit").hidden = demo || !(ready && cities.length >= LIMIT);
+    $("cities-retry").hidden = demo || state !== "error";
     const status = state === "loading" ? MSG.loading : state === "error" ? MSG.loadFailed :
-      ready && !cities.length ? MSG.empty : "";
+      ready && !cities.length && !demo ? MSG.empty : "";
     $("cities-status").textContent = status;
     $("cities-status").hidden = !status;
     $("cities-status").className = state === "error" ? "msg msg-error" : status === MSG.empty ? "lede cities-empty" : "lede";
@@ -337,6 +341,19 @@
       Wx.pic.show(m.f, { text });
     }
   }
+  // The Remove button and its failure message; never rendered in demo mode.
+  function addRemove(c, actions, li) {
+    const btn = el("button", "btn-secondary", "Remove");
+    btn.type = "button";
+    btn.dataset.remove = c.id;
+    btn.setAttribute("aria-label", "Remove " + place(c));
+    btn.disabled = removing.has(c.id);
+    btn.addEventListener("click", () => remove(c));
+    actions.appendChild(btn);
+    const fail = el("p", "msg msg-error", removeFailed.has(c.id) ? MSG.removeFailed : "");
+    fail.setAttribute("aria-live", "polite");
+    li.appendChild(fail);
+  }
   function card(c) {
     const li = el("li", "city-card");
     li.dataset.id = c.id;
@@ -353,18 +370,9 @@
     hist.setAttribute("aria-label", "History for " + place(c));
     hist.addEventListener("click", () => { location.hash = "#history/" + c.id + "/30d/avg"; });
     actions.appendChild(hist);
-    const btn = el("button", "btn-secondary", "Remove");
-    btn.type = "button";
-    btn.dataset.remove = c.id;
-    btn.setAttribute("aria-label", "Remove " + place(c));
-    btn.disabled = removing.has(c.id);
-    btn.addEventListener("click", () => remove(c));
-    actions.appendChild(btn);
     head.appendChild(actions);
     li.appendChild(head);
-    const fail = el("p", "msg msg-error", removeFailed.has(c.id) ? MSG.removeFailed : "");
-    fail.setAttribute("aria-live", "polite");
-    li.appendChild(fail);
+    if (!demo) addRemove(c, actions, li);
     const rows = readings[c.id] || [];
     if (!rows.length) {
       li.appendChild(el("p", "lede", MSG.noReadings));
@@ -432,6 +440,7 @@
   function reset(user) {
     gen++;
     userId = user ? user.id : null;
+    demo = false;
     state = "idle";
     cities = [];
     readings = {};
@@ -453,7 +462,7 @@
 
   async function load() {
     const g = gen, uid = userId, sb = Wx.supabase;
-    if (!uid || !sb) return;
+    if (!uid || !sb || demo) return;
     state = "loading";
     renderAll();
     // Pictures and air quality are optional: their queries run alongside, and their failure never blocks the list.
@@ -655,7 +664,7 @@
 
   // --- Add and remove ---
   async function add(r) {
-    if (state !== "ready" || adding.has(r.id) || follows(r.id) || cities.length >= LIMIT) return;
+    if (demo || state !== "ready" || adding.has(r.id) || follows(r.id) || cities.length >= LIMIT) return;
     const g = gen;
     adding.add(r.id);
     setMsg("cities-msg", "");
@@ -713,7 +722,7 @@
   }
 
   async function remove(c) {
-    if (removing.has(c.id)) return;
+    if (demo || removing.has(c.id)) return;
     const g = gen, uid = userId;
     removing.add(c.id);
     removeFailed.delete(c.id);
@@ -755,6 +764,42 @@
     }
   }
   Wx.onAccountChange(onAccount);
+
+  // --- Demo mode (spec 0017) ---
+  // The summary demo.js fetched, already allow-listed by the demo function, in the shapes the cards use. Picture URLs
+  // come signed in the reply, so each picture is keyed by its city instead of a storage path.
+  function showDemo() {
+    reset(null);
+    demo = true;
+    (Wx.demo.cities || []).forEach(d => {
+      const id = Number(d && d.id);
+      if (!Number.isSafeInteger(id) || follows(id)) return;
+      const c = { id, name: String(d.name || ""), admin1: d.admin1 || "", country: d.country || "", lat: d.lat, lon: d.lon,
+        timezone: d.timezone || "" };
+      WEBCAM_COLS.forEach(k => { c[k] = d[k] == null ? null : d[k]; });
+      cities.push(c);
+      readings[id] = (Array.isArray(d.readings) ? d.readings : []).filter(r => r && typeof r === "object");
+      // No "air" key: its read failed on the server, so no air line (as when the query fails for a signed-in user).
+      if ("air" in d) air[id] = d.air && typeof d.air === "object" ? d.air : null;
+      const p = d.picture;
+      if (p && typeof p === "object") {
+        const path = "demo:" + id;
+        pictures[id] = Object.assign({}, p, { storage_path: path });
+        if (typeof p.url === "string" && /^https:\/\//.test(p.url)) picUrls[path] = p.url;
+      }
+      picStatus[id] = "ready";
+    });
+    state = "ready";
+    renderAll();
+  }
+  // demo.js fires wx-demo when demo mode starts, ends or its unit changes.
+  document.addEventListener("wx-demo", () => {
+    const on = !!(Wx.demo && Wx.demo.active);
+    if (on && !demo) showDemo();
+    else if (on) renderCards();
+    else if (demo) { reset(Wx.user); if (Wx.user) load(); }
+  });
+
   if (Wx.user) onAccount(Wx.user);
   else renderAll();
 })();
