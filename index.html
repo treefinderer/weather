@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
-<link rel="stylesheet" href="style.css?v=2026120701">
+<link rel="stylesheet" href="style.css?v=2026120702">
 </head>
 <body>
 <header class="topbar">
@@ -30,6 +30,21 @@
     <button type="button" class="btn-secondary" id="unsubscribe-retry" hidden>Try again</button>
   </section>
 
+  <section class="demo-banner" id="demo-banner" aria-labelledby="demo-banner-text" hidden>
+    <p class="demo-banner-text" id="demo-banner-text">Demo — sign up to track your own cities</p>
+    <div class="demo-banner-actions">
+      <button type="button" class="btn" id="demo-signup" data-go="signup">Sign up</button>
+      <button type="button" class="btn-secondary" id="demo-exit">Exit demo</button>
+      <fieldset class="demo-unit">
+        <legend class="visually-hidden">Temperature unit</legend>
+        <div class="segmented">
+          <label><input type="radio" name="demo-unit" value="C" checked> °C</label>
+          <label><input type="radio" name="demo-unit" value="F"> °F</label>
+        </div>
+      </fieldset>
+    </div>
+  </section>
+
   <section class="screen landing" id="screen-landing" aria-labelledby="landing-title" hidden>
     <div class="band hero">
       <div class="hero-text">
@@ -37,8 +52,10 @@
         <p class="hero-sub">Follow up to 10 cities and build a twice-daily weather history from two independent sources, plus satellite pictures and live webcam views.</p>
         <div class="hero-actions when-out">
           <button type="button" class="btn" data-go="signup">Get started</button>
+          <button type="button" class="btn-secondary btn-demo" id="demo-open">Demo</button>
           <button type="button" class="chevron-link" data-go="signin">Sign in</button>
         </div>
+        <p class="msg demo-msg when-out" id="demo-msg" role="status" aria-live="polite"></p>
         <div class="hero-actions when-in" hidden>
           <button type="button" class="btn" data-go="shell">Go to your cities</button>
         </div>
@@ -530,14 +547,15 @@
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=2026120701"></script>
-<script src="common.js?v=2026120701"></script>
-<script src="auth.js?v=2026120701"></script>
-<script src="webcam.js?v=2026120701"></script>
-<script src="cities.js?v=2026120701"></script>
+<script src="config.js?v=2026120702"></script>
+<script src="common.js?v=2026120702"></script>
+<script src="auth.js?v=2026120702"></script>
+<script src="webcam.js?v=2026120702"></script>
+<script src="cities.js?v=2026120702"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
-<script src="history.js?v=2026120701"></script>
-<script src="notifications.js?v=2026120701"></script>
-<script src="chat.js?v=2026120701"></script>
+<script src="history.js?v=2026120702"></script>
+<script src="notifications.js?v=2026120702"></script>
+<script src="chat.js?v=2026120702"></script>
+<script src="demo.js?v=2026120702"></script>
 </body>
 </html>
