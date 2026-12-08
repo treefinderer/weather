@@ -152,6 +152,16 @@ a, button, input, select { transition: background-color 150ms ease, color 150ms 
 .header-signin { padding: 6px 12px; font: inherit; font-size: 14px; font-weight: 500; color: var(--text); background: transparent; border: 0; border-radius: 980px; cursor: pointer; }
 .header-signin:hover { background: var(--badge-bg); }
 .header-signin:focus-visible, .brand-link:focus-visible { border-radius: 8px; }
+/* Header demo button (0017 follow-up): sits just left of Sign in; "Demo" below 560px, same accessible name */
+.header-demo { margin-left: auto; white-space: nowrap; }
+.header-demo:disabled { opacity: 0.45; cursor: progress; }
+.header-demo:hover:disabled { background: transparent; }
+.header-demo-short { display: none; }
+@media (max-width: 559px) {
+  .header-demo-long { display: none; }
+  .header-demo-short { display: inline; }
+}
+.header-demo-msg { max-width: 980px; margin: 0 auto; padding: 0 22px 10px; color: var(--text); font-weight: 400; text-align: end; }
 .footer { flex: none; background: var(--band-alt); border-top: 1px solid var(--hairline); color: var(--muted); font-size: 13px; line-height: 1.5; letter-spacing: 0; }
 /* The bottom padding keeps the last footer line 32px clear of the chat button (spec 0012) */
 .footer-inner { max-width: 980px; margin: 0 auto; padding: 20px 22px calc(104px + env(safe-area-inset-bottom)); }

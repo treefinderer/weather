@@ -2,6 +2,7 @@
 
 ## 2026-12-07
 
+- Demo: the main page button now reads "Explore a demo account", and the same button sits in the header next to Sign in for signed-out visitors (shortened to "Demo" on phones). ([spec 0017](docs/specs/0017-demo-mode.md))
 - Demo: a Demo button on the main page lets visitors look around Your cities and History with the owner's live cities and data before signing up. It's read-only (no Settings, city changes, notifications or chat), and it's served by a new `demo` Edge Function that never returns personal data. Needs the `demo` function and the `DEMO_USER_ID` secret; until then the button says the demo isn't available. ([spec 0017](docs/specs/0017-demo-mode.md))
 - UV and pollen: city cards show the latest UV index and, where there is pollen, the alder, birch or grass level. History gets a "UV and pollen" chart and a peak tile. The data comes from the same keyless Open-Meteo Air Quality call. Needs migration 0008 and a redeployed `collect` function; hidden until then. From the daily idea email ([issue #2](https://github.com/treefinderer/weather/issues/2), [spec 0016](docs/specs/0016-uv-pollen-history.md))
 
