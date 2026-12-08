@@ -938,7 +938,7 @@
     ok("2 opens on Landing", shown("landing") && !shown("signin") && !shown("shell"));
     eq("2 headline", $("landing-title").textContent.trim(), "Weather, remembered.");
     ok("2 subhead", visible(hero().querySelector(".hero-sub")) && hero().querySelector(".hero-sub").textContent.trim().length > 10);
-    eq("2 hero buttons", btnsIn(hero()).join("|"), "Get started|Demo|Sign in");
+    eq("2 hero buttons", btnsIn(hero()).join("|"), "Get started|Explore a demo account|Sign in");
     ok("2 header Sign in shown, account hidden", visible($("header-signin")) && $("account").hidden);
     ok("2 closing Get started", btnsIn(doc.querySelector(".closing")).join("|") === "Get started");
     ok("2 landing makes no API calls", mock.calls.length === 0, mock.calls.join(","));
@@ -960,7 +960,7 @@
 
     // 4. Sign out returns to Landing
     await signedIn(); $("sign-out").click(); await settle();
-    ok("4 sign out shows Landing with Get started", shown("landing") && btnsIn(hero()).join("|") === "Get started|Demo|Sign in" && $("account").hidden);
+    ok("4 sign out shows Landing with Get started", shown("landing") && btnsIn(hero()).join("|") === "Get started|Explore a demo account|Sign in" && $("account").hidden);
 
     // 5. Feature text, note, steps
     await signedOut();
@@ -1049,7 +1049,7 @@
     fireAuth("PASSWORD_RECOVERY", { user: U }); await settle();
     ok("logo on Set a new password shows signed-out Landing", (() => { if (!shown("reset")) return false; $("brand-link").click(); return true; })());
     await settle();
-    ok("logo on reset: Landing signed out, Get started and Sign in", shown("landing") && !shown("reset") && btnsIn(hero()).join("|") === "Get started|Demo|Sign in");
+    ok("logo on reset: Landing signed out, Get started and Sign in", shown("landing") && !shown("reset") && btnsIn(hero()).join("|") === "Get started|Explore a demo account|Sign in");
 
     // 10. 400px
     await signedOut(400);
@@ -3269,19 +3269,50 @@
     await signedOut();
     const hero = $("screen-landing").querySelector(".hero .hero-actions.when-out");
     const btn = $("demo-open");
-    ok("6 Demo button is in the hero actions", !!btn && btn.parentElement === hero && btn.tagName === "BUTTON" && norm(btn.textContent) === "Demo");
+    ok("6 Demo button is in the hero actions", !!btn && btn.parentElement === hero && btn.tagName === "BUTTON" && norm(btn.textContent) === "Explore a demo account");
     ok("6 Demo button is visible and a Tab stop", visible(btn) && btn.tabIndex === 0 && !btn.disabled);
     const order = [...hero.querySelectorAll("button")].map(b => norm(b.textContent)).join("|");
-    eq("6 hero Tab order", order, "Get started|Demo|Sign in");
+    eq("6 hero Tab order", order, "Get started|Explore a demo account|Sign in");
     ok("6 no Demo button in the closing band", !doc.querySelector(".closing #demo-open, .closing .btn-demo"));
     noScroll("6 Landing has no sideways scroll at 1280");
     sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
     await loadPage(1280);
     ok("6 Demo button absent while signed in", !visible($("demo-open")));
 
+    // 13. Header button
+    const hd = () => $("header-demo");
+    await signedOut();
+    ok("13 header button is in the header row", !!hd() && hd().tagName === "BUTTON" && hd().parentElement === doc.querySelector(".topbar-inner"));
+    ok("13 header button visible on Landing with the full label", visible(hd()) && norm(hd().textContent).startsWith("Explore a demo account") && hd().getAttribute("aria-label") === "Explore a demo account");
+    const htab = [...doc.querySelectorAll(".topbar button, .topbar a[href]")].filter(e => visible(e) && e.tabIndex >= 0).map(e => e.id);
+    eq("13 header Tab order: demo before Sign in", htab.join("|"), "brand-link|header-demo|header-signin");
+    const hr = hd().getBoundingClientRect(), hs = $("header-signin").getBoundingClientRect();
+    ok("13 header button sits next to Sign in", Math.abs(hr.top - hs.top) < 2 && hs.left - hr.right >= 0 && hs.left - hr.right < 40, hr.right + " / " + hs.left);
+    ok("13 header button uses the header Sign in style", win.getComputedStyle(hd()).fontSize === win.getComputedStyle($("header-signin")).fontSize && win.getComputedStyle(hd()).color === win.getComputedStyle($("header-signin")).color);
+    doc.querySelector('#screen-landing [data-go="signup"]').click(); await settle();
+    ok("13 header button follows Sign in on the Sign up screen", shown("signup") && visible(hd()) && visible($("header-signin")));
+    $("header-signin").click(); await settle();
+    ok("13 header button hidden on the Sign in screen, like Sign in", shown("signin") && !visible(hd()) && !visible($("header-signin")));
+    sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+    await loadPage(1280);
+    ok("13 header button hidden while signed in", !visible(hd()));
+    await signedOut();
+    let hn0 = demoReqs().length;
+    hd().click();
+    ok("13 header button disabled while loading", hd().disabled && $("demo-open").disabled);
+    await settle();
+    ok("13 header button enters demo", shown("shell") && win.Wx.demo.active && cards().length === 2 && demoReqs().length === hn0 + 1);
+    ok("13 header button hidden in demo, Sign in still shown", !visible(hd()) && visible($("header-signin")));
+    $("demo-exit").click(); await settle();
+    ok("13 header button back after Exit demo", shown("landing") && visible(hd()) && !hd().disabled);
+    await signedOut();
+    doc.querySelector('#screen-landing [data-go="signup"]').click(); await settle();
+    hd().click(); await settle();
+    ok("13 header button enters demo from the Sign up screen", shown("shell") && win.Wx.demo.active);
+
     // 7. Entering
     await signedOut();
-    const baseCalls = sb.calls.length;
+    const baseCalls = sb.calls.length, reqs0 = demoReqs().length;
     $("demo-open").click();
     ok("7 button shows Loading the demo… and is disabled while it runs", $("demo-open").disabled && norm($("demo-open").textContent) === "Loading the demo…");
     await settle();
@@ -3291,10 +3322,11 @@
     ok("7 banner is a labelled region and visible", visible($("demo-banner")) && $("demo-banner").getAttribute("aria-labelledby") === "demo-banner-text");
     ok("7 Sign up and Exit demo buttons", visible($("demo-signup")) && norm($("demo-signup").textContent) === "Sign up" && visible($("demo-exit")) && norm($("demo-exit").textContent) === "Exit demo");
     ok("7 focus on the Your cities heading", doc.activeElement === $("cities-title"));
-    ok("7 one summary request, GET with the anon key", demoReqs().length === 1 && demoReqs()[0].url === DEMO && demoReqs()[0].method === "GET" &&
-      demoReqs()[0].headers && demoReqs()[0].headers.apikey === "mock-anon-key" && !demoReqs()[0].headers.Authorization);
+    const sumReqs = demoReqs().slice(reqs0);
+    ok("7 one summary request, GET with the anon key", sumReqs.length === 1 && sumReqs[0].url === DEMO && sumReqs[0].method === "GET" &&
+      sumReqs[0].headers && sumReqs[0].headers.apikey === "mock-anon-key" && !sumReqs[0].headers.Authorization);
     ok("7 cards show readings, air quality and a picture", cards().every(c => c.querySelector(".city-temp") && c.querySelector(".city-air") && c.querySelector(".pic-frame")));
-    ok("7 button back to Demo after entering", !$("demo-open").disabled && norm($("demo-open").textContent) === "Demo");
+    ok("7 button back to its label after entering", !$("demo-open").disabled && norm($("demo-open").textContent) === "Explore a demo account");
 
     // 8. Read-only UI
     ok("8 city search hidden", !visible($("city-search")) && $("city-search").hidden);
@@ -3393,16 +3425,44 @@
       await press();
       ok("12 " + name + ": stays on Landing", shown("landing") && !shown("shell") && $("demo-banner").hidden);
       eq("12 " + name + ": friendly message", norm($("demo-msg").textContent), "The demo isn't available right now. Please try again later.");
-      ok("12 " + name + ": button enabled again", !$("demo-open").disabled && norm($("demo-open").textContent) === "Demo");
+      ok("12 " + name + ": button enabled again", !$("demo-open").disabled && norm($("demo-open").textContent) === "Explore a demo account");
       eq("12 " + name + ": no uncaught error", mock.errors.join("|"), "");
     }
+    // Unavailable from the header: the message shows under the header, in view even when scrolled down
+    summary = null;
+    await signedOut(400);
+    win.scrollTo(0, doc.documentElement.scrollHeight); await wait(50);
+    $("header-demo").focus();
+    $("header-demo").click(); await settle();
+    const hm = $("header-demo-msg"), hmr = hm.getBoundingClientRect();
+    eq("12 header: friendly message under the header", norm(hm.textContent), "The demo isn't available right now. Please try again later.");
+    ok("12 header: message is inside the sticky header and on screen", hm.closest(".topbar") && visible(hm) && hmr.top >= 0 && hmr.bottom <= win.innerHeight && hmr.right <= doc.documentElement.clientWidth, hmr.top + "," + hmr.bottom);
+    ok("12 header: the message has a live role", hm.getAttribute("role") === "status");
+    ok("12 header: stays on Landing, button enabled", shown("landing") && !$("header-demo").disabled && !norm($("demo-msg").textContent));
+    noScroll("12 header message has no sideways scroll at 400");
+    win.scrollTo(0, 0);
+    summary = SUMMARY;
+    $("header-demo").click(); await settle();
+    ok("12 header: the message clears when pressed again and works", !norm(hm.textContent) && shown("shell"));
+    await signedOut();
+    summary = null;
+    await press();
+    ok("12 hero: a failure from the hero leaves the header message empty", !norm($("header-demo-msg").textContent) && !!norm($("demo-msg").textContent));
     summary = SUMMARY;
     await press();
     ok("12 the message clears when Demo is pressed again and works", !norm($("demo-msg").textContent) && shown("shell"));
     await signedOut(400);
     noScroll("12 Landing has no sideways scroll at 400");
     const r1 = $("demo-open").getBoundingClientRect(), r0 = $("demo-open").parentElement.querySelector(".btn").getBoundingClientRect();
-    ok("12 Demo shares the first hero line with Get started at 400", Math.abs(r1.top - r0.top) < 2, r0.top + " vs " + r1.top);
+    // The longer label no longer fits beside Get started at 400: it wraps to its own centered line, fully on screen.
+    const vw = doc.documentElement.clientWidth;
+    const r2 = $("demo-open").parentElement.querySelector(".chevron-link").getBoundingClientRect();
+    ok("12 Demo button wraps below Get started at 400, beside Sign in, centered and on screen", r1.top >= r0.bottom - 1 && Math.abs(r2.top + r2.height / 2 - (r1.top + r1.height / 2)) < 2 &&
+      r1.left >= 0 && r2.right <= vw && Math.abs((r1.left + r2.right) / 2 - vw / 2) < 2, r1.left + "-" + r2.right + " in " + vw);
+    const hd4 = $("header-demo"), hb = hd4.getBoundingClientRect(), hsi = $("header-signin").getBoundingClientRect(), br = $("brand-link").getBoundingClientRect();
+    eq("12 header button shows Demo at 400", hd4.innerText.trim(), "Demo");
+    eq("12 header button keeps its full accessible name at 400", hd4.getAttribute("aria-label"), "Explore a demo account");
+    ok("12 header stays on one row at 400", Math.abs(hb.top - hsi.top) < 2 && Math.abs((hb.top + hb.bottom) / 2 - (br.top + br.bottom) / 2) < 4 && hsi.right <= doc.documentElement.clientWidth, hb.top + "/" + br.top);
     await press();
     noScroll("12 Your cities in demo has no sideways scroll at 400");
     const bt = $("demo-banner-text").getBoundingClientRect(), ba = $("demo-signup").getBoundingClientRect();

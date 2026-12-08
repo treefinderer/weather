@@ -1,4 +1,4 @@
-// Demo mode (spec 0017): the hero's Demo button opens Your cities and History for the demo account, read-only, without
+// Demo mode (spec 0017): the hero's and header's "Explore a demo account" buttons open Your cities and History for the demo account, read-only, without
 // signing in. The data comes only from the demo Edge Function (GET, with the anon key like chat.js), which picks the
 // account server-side; this page has no demo login and never calls Supabase Auth, a table or an RPC while in demo.
 // Demo state is in memory only: a reload returns to Landing. The °C/°F toggle in the banner sets Wx.unit for the demo
@@ -10,11 +10,12 @@
   const Wx = window.Wx;
   const $ = id => document.getElementById(id);
   const open = $("demo-open"), msg = $("demo-msg"), banner = $("demo-banner");
-  if (!open || !banner || typeof Wx.showScreen !== "function") return;
+  const headerOpen = $("header-demo"), headerMsg = $("header-demo-msg"), signin = $("header-signin");
+  if (!open || !headerOpen || !banner || typeof Wx.showScreen !== "function") return;
 
   const TIMEOUT_MS = 20000;
   const MSG = {
-    idle: "Demo",
+    idle: "Explore a demo account",
     loading: "Loading the demo…",
     unavailable: "The demo isn't available right now. Please try again later."
   };
@@ -73,24 +74,34 @@
   function syncBanner() {
     banner.hidden = !(Wx.demo.active && VIEWS.some(shown));
   }
+  // The header button follows header Sign in (signed-out visitors only), except in demo mode.
+  function syncHeader() {
+    headerOpen.hidden = signin.hidden || Wx.demo.active;
+  }
+  const screenNow = () => { const s = document.querySelector("main.app > .screen:not([hidden])"); return s ? s.id : ""; };
 
-  async function enter() {
-    if (Wx.demo.active || Wx.user || open.disabled) return;
+  // Shared by the hero and header buttons. A failure is reported next to the button that was pressed.
+  async function enter(e) {
+    if (Wx.demo.active || Wx.user || open.disabled || headerOpen.disabled) return;
+    const fromHeader = !!e && e.currentTarget === headerOpen;
+    const start = screenNow();
     const g = ++gen;
     msg.textContent = "";
-    open.disabled = true;
+    headerMsg.textContent = "";
+    open.disabled = headerOpen.disabled = true;
     open.textContent = MSG.loading;
     let r = null;
-    try { r = await get(""); } catch (e) { r = null; }
-    open.disabled = false;
+    try { r = await get(""); } catch (err) { r = null; }
+    open.disabled = headerOpen.disabled = false;
     open.textContent = MSG.idle;
-    if (g !== gen || Wx.user || !shown("landing")) return;  // signed in or moved on meanwhile
+    if (g !== gen || Wx.user || screenNow() !== start) return;  // signed in or moved on meanwhile
     const list = r && r.status === 200 && r.body && Array.isArray(r.body.cities) ? r.body.cities.filter(c => c && typeof c === "object") : [];
-    if (!list.length) { msg.textContent = MSG.unavailable; return; }
+    if (!list.length) { (fromHeader ? headerMsg : msg).textContent = MSG.unavailable; return; }
     Wx.demo.active = true;
     Wx.demo.cities = list;
     setUnit("C");
     setChat(false);
+    syncHeader();
     fire();
     Wx.showScreen("shell");   // focuses Your cities' heading
     syncBanner();
@@ -104,11 +115,13 @@
     Wx.demo.cities = [];
     setUnit("C");
     setChat(true);
+    syncHeader();
     fire();
     syncBanner();
   }
 
   open.addEventListener("click", enter);
+  headerOpen.addEventListener("click", enter);
   $("demo-exit").addEventListener("click", () => { Wx.showScreen("landing"); exit(); });
   // Banner Sign up and header Sign in open their screen through data-go (auth.js); demo mode ends with it.
   $("demo-signup").addEventListener("click", exit);
@@ -117,10 +130,15 @@
     r.addEventListener("change", () => { if (r.checked && Wx.demo.active) { Wx.unit = r.value; fire(); } });
   });
   // Any other way off Your cities and History (the logo, a sign-in in another tab) ends demo mode too.
-  const watch = new MutationObserver(() => {
+  // A screen change also clears the header's unavailable message.
+  const watch = new MutationObserver(records => {
+    if (records.some(m => m.target !== signin && m.target.hidden === false)) headerMsg.textContent = "";
     if (Wx.demo.active && !VIEWS.some(shown)) exit();
     else syncBanner();
+    syncHeader();
   });
   document.querySelectorAll("main.app > .screen").forEach(s => watch.observe(s, { attributes: true, attributeFilter: ["hidden"] }));
+  watch.observe(signin, { attributes: true, attributeFilter: ["hidden"] });
+  syncHeader();
   if (typeof Wx.onAccountChange === "function") Wx.onAccountChange(user => { if (user) exit(); });
 })();
