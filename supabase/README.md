@@ -730,3 +730,77 @@ If the build stopped for these steps, in a Claude Code session paste
 ```sh
 deno test --allow-read supabase/functions/collect/logic_test.ts
 ```
+
+## Spec 0017: demo (owner checklist)
+
+The `demo` function lets signed-out visitors press **Demo** on Landing and browse your cities and History, read-only.
+It is GET only, uses the service role server-side, and has no write path. It reads the account named by the
+`DEMO_USER_ID` secret and replies with allow-listed columns only: never a user id, email, profile, notification or
+alert data, `added_at` or a `raw` column. Replies are cached for 10 minutes per instance; picture URLs are signed for
+2 hours. The browser has no demo login.
+
+The frontend works before step 3: until the function is deployed, the Demo button shows "The demo isn't available
+right now". Replace `<project-ref>` as in the 0002 steps and `<anon-key>` with the project's anon key (the one in
+`config.js`). Never paste your user id in chat, an issue, a commit or any file in the repo.
+
+### 1. Find your user id
+
+Authentication → Users → your treefinderer account → copy the **UID**.
+
+### 2. Edge Function secret
+
+Edge Functions → Secrets (on some dashboards: Project Settings → Edge Functions → Secrets). Add `DEMO_USER_ID` with
+the UID from step 1. Without it the function replies 503 `{"error":"unavailable"}` and reads nothing.
+
+### 3. Deploy the demo function
+
+**Dashboard:** Edge Functions → Deploy a new function → Via Editor.
+
+1. Name it `demo` (exactly, because the page calls `/functions/v1/demo`).
+2. Replace the sample `index.ts` with the contents of `supabase/functions/demo/index.ts`.
+3. Add a file named `logic.ts` with the contents of `supabase/functions/demo/logic.ts`. Leave out `logic_test.ts`.
+4. Click Deploy function.
+5. Open the function → Details. Turn **off** "Enforce JWT verification" and save. Visitors call it with the anon key
+   only.
+
+**CLI alternative:** `npx supabase functions deploy demo --no-verify-jwt --project-ref <project-ref> --use-api`
+
+### 4. Check it works
+
+1. **Summary** (lists your cities, each with readings, air quality and a signed picture URL):
+   ```sh
+   curl -s -H "apikey: <anon-key>" https://<project-ref>.supabase.co/functions/v1/demo
+   ```
+   Search the output for your UID, your email, `user_id`, `added_at` and `raw`: there must be no match.
+   ```sh
+   curl -s -H "apikey: <anon-key>" https://<project-ref>.supabase.co/functions/v1/demo | grep -c -e '<your-uid>' -e '<your-email>' -e user_id -e added_at -e '"raw"'
+   ```
+   should print `0`.
+2. **A city you don't follow** (should print `404`):
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -H "apikey: <anon-key>" "https://<project-ref>.supabase.co/functions/v1/demo?city=999999999&from=2026-11-01&to=2026-11-30"
+   ```
+3. **No writes accepted** (should print `405`):
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "apikey: <anon-key>" https://<project-ref>.supabase.co/functions/v1/demo
+   ```
+4. **The app.** Open the site signed out, press **Demo**: Your cities shows your cities under the demo banner, and
+   History works for each. Settings, Sign out, the city search, Remove and the chat button are not there.
+
+### 5. Migration, cron
+
+None. No new table, migration or cron job.
+
+### Abuse and rollback
+
+There is no per-IP limit (owner decision): the endpoint is read-only, capped at 10 cities or 366 days for one city,
+and repeats within 10 minutes are served from memory. If invocation counts ever climb, delete the `demo` function
+(Edge Functions → demo → Delete); the Demo button then shows its "not available" message.
+
+### Demo unit tests (run by hand)
+
+They need [Deno](https://deno.com) (`brew install deno`) and aren't part of `tests/run.sh`. No test calls Supabase:
+
+```sh
+deno test --allow-read supabase/functions/demo/logic_test.ts
+```

@@ -53,6 +53,8 @@
       if (h) h.focus();
     }
   }
+  // Demo mode (spec 0017, demo.js) shows Your cities and Landing without a session.
+  Wx.showScreen = show;
   function setMsg(id, text, kind) {
     const el = $(id);
     el.textContent = text || "";
