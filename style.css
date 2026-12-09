@@ -21,6 +21,7 @@
   --shadow: rgba(0, 0, 0, 0.08);
   --chart-day: #c2410c;
   --chart-night: #3b5bdb;
+  --chart-compare: #0f766e;
   --chart-grid: #e5e5ea;
   --chart-text: #6e6e73;
   --seg-track: #e8e8ed;
@@ -65,6 +66,7 @@
     --shadow: rgba(0, 0, 0, 0);
     --chart-day: #ffa94d;
     --chart-night: #91a7ff;
+    --chart-compare: #2dd4bf;
     --chart-grid: #38383a;
     --chart-text: #a1a1a6;
   --seg-track: #1c1c1e;
@@ -108,6 +110,7 @@
   --shadow: rgba(0, 0, 0, 0);
   --chart-day: #ffa94d;
   --chart-night: #91a7ff;
+  --chart-compare: #2dd4bf;
   --chart-grid: #38383a;
   --chart-text: #a1a1a6;
   --seg-track: #1c1c1e;
@@ -428,6 +431,9 @@ form .link { display: block; margin-bottom: 12px; }
 .history-source:disabled .segmented label { cursor: default; background: transparent; }
 .history-source-field .hint { max-width: 420px; margin-top: 8px; }
 #history-source-hint:not([hidden]) + #history-air-hint { margin-top: 4px; }
+#history-compare-msg { margin: 8px 0 0; }
+#history-compare-msg:empty { display: none; }
+#history-compare-msg.is-error { color: var(--danger); }
 .history-custom { grid-column: 1 / -1; min-width: 0; margin: 4px 0 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--hairline); }
 .history-custom legend { float: left; width: 100%; padding: 0; }
 .history-dates { clear: both; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
@@ -451,6 +457,8 @@ form .link { display: block; margin-bottom: 12px; }
 .stat-air .stat-label::before { display: none; }
 .stat-uvp { grid-column: 1 / -1; }
 .stat-uvp .stat-label::before { display: none; }
+.stat-compare { grid-column: 1 / -1; }
+.stat-compare .stat-label::before { background: var(--chart-compare); }
 .uvp-peaks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 24px; margin: 0; padding: 0; list-style: none; }
 .uvp-peaks > li { min-width: 0; }
 .uvp-peak { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -476,6 +484,19 @@ form .link { display: block; margin-bottom: 12px; }
 .legend-birch .legend-glyph::after { width: 8px; height: 7px; background: var(--aqi-extremely-poor); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .legend-grass .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--ok) 0 10px, transparent 10px 13px, var(--ok) 13px 16px, transparent 16px 19px); }
 .legend-grass .legend-glyph::after { width: 6px; height: 6px; background: var(--ok); border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
+/* The compare city's lines (spec 0018): one colour, told apart by dash and marker (triangle, asterisk, X). */
+.legend-compare-day .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 2px, transparent 2px 5px); }
+.legend-compare-day .legend-glyph::after { width: 8px; height: 7px; background: var(--chart-compare); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.legend-compare-night .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 12px, transparent 12px 16px); }
+.legend-compare-night .legend-glyph::after { width: 9px; height: 9px; border-radius: 0;
+  background: linear-gradient(var(--chart-compare), var(--chart-compare)) center / 2px 100% no-repeat,
+    linear-gradient(var(--chart-compare), var(--chart-compare)) center / 100% 2px no-repeat,
+    linear-gradient(45deg, transparent calc(50% - 1px), var(--chart-compare) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(-45deg, transparent calc(50% - 1px), var(--chart-compare) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); }
+.legend-compare-uv .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 16px, transparent 16px 20px); }
+.legend-compare-uv .legend-glyph::after { width: 8px; height: 8px; border-radius: 0;
+  background: linear-gradient(45deg, transparent calc(50% - 1px), var(--chart-compare) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(-45deg, transparent calc(50% - 1px), var(--chart-compare) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); }
 .chart-box { position: relative; height: clamp(240px, 12vw + 192px, 320px); min-width: 0; }
 .chart-box canvas { display: block; }
 #history-temp-chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 8px; }
