@@ -3,6 +3,7 @@
 ## 2026-12-09
 
 - Digest emails: the daily digest now shows air quality, UV (Day only) and pollen (when there is some) with the site's bands, the temperature change from the day before, and a View history link per city; the weekly digest adds the air quality peak and highest UV. Needs a redeployed `notify` function; weather only until the air quality data exists. ([spec 0019](docs/specs/0019-digest-refresh.md))
+- History: a "Compare with" picker draws a second followed city's day and night temperatures, AQI and UV over the first city's on the same charts, and a Difference tile shows e.g. "Oslo 3.1°C colder" on average over shared readings. Kept in the link, works in demo mode, by keyboard and at 400px. Frontend only. From the daily idea email ([issue #3](https://github.com/treefinderer/weather/issues/3), [spec 0018](docs/specs/0018-compare-cities.md))
 
 ## 2026-12-07
 

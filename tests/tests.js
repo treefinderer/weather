@@ -3484,9 +3484,331 @@
     ok("8 every case in notify/fixtures/bands.json matches the site's bands", cases.length >= 30 && wrong.length === 0, wrong.join(" | "));
   }
 
+  // Compare cities (spec 0018): History's "Compare with" picker, compare lines and the Difference tile. Supabase and the demo
+  // endpoint are mocked; readings and air rows are served per city id.
+  async function compareCities() {
+    const U = { id: "u1", email: "ann@example.com" };
+    const CITY = (id, name, admin1, country) => ({ id, name, admin1, country, lat: 48.85, lon: 2.35, timezone: "Europe/Paris" });
+    const PARIS = CITY(5, "Paris", "Île-de-France", "France"), OSLO = CITY(7, "Oslo", "Viken", "Norway"), ROME = CITY(9, "Rome", "Lazio", "Italy");
+    const css = await (await fetch("../style.css", { cache: "no-store" })).text();
+    const settle = () => wait(150);
+    const norm = t => t.replace(/\s+/g, " ").trim();
+    const visible = e => !!e && e.getClientRects().length > 0;
+    const rd = (id, source, slot, d, t) => ({ city_id: id, source, slot, local_date: d, temperature_c: t, feels_like_c: null, humidity_pct: 60,
+      wind_speed_ms: 5, precipitation_mm: 0, weather_code: null });
+    // Day and night readings of one source on Oct 26 and Oct 27: [day26, night26, day27, night27].
+    const four = (id, source, v) => [rd(id, source, "day", "2026-10-26", v[0]), rd(id, source, "night", "2026-10-26", v[1]),
+      rd(id, source, "day", "2026-10-27", v[2]), rd(id, source, "night", "2026-10-27", v[3])];
+    const P_OM = four(5, "open-meteo", [20, 10, 20, 10]);
+    const O_OM = four(7, "open-meteo", [17, 7, 16.8, 6.8]);
+    const air = (id, slot, d, aqi, uv, p) => ({ city_id: id, local_date: d, slot, european_aqi: aqi, pm2_5_ugm3: 8, uv_index: uv,
+      alder_pollen: p ? p[0] : null, birch_pollen: p ? p[1] : null, grass_pollen: p ? p[2] : null });
+    const P_AIR = [air(5, "day", "2026-10-27", 32, 5, [20, 30, 40]), air(5, "night", "2026-10-27", 25, 0, [20, 30, 40]), air(5, "day", "2026-10-26", 30, 4, [20, 30, 40])];
+    const O_AIR = [air(7, "day", "2026-10-27", 10, 2, null), air(7, "night", "2026-10-27", 12, 0, null), air(7, "day", "2026-10-26", 11, 3, null)];
+    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const cityOf = chain => { const a = ops(chain, "eq").find(x => x[0] === "city_id" || x[0] === "id"); return a && a[1]; };
+    // Opens History for the signed-in user. o: cities (followed), rows and air (city id -> rows, or { error }), pics, width.
+    let S = null;
+    const open = async (hash, o) => {
+      o = o || {};
+      const cities = o.cities || [PARIS, OSLO, ROME];
+      S = { rows: Object.assign({ 5: P_OM, 7: O_OM }, o.rows), air: Object.assign({ 5: P_AIR, 7: O_AIR }, o.air) };
+      clock.now = Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+      sb.replies["user_cities.select"] = o.userCities || { data: cities.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: c })), error: null };
+      sb.replies["cities.select"] = chain => ({ data: cities.find(c => c.id === cityOf(chain)) || cities[0], error: null });
+      const serve = tab => chain => {
+        const r = S[tab][cityOf(chain)];
+        return !r ? { data: null, error: SB_ERR.noTable } : r.error ? r : pages(r)(chain);
+      };
+      sb.replies["readings.select"] = serve("rows");
+      sb.replies["air_quality.select"] = serve("air");
+      sb.replies["city_pictures.select"] = { data: o.pics || [], error: null };
+      sb.replies["storage.createSignedUrls"] = paths => ({ data: paths.map(p => ({ path: p, signedUrl: PIXEL + "#" + p, error: null })), error: null });
+      mock.errors.length = 0;
+      await loadPage(o.width || 1280);
+      sb.calls = []; chart.made = [];
+      if (hash) { win.location.hash = hash; await settle(); }
+      const first = sbCalls("readings.select").find(c => cityOf(c.args[0]) === 5);
+      S.range = first ? { from: ops(first.args[0], "gte")[0][1], to: ops(first.args[0], "lte")[0][1] } : null;
+      sb.calls = [];
+    };
+    const pick = async v => { const s = $("history-compare"); s.value = v; s.dispatchEvent(new win.Event("change", { bubbles: true })); await settle(); };
+    const fire = (el, type) => el.dispatchEvent(new win.Event(type, { bubbles: true }));
+    const change = (sel, v) => { const e = doc.querySelector(sel); e.checked = true; fire(e, "change"); };
+    const chartOf = id => liveCharts().find(c => c.canvas.id === id);
+    const labels = id => (chartOf(id) ? chartOf(id).config.data.datasets.map(d => d.label) : []);
+    const TEMP = "history-temp-chart", AIR = "history-air-chart", UVP = "history-uvp-chart";
+    const tile = () => doc.querySelector("#history-stats .stat-compare");
+    const tileText = () => (tile() ? [".stat-label", ".stat-value", ".stat-caption"].map(s => norm(tile().querySelector(s).textContent)).join(" | ") : null);
+    const opts = () => [...$("history-compare").options].map(o => o.text);
+    const cmpCalls = (m, id) => sbCalls(m).filter(c => cityOf(c.args[0]) === id);
+    const hash = () => win.location.hash;
+    const noReadings = () => sbCalls("readings.select").length + sbCalls("air_quality.select").length;
+
+    // --- 1. No comparison ---
+    await open("#history/5/7d/avg");
+    ok("1 the picker is a select labelled Compare with", $("history-compare").tagName === "SELECT" && $("history-compare").labels[0].textContent === "Compare with");
+    ok("1 the field is shown and the select is on None", visible($("history-compare")) && $("history-compare").value === "" && $("history-compare").selectedOptions[0].text === "None");
+    eq("1 options: None, then the other followed cities in order, not Paris", opts().join("|"), "None|Oslo, Viken, Norway|Rome, Lazio, Italy");
+    eq("1 option values are the city ids", [...$("history-compare").options].map(o => o.value).join(","), ",7,9");
+    eq("1 temperature chart has exactly Day and Night", labels(TEMP).join("|"), "Day (12pm)|Night (12am)");
+    eq("1 air chart labels as before", labels(AIR).join("|"), "Day (12pm)|Night (12am)");
+    eq("1 UV chart labels as before", labels(UVP).join("|"), "UV (12pm)|Alder|Birch|Grass");
+    ok("1 no Difference tile and no message", !tile() && $("history-compare-msg").textContent === "");
+    ok("1 the picker comes after Source and its hints and before Custom range", !!($("history-source-hint").compareDocumentPosition($("history-compare-field")) & 4) &&
+      !!($("history-compare-field").compareDocumentPosition($("history-custom")) & 4) && $("history-controls").contains($("history-compare-field")));
+    eq("1 the temperature aria-label has no compare sentence", chartOf(TEMP).canvas.getAttribute("aria-label").includes("Oslo"), false);
+
+    // --- 2. Hidden picker and the followed list ---
+    await open("#history/5/7d/avg", { cities: [PARIS] });
+    ok("2 one followed city: the field is hidden", $("history-compare-field").hidden && !visible($("history-compare")));
+    await open("#history/5/7d/avg");
+    win.Wx.followed = null; win.document.dispatchEvent(new win.Event("wx-followed")); await settle();
+    ok("2 Wx.followed null: the field is hidden", $("history-compare-field").hidden && !visible($("history-compare")));
+    // The list still loading: a well-formed compare part stays, then a failed load drops it.
+    let release = null, fired = 0;
+    await open("", { userCities: new Promise(r => { release = r; }) });
+    win.document.addEventListener("wx-followed", () => { fired++; });
+    ok("2 before a list loads: Wx.followed null and followedFailed false", win.Wx.followed === null && win.Wx.followedFailed === false);
+    win.location.hash = "#history/5/7d/avg/7"; await settle();
+    eq("2 a well-formed compare part is kept while the list loads", hash(), "#history/5/7d/avg/7");
+    ok("2 the picker stays hidden while the list loads", $("history-compare-field").hidden);
+    release({ data: null, error: SB_ERR.network }); await settle();
+    ok("2 a failed user_cities load sets followedFailed, leaves followed null and fires wx-followed", win.Wx.followedFailed === true && win.Wx.followed === null && fired >= 1);
+    eq("2 the compare part is dropped after the failure", hash(), "#history/5/7d/avg");
+    ok("2 the picker stays hidden after the failure", $("history-compare-field").hidden);
+    // A list with city 7 keeps the part and selects Oslo.
+    await open("", { userCities: new Promise(r => { release = r; }) });
+    win.location.hash = "#history/5/7d/avg/7"; await settle();
+    release({ data: [PARIS, OSLO, ROME].map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: c })), error: null }); await settle();
+    eq("2 a list with city 7 keeps the hash", hash(), "#history/5/7d/avg/7");
+    ok("2 Oslo is selected", $("history-compare").value === "7" && visible($("history-compare")));
+    eq("2 Wx.followed holds the list in followed order", JSON.stringify(win.Wx.followed.map(c => c.id)), "[5,7,9]");
+    // The same events by hand.
+    await open("#history/5/7d/avg/7");
+    win.Wx.followed = [{ id: 5, name: "Paris" }, { id: 9, name: "Rome" }]; win.document.dispatchEvent(new win.Event("wx-followed")); await settle();
+    eq("2 a list without city 7 drops it", hash(), "#history/5/7d/avg");
+
+    // --- 3. Choosing a city ---
+    await open("#history/5/7d/avg");
+    await pick("7");
+    eq("3 the hash gets the compare part", hash(), "#history/5/7d/avg/7");
+    eq("3 only readings and air_quality are requested", [...new Set(sb.calls.map(c => c.method))].sort().join(), "air_quality.select,readings.select");
+    ok("3 every new request is for city 7 with city 5's dates", sb.calls.length >= 2 && sb.calls.every(c => cityOf(c.args[0]) === 7 &&
+      JSON.stringify(ops(c.args[0], "gte")[0]) === JSON.stringify(["local_date", S.range.from]) && JSON.stringify(ops(c.args[0], "lte")[0]) === JSON.stringify(["local_date", S.range.to])), JSON.stringify(S.range));
+    eq("3 four temperature datasets, the main city first", labels(TEMP).join("|"), "Paris · Day (12pm)|Paris · Night (12am)|Oslo · Day (12pm)|Oslo · Night (12am)");
+    ok("3 the canvas aria-label has an Oslo sentence", /(^|\. )Oslo: day \d+°C to \d+°C, night \d+°C to \d+°C\.$/.test(chartOf(TEMP).canvas.getAttribute("aria-label")), chartOf(TEMP).canvas.getAttribute("aria-label"));
+    eq("3 the legend lists the four lines", [...$("history-temp-legend").children].map(i => norm(i.textContent)).join(" "), "Paris · Day (12pm) Paris · Night (12am) Oslo · Day (12pm) Oslo · Night (12am)");
+    ok("3 the legend stays aria-hidden", $("history-temp-legend").getAttribute("aria-hidden") === "true");
+    eq("3 the message clears when the load ends", $("history-compare-msg").textContent, "");
+
+    // --- 4. Difference tile, °C and °F ---
+    eq("4 tile in °C", tileText(), "Difference | Oslo 3.1°C colder | On average over 4 shared readings");
+    ok("4 the tile follows the four temperature tiles and comes before the air tiles", !!tile().previousElementSibling && doc.querySelectorAll("#history-stats > li")[4] === tile() &&
+      (!tile().nextElementSibling || tile().nextElementSibling.classList.contains("stat-air")));
+    change('input[name="unit"][value="F"]'); await settle();
+    eq("4 tile in °F is scaled by 9/5 without the offset", tileText(), "Difference | Oslo 5.6°F colder | On average over 4 shared readings");
+    change('input[name="unit"][value="C"]');
+
+    // --- 5. Warmer, same, none ---
+    const shift = (rows, id, d) => rows.map(r => Object.assign({}, r, { city_id: id, temperature_c: r.temperature_c + d }));
+    await open("#history/5/7d/avg/7", { rows: { 7: shift(P_OM, 7, 3.1) } });
+    eq("5 warmer", tileText(), "Difference | Oslo 3.1°C warmer | On average over 4 shared readings");
+    await open("#history/5/7d/avg/7", { rows: { 7: shift(P_OM, 7, 0.04) } });
+    eq("5 a mean of 0.04 is about the same", tileText(), "Difference | Oslo about the same | On average over 4 shared readings");
+    await open("#history/5/7d/avg/7", { rows: { 7: [rd(7, "open-meteo", "day", "2026-10-22", 17), rd(7, "open-meteo", "night", "2026-10-22", 7)] } });
+    eq("5 no shared dates", tileText(), "Difference | – | No shared readings in this period");
+    await open("#history/5/7d/avg/7", { rows: { 7: [rd(7, "open-meteo", "day", "2026-10-27", 17)] } });
+    eq("5 one shared reading is singular", tileText(), "Difference | Oslo 3.0°C colder | On average over 1 shared reading");
+
+    // --- 6. Empty and failed compare data ---
+    await open("#history/5/7d/avg/7", { rows: { 7: [] } });
+    eq("6 an empty reply: the message", $("history-compare-msg").textContent, "No readings for Oslo in this period.");
+    eq("6 an empty reply: no compare dataset", labels(TEMP).join("|"), "Day (12pm)|Night (12am)");
+    eq("6 an empty reply: the tile shows a dash", tileText(), "Difference | – | No shared readings in this period");
+    await open("#history/5/7d/avg/7", { rows: { 7: { data: null, error: SB_ERR.network } } });
+    eq("6 a failed request: the message", $("history-compare-msg").textContent, "Couldn't load Oslo's readings.");
+    ok("6 city 5's table and tiles render as without a comparison", $("history-table").querySelectorAll("tbody tr").length >= 2 && doc.querySelectorAll("#history-stats > li").length >= 4 &&
+      doc.querySelectorAll("#history-stats > li")[3] !== tile());
+    eq("6 city 5's charts have no compare lines", [TEMP, AIR].map(labels).map(l => l.join("|")).join(" / "), "Day (12pm)|Night (12am) / Day (12pm)|Night (12am)");
+    eq("6 no uncaught error", mock.errors.join("|"), "");
+    const before6 = cmpCalls("readings.select", 7).length;
+    await pick(""); await pick("7");
+    ok("6 choosing Oslo again makes a new request", cmpCalls("readings.select", 7).length > before6, before6 + " -> " + cmpCalls("readings.select", 7).length);
+
+    // --- 7. From memory ---
+    const MIX_P = P_OM.concat(four(5, "met-norway", [22, 12, 22, 12])), MIX_O = O_OM.concat(four(7, "met-norway", [19, 9, 19, 9]));
+    await open("#history/5/7d/avg", { rows: { 5: MIX_P, 7: MIX_O } });
+    await pick("7");
+    sb.calls = [];
+    const i27 = () => chartOf(TEMP).config.data.labels.indexOf("Oct 27");
+    change('#history-source input[value="open-meteo"]'); await settle();
+    eq("7 Open-Meteo: tile", tileText(), "Difference | Oslo 3.1°C colder | On average over 4 shared readings");
+    eq("7 Open-Meteo: Oslo's day line on Oct 27", chartOf(TEMP).config.data.datasets[2].data[i27()], 16.8);
+    change('#history-source input[value="met-norway"]'); await settle();
+    eq("7 MET Norway: tile", tileText(), "Difference | Oslo 3.0°C colder | On average over 4 shared readings");
+    eq("7 MET Norway: Oslo's day line on Oct 27", chartOf(TEMP).config.data.datasets[2].data[i27()], 19);
+    eq("7 switching source makes no Supabase call", sb.calls.length, 0);
+    change('input[name="unit"][value="F"]'); await settle();
+    ok("7 °F re-renders the tile with no readings or air request", /°F colder/.test(tileText()) && noReadings() === 0, tileText());
+    eq("7 °F converts the compare line", chartOf(TEMP).config.data.datasets[2].data[i27()], 66.2);
+    change('input[name="unit"][value="C"]'); await settle();
+    change('#history-source input[value="avg"]'); await settle();
+    sb.calls = [];
+    const per = $("history-period"); per.value = "30d"; fire(per, "change"); await settle();
+    eq("7 changing the period updates the hash", hash(), "#history/5/30d/avg/7");
+    const c5 = cmpCalls("readings.select", 5)[0], c7 = cmpCalls("readings.select", 7)[0];
+    ok("7 city 7 is loaded for the new range", !!c5 && !!c7 && JSON.stringify(ops(c7.args[0], "gte")) === JSON.stringify(ops(c5.args[0], "gte")) &&
+      ops(c7.args[0], "gte")[0][1] < S.range.from);
+    ok("7 the compare lines are drawn for the new range", labels(TEMP).length === 4);
+
+    // --- 8. Hash checks ---
+    for (const bad of ["5", "999", "abc"]) {
+      await open("#history/5/7d/avg/" + bad);
+      eq("8 /" + bad + " is corrected", hash(), "#history/5/7d/avg");
+      ok("8 /" + bad + ": the picker shows None", $("history-compare").value === "" && !$("history-compare-field").hidden);
+      eq("8 /" + bad + ": no compare lines", labels(TEMP).length, 2);
+    }
+    await open("#history/5/7d/avg/9");
+    eq("8 a followed city is kept", hash(), "#history/5/7d/avg/9");
+    await open("#history/5/7d/avg");
+    await pick("7");
+    eq("8 chosen: hash", hash(), "#history/5/7d/avg/7");
+    win.history.back(); await settle();
+    ok("8 Back returns the picker to None", hash() === "#history/5/7d/avg" && $("history-compare").value === "" && labels(TEMP).length === 2, hash() + " / " + $("history-compare").value);
+    win.history.forward(); await settle();
+    ok("8 Forward sets Oslo again", hash() === "#history/5/7d/avg/7" && $("history-compare").value === "7" && labels(TEMP).length === 4, hash() + " / " + $("history-compare").value);
+    await open("#history/5/7d/avg/7");
+    change('#history-source input[value="met-norway"]'); await settle();
+    eq("8 the Source radios keep the compare part", hash(), "#history/5/7d/met-norway/7");
+    await pick(""); 
+    eq("8 None removes the part", hash(), "#history/5/7d/met-norway");
+
+    // --- 9. Air, UV and unchanged parts ---
+    const PICS = [{ city_id: 5, local_date: "2026-10-26", slot: "day", layer: "VIIRS_NOAA20_CorrectedReflectance_TrueColor", bbox: [47.5, 0.3, 50.2, 4.4], storage_path: "5/2026-10-26/day.jpg" },
+      { city_id: 5, local_date: "2026-10-27", slot: "night", layer: "VIIRS_NOAA20_Brightness_Temp_BandI5_Night", bbox: [47.5, 0.3, 50.2, 4.4], storage_path: "5/2026-10-27/night.jpg" }];
+    await open("#history/5/7d/avg", { pics: PICS });
+    const tableBefore = $("history-table").innerHTML, statsBefore = [...doc.querySelectorAll("#history-stats > li")].map(l => l.textContent).join("|");
+    const picLabel = () => $("history-pic-label").textContent;
+    const picBefore = picLabel();
+    await pick("7");
+    eq("9 AQI datasets", labels(AIR).join("|"), "Paris · Day (12pm)|Paris · Night (12am)|Oslo · Day (12pm)|Oslo · Night (12am)");
+    eq("9 UV chart: both UV lines, pollen unchanged and without a compare line", labels(UVP).join("|"), "Paris · UV (12pm)|Alder|Birch|Grass|Oslo · UV (12pm)");
+    ok("9 the AQI and UV aria-labels add an Oslo sentence", /Oslo: day 10 to 11, night 12 to 12\./.test(chartOf(AIR).canvas.getAttribute("aria-label")) && /Oslo/.test(chartOf(UVP).canvas.getAttribute("aria-label")),
+      chartOf(AIR).canvas.getAttribute("aria-label") + " / " + chartOf(UVP).canvas.getAttribute("aria-label"));
+    eq("9 the table is unchanged", $("history-table").innerHTML, tableBefore);
+    eq("9 the four main tiles are unchanged", [...doc.querySelectorAll("#history-stats > li")].filter(l => l !== tile() && !/stat-(air|uvp)/.test(l.className)).map(l => l.textContent).join("|"),
+      statsBefore.split("|").filter(t => !/^(Air quality|UV and pollen)/.test(t)).join("|"));
+    eq("9 the picture viewer's selection is unchanged", picLabel(), picBefore);
+    const o = chartOf(TEMP).config.options, ix = chartOf(TEMP).config.data.labels.indexOf("Oct 26");
+    const hit = (index, datasetIndex) => ({ getElementsAtEventForMode: () => [{ index, datasetIndex, element: { skip: false } }] });
+    o.onClick({}, [], hit(ix, 2)); o.onHover({}, [], hit(ix, 3)); await settle();
+    eq("9 clicking or pointing at a compare point leaves the viewer's selection", picLabel(), picBefore);
+    o.onClick({}, [], hit(ix, 0)); await settle();
+    ok("9 a main point still selects", picLabel() !== picBefore && /Oct 26/.test(picLabel()), picLabel());
+    ok("9 no pick ring on the compare datasets", typeof chartOf(TEMP).config.data.datasets[2].pointRadius !== "function");
+    await open("#history/5/7d/avg/7", { air: { 7: { data: null, error: SB_ERR.network } } });
+    eq("9 Oslo's air load fails: AQI shows only Paris", labels(AIR).join("|"), "Day (12pm)|Night (12am)");
+    eq("9 Oslo's air load fails: UV shows only Paris", labels(UVP).join("|"), "UV (12pm)|Alder|Birch|Grass");
+    eq("9 Oslo's air load fails: temperature compare still drawn, no extra message", labels(TEMP).length === 4 && $("history-compare-msg").textContent, "");
+    const SP = [CITY(5, "Springfield", "Illinois", "United States"), CITY(7, "Springfield", "Ontario", "Canada")];
+    await open("#history/5/7d/avg/7", { cities: SP });
+    eq("9 same short name, different countries: the country is added", labels(TEMP).join("|"),
+      "Springfield, United States · Day (12pm)|Springfield, United States · Night (12am)|Springfield, Canada · Day (12pm)|Springfield, Canada · Night (12am)");
+    ok("9 the tile uses the same label", /^Difference \| Springfield, Canada /.test(tileText()), tileText());
+    eq("9 picker options keep the full place name", opts().join("|"), "None|Springfield, Ontario, Canada");
+    const SP2 = [CITY(5, "Springfield", "Illinois", "United States"), CITY(7, "Springfield", "Missouri", "United States")];
+    await open("#history/5/7d/avg/7", { cities: SP2 });
+    ok("9 same country too: the region is added", /Springfield, Missouri · Day/.test(labels(TEMP)[2]), labels(TEMP).join("|"));
+
+    // --- 10. Demo ---
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    const dread = (date, slot, source, t) => ({ source, slot, local_date: date, temperature_c: t, feels_like_c: t - 2, humidity_pct: 70, wind_speed_ms: 3, precipitation_mm: 0, weather_code: "3" });
+    const dcity = (id, name, t) => ({ id, name, admin1: "Region", country: "Norway", lat: 59.9, lon: 10.7, timezone: "Europe/Oslo", webcam_status: null, webcam_title: null,
+      webcam_page_url: null, webcam_player_url: null, readings: [dread("2026-12-07", "day", "open-meteo", t)],
+      air: { local_date: "2026-12-07", slot: "day", european_aqi: 22, pm2_5_ugm3: 5.1, uv_index: 1, alder_pollen: 0, birch_pollen: 0, grass_pollen: 0 }, picture: null });
+    const dhist = u => { const t = /city=12/.test(u) ? 14 : 10;
+      return { readings: [dread("2026-12-06", "day", "open-meteo", t), dread("2026-12-06", "night", "open-meteo", t - 6), dread("2026-12-05", "day", "open-meteo", t)],
+        air: [{ local_date: "2026-12-06", slot: "day", european_aqi: 30, pm2_5_ugm3: 7 }], pictures: [] }; };
+    const enterDemo = async list => {
+      mock.fetch[DEMO] = u => (u.includes("?") ? dhist(u) : { cities: list });
+      clock.now = Date.UTC(2026, 11, 7, 12);
+      sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+      await loadPage(1280);
+      $("demo-open").click(); await settle();
+      doc.querySelector("#city-list .city-card [data-history]").click(); await settle();
+    };
+    await enterDemo([dcity(11, "Oslo", 10), dcity(12, "Bergen", 14)]);
+    eq("10 the picker lists the other demo city", opts().join("|"), "None|Bergen, Region, Norway");
+    const callsBefore = sb.calls.length, reqs = () => mock.requests.filter(r => r.url.startsWith(DEMO) && r.url.includes("city=12"));
+    await pick("12");
+    eq("10 choosing it makes exactly one demo history request for that city", reqs().length, 1);
+    eq("10 no Supabase call", sb.calls.length, callsBefore);
+    eq("10 the tile shows", tileText(), "Difference | Bergen 4.0°C warmer | On average over 3 shared readings");
+    doc.querySelector('input[name="demo-unit"][value="F"]').click(); await settle();
+    eq("10 the demo unit toggle updates the tile", tileText(), "Difference | Bergen 7.2°F warmer | On average over 3 shared readings");
+    eq("10 still one request after the toggle", reqs().length, 1);
+    await enterDemo([dcity(11, "Oslo", 10)]);
+    ok("10 a one-city demo hides the picker", $("history-compare-field").hidden);
+    eq("10 no console error", mock.errors.join("|"), "");
+
+    // --- 11. Phone and keyboard ---
+    const LONG = CITY(7, "Oslo", "A very long region name that goes on and on and on for far too long", "The Democratic Republic of a Country With an Extremely Long Name");
+    await open("#history/5/7d/avg", { width: 400, cities: [PARIS, LONG, ROME] });
+    await pick("7");
+    const pr = $("history-period"); pr.value = "custom"; fire(pr, "change"); await settle();
+    const de = doc.documentElement;
+    ok("11 at 400px with Oslo chosen and Custom range open there is no sideways scroll", visible($("history-custom")) && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+    ok("11 the select is within the viewport", $("history-compare").getBoundingClientRect().right <= de.clientWidth);
+    await open("#history/5/7d/avg/7");
+    const tabs = [...doc.querySelectorAll("#screen-history a[href], #screen-history button, #screen-history select, #screen-history input, #screen-history [tabindex]")]
+      .filter(e => !e.disabled && e.tabIndex >= 0 && visible(e) && !(e.type === "radio" && !e.checked))
+      .map(e => e.id || e.name);
+    eq("11 Tab order starts Back, Period, Source, Compare with", tabs.slice(0, 4).join(), "history-back,history-period,history-source,history-compare");
+    $("history-period").value = "custom"; fire($("history-period"), "change"); await settle();
+    const tabs2 = [...doc.querySelectorAll("#screen-history button, #screen-history select, #screen-history input")]
+      .filter(e => !e.disabled && e.tabIndex >= 0 && visible(e) && !(e.type === "radio" && !e.checked)).map(e => e.id || e.name);
+    eq("11 with Custom range open: Back, Period, Source, Compare, From, To, Apply", tabs2.slice(0, 7).join(), "history-back,history-period,history-source,history-compare,history-from,history-to,history-apply");
+    $("history-compare").focus();
+    const outline = win.getComputedStyle($("history-compare"));
+    ok("11 the select shows a focus ring", doc.activeElement === $("history-compare") && outline.outlineStyle !== "none" && parseFloat(outline.outlineWidth) >= 2, outline.outlineStyle + " " + outline.outlineWidth);
+    ok("11 the tile and the lines add no Tab stops", !tile() || !tile().querySelector("[tabindex], a, button, input"));
+    await open("#history/5/7d/avg", { cities: [PARIS] });
+    const tabs3 = [...doc.querySelectorAll("#screen-history button, #screen-history select, #screen-history input")]
+      .filter(e => !e.disabled && e.tabIndex >= 0 && visible(e) && !(e.type === "radio" && !e.checked)).map(e => e.id || e.name);
+    eq("11 one followed city: Source goes straight to the next control", tabs3.slice(0, 3).join(), "history-back,history-period,history-source");
+    ok("11 and the next control is not the picker", !tabs3.includes("history-compare"));
+
+    // --- 12. Not colour alone, and dark mode ---
+    await open("#history/5/7d/avg/7");
+    const style = id => chartOf(id).config.data.datasets.map(d => JSON.stringify(d.borderDash) + "/" + d.pointStyle);
+    eq("12 temperature styles", style(TEMP).join(" "), '[]/circle [6,4]/rect [2,3]/triangle [12,4]/star');
+    eq("12 AQI styles", style(AIR).join(" "), '[]/circle [6,4]/rect [2,3]/triangle [12,4]/star');
+    eq("12 UV styles: Oslo UV is [16,4]/crossRot", style(UVP).join(" "), '[]/circle [3,3]/rect [8,4]/triangle [10,3,3,3]/rectRot [16,4]/crossRot');
+    for (const id of [TEMP, AIR, UVP]) {
+      const ds = chartOf(id).config.data.datasets;
+      ok("12 " + id + ": no shared borderDash or pointStyle", new Set(ds.map(d => JSON.stringify(d.borderDash))).size === ds.length && new Set(ds.map(d => d.pointStyle)).size === ds.length);
+    }
+    const block = sel => { const i = css.indexOf(sel); const a = css.indexOf("{", i), c = css.indexOf("}", a); return css.slice(a + 1, c); };
+    for (const [name, sel] of [[":root", ":root {"], ["the prefers-color-scheme dark block", ':root:not([data-theme="light"])'], ["the data-theme dark block", ':root[data-theme="dark"]']]) {
+      ok("12 --chart-compare is defined in " + name, /--chart-compare\s*:/.test(block(sel)));
+    }
+    const tokenNow = () => win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-compare").trim();
+    const light = tokenNow();
+    eq("12 the compare line uses the light token", chartOf(TEMP).config.data.datasets[2].borderColor, light);
+    doc.documentElement.setAttribute("data-theme", "dark"); await settle();
+    const dark = tokenNow();
+    ok("12 the dark token differs from the light one", !!dark && dark !== light, light + " / " + dark);
+    eq("12 dark: the compare datasets use the dark token", [TEMP, AIR, UVP].map(id => chartOf(id).config.data.datasets.filter(d => /Oslo/.test(d.label)).map(d => d.borderColor).join()).join("|"),
+      [dark + "," + dark, dark + "," + dark, dark].join("|"));
+    doc.documentElement.removeAttribute("data-theme");
+    eq("12 no console error", mock.errors.join("|"), "");
+  }
+
   // --- Runner ---
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Digest refresh (0019)", digestRefresh]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh]];
 
   async function run() {
     const saved = {};
