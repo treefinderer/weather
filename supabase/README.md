@@ -804,3 +804,52 @@ They need [Deno](https://deno.com) (`brew install deno`) and aren't part of `tes
 ```sh
 deno test --allow-read supabase/functions/demo/logic_test.ts
 ```
+
+## Spec 0019: digest refresh (owner checklist)
+
+The daily and weekly digest emails now show air quality, UV (Day slot only) and pollen (only when there is some) with
+the same bands as the site, the temperature change from the same slot the day before, and a **View history** link per
+city. Only the `notify` function changes: no migration, secret or cron job. If `air_quality` or its 0016 columns are
+missing, `notify` logs one line and sends the weather-only email as before. Subjects are unchanged.
+
+### 1. Redeploy notify
+
+Edge Functions → notify → Code. Replace `logic.ts` and `index.ts` with the new files from `supabase/functions/notify/`,
+then click Deploy. Don't add `logic_test.ts` or `fixtures/`.
+
+### 2. Settings that stay as they are
+
+JWT verification stays **off**. Secrets, cron and migrations don't change.
+
+### 3. Trigger a test digest
+
+1. In the app's Settings, turn on Daily and Weekly, set the weekly day to today and the send time to the current hour,
+   then Save.
+2. If today's digest was already sent, delete its log rows in the SQL editor (use today's date in your timezone):
+   ```sql
+   delete from notification_log where kind in ('daily', 'weekly') and period_key = '<today YYYY-MM-DD>';
+   ```
+3. Run the function now (or wait for minute 20 of the hour):
+   ```sh
+   curl -X POST "https://<project-ref>.supabase.co/functions/v1/notify" -H "x-collect-secret: <COLLECT_SECRET>"
+   ```
+
+### 4. What to check
+
+- The reply shows `"sent": 2`.
+- The daily email has the Air quality line, UV on the Day slot only, the temperature change (for example
+  `14.2 °C (+3° vs. 27 Oct)`), Pollen only if there is some, and a View history link that opens that city's History
+  after sign-in.
+- The weekly email has the Air quality peak and Highest UV rows.
+- The plain-text version ("Show original" in your mail app) has the same lines.
+- Subjects are unchanged.
+- Running the curl again sends nothing new.
+
+### Digest unit tests (run by hand)
+
+```sh
+deno test --allow-read supabase/functions/notify/logic_test.ts
+```
+
+`fixtures/bands.json` is also checked against the site's bands by `tests/run.sh`; change it together with the band
+tables in `common.js` and `notify/logic.ts`.
