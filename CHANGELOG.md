@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09
+
+- History: a "Compare with" picker draws a second followed city's day and night temperatures, AQI and UV over the first city's on the same charts, and a Difference tile shows e.g. "Oslo 3.1°C colder" on average over shared readings. Kept in the link, works in demo mode, by keyboard and at 400px. Frontend only. From the daily idea email ([issue #3](https://github.com/treefinderer/weather/issues/3), [spec 0018](docs/specs/0018-compare-cities.md))
+
 ## 2026-12-07
 
 - Demo: the main page button now reads "Explore a demo account", and the same button sits in the header next to Sign in for signed-out visitors (shortened to "Demo" on phones). ([spec 0017](docs/specs/0017-demo-mode.md))
