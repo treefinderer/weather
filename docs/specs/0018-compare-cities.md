@@ -18,8 +18,15 @@ On a city's History page, a visitor can pick a second city they follow. That cit
 
 In:
 - **Picker:** a `select#history-compare` labelled "Compare with", in the History controls card.
-- **Followed list:** `cities.js` publishes the list it already loads as `Wx.followed`: an array of `{ id, name, admin1, country, timezone }` in followed order, or `null` before it loads or when it fails. It fires a `wx-followed` event on `document` whenever the list changes (load, add, remove, sign-out). In demo mode, `history.js` uses `Wx.demo.cities` instead. This adds no request.
-- **Compare data:** the compare city's readings and air rows for the same `from`–`to` dates as the main city. A signed-in user gets them with the existing `fetchRows` and air loader (RLS already limits them to followed cities). Demo mode uses one `Wx.demo.history(compareId, from, to)` call. Both use the existing caches, keyed by city and period.
+- **Followed list:** `cities.js` publishes the list it already loads. This adds no request.
+  - `Wx.followed` is an array of `{ id, name, admin1, country, timezone }` in followed order, or `null` until a list has loaded.
+  - `Wx.followedFailed` is `true` only after the list load has failed. It is `false` otherwise, including while loading. A later successful load sets it back to `false`.
+  - `cities.js` fires a `wx-followed` event on `document` whenever either value changes: a load, a failed load (with `Wx.followed` still `null`), an add, a remove, or a sign-out.
+  - In demo mode, `history.js` uses `Wx.demo.cities` instead.
+- **Compare data:** the compare city's readings and air rows for the same `from`–`to` dates as the main city.
+  - A signed-in user gets them with the existing `fetchRows` and air loader. RLS already limits them to followed cities.
+  - Demo mode uses one `Wx.demo.history(compareId, from, to)` call.
+  - Both use the existing caches, keyed by city and period.
 - **Charts:** compare lines on the temperature chart, the "Air quality (European AQI)" chart, and the UV line of the "UV and pollen" chart.
 - **Tile:** one "Difference" tile in `#history-stats`.
 - **Hash:** an optional fifth part, `#history/<id>/<period>/<source>/<compareId>`.
@@ -32,7 +39,7 @@ Out:
 - Compare columns in the table, compare lines on the Weekly/Monthly averages chart, compare pollen lines, and an AQI or UV difference tile.
 - The picture viewer, which stays on the main city only.
 - Comparing with a city the user doesn't follow, or with "normal" climate.
-- Your cities, Settings and Landing. The only `cities.js` change is publishing `Wx.followed`.
+- Your cities, Settings and Landing. The only `cities.js` change is publishing `Wx.followed`, `Wx.followedFailed` and the `wx-followed` event.
 
 ## Behavior
 
@@ -41,7 +48,7 @@ Out:
 - Its first option is "None" (value `""`). Then come the followed cities in followed order, leaving out the city on show. Each option's text is the full place name, as in the History title, and its value is the city id.
 - **Hidden when there is nothing to compare:** the whole field is `hidden` (so it is out of the Tab order) when:
   - the followed list (or the demo list) has fewer than 2 cities
-  - `Wx.followed` is `null` because the list hasn't loaded or failed to load
+  - `Wx.followed` is `null`, while the list loads or after it failed
   - the view is in the "gone" state
 - When `wx-followed` fires, the options are rebuilt. If the compare city is no longer followed, the comparison ends (see *Hash*).
 - Changing the picker sets the hash with `go()`. "None" removes the fifth part.
@@ -53,17 +60,19 @@ Out:
 
 **Hash**
 - `go()`, the Period select, the Source radios and Custom Apply all keep the compare part when they change the hash.
-- The hash is corrected with `replaceHash` (no new history entry), dropping the fifth part, when:
+- **Dropping a bad part:** once a list is available, the hash is corrected with `replaceHash` (no new history entry) and the fifth part is dropped when:
   - the part isn't all digits
   - it equals the main city id
   - it names a city that isn't in the followed (or demo) list
-- **Before the list arrives:** while `Wx.followed` is still `null`, a well-formed compare part is kept and nothing is drawn for it. Once the list arrives, the part is checked as above.
-- **When the list fails:** if `cities.js` reports its list load as failed and `Wx.followed` stays `null`, the part is dropped with `replaceHash` and the picker stays hidden.
+- **Not loaded yet** (`Wx.followed` is `null` and `Wx.followedFailed` is `false`): a well-formed compare part is kept and nothing is drawn for it. When `wx-followed` brings the list, the part is checked as above.
+- **Load failed** (`Wx.followedFailed` is `true`): the part is dropped with `replaceHash`, and the picker stays hidden. This is the only case where a part is dropped without a list to check it against.
 - Browser Back and Forward move the picker along with the hash.
 - A card's History button opens without a compare part, so the picker shows "None".
 
 **Loading the compare city**
-- **When it loads:** it starts when a compare city is set, or the period changes while one is set. It runs in parallel with the main city's loads and never holds up the main city's table, tiles or charts. The main city's period is already cached, so setting a compare city requests only the compare city's data.
+- **When it loads:** it starts when a compare city is set, or the period changes while one is set.
+  - It runs in parallel with the main city's loads and never holds up the main city's table, tiles or charts.
+  - The main city's period is already cached, so setting a compare city requests only the compare city's data.
 - **Messages:** a polite status line `#history-compare-msg`, under the picker, shows:
   - "Loading Oslo…" while the load runs, and clears when it ends
   - "No readings for Oslo in this period." when the reply has no readings for the period
@@ -81,7 +90,7 @@ Out:
 
 **Charts**
 - **Without a compare city:** every chart is exactly as today, with the same datasets, labels and legend.
-- **Dataset labels with a compare city** (Main and Compare are the city labels described above):
+- **Dataset labels with a compare city** (Main and Compare are the city labels above):
 
   | Chart | Main city's datasets | Compare city's datasets |
   |-------|----------------------|-------------------------|
@@ -90,30 +99,37 @@ Out:
   | UV and pollen | "Main · UV (12pm)", then the pollen lines with their existing labels ("Alder", "Birch", "Grass") | "Compare · UV (12pm)" |
 
   The main city's datasets come first, in their existing order.
-- **Line styles:**
-  - The main city's lines keep their colours, dashes and markers.
-  - The compare lines use `--chart-compare`. They also differ by dash and marker, so colour is never the only signal:
+- **Line styles:** the main city's lines keep their current colours, dashes and markers. The compare lines use `--chart-compare`, and also differ by dash and marker, so colour is never the only signal.
 
-    | Compare line | Dash | Marker |
-    |--------------|------|--------|
-    | Day (temperature and AQI) | `[2, 3]` | `triangle` |
-    | Night (temperature and AQI) | `[12, 4]` | `star` |
-    | UV (12pm) | `[16, 4]` | `crossRot` |
+  | Chart | Line | Dash | Marker |
+  |-------|------|------|--------|
+  | Temperature and AQI (both built by `lineConfig`) | Main Day | `[]` (solid) | `circle` |
+  | | Main Night | `[6, 4]` | `rect` |
+  | | Compare Day | `[2, 3]` | `triangle` |
+  | | Compare Night | `[12, 4]` | `star` |
+  | UV and pollen (`UVP_LINES`) | Main UV | `[]` (solid) | `circle` |
+  | | Alder | `[3, 3]` | `rect` |
+  | | Birch | `[8, 4]` | `triangle` |
+  | | Grass | `[10, 3, 3, 3]` | `rectRot` |
+  | | Compare UV | `[16, 4]` | `crossRot` |
 
-  - **On every chart, every line has its own `borderDash` and its own `pointStyle`.** This covers the UV and pollen chart's UV (solid, circle), Alder (`[3, 3]`, rect), Birch (`[8, 4]`, triangle) and Grass (`[10, 3, 3, 3]`, rectRot). The designer may change the compare patterns, but this rule must still hold.
+  On every chart, every line has its own `borderDash` and its own `pointStyle`. The designer may change the compare patterns, but this rule must still hold.
 - **Legend:** the HTML legend in each card head lists every drawn line with its dataset label. It stays `aria-hidden`.
 - **Summary:** the temperature canvas `aria-label` adds a sentence such as "Oslo: day 10°C to 18°C, night 2°C to 9°C." The AQI and UV `aria-label`s add a similar sentence for the compare city when it has lines there.
-- **Picture viewer:** pointing at, tapping or using the arrow keys on a compare point never changes the viewer's selection. Only datasets 0 and 1 select. The `--pick` ring and guide line stay on the main city.
-- **AQI chart:** compare Day and Night lines are drawn when both cities' air rows are ready and the compare city has at least one AQI value.
-- **UV and pollen chart:** the compare UV line is drawn on the left axis when the compare city has at least one UV value. The pollen lines stay the main city's only.
-- **No compare data:** when the compare city has no values for a chart, that chart shows no compare lines and its labels stay as without a comparison.
+- **Picture viewer:** pointing at, tapping or using the arrow keys on a compare point never changes the viewer's selection.
+  - Only datasets 0 and 1 select.
+  - The `--pick` ring and guide line stay on the main city.
+- **When compare lines are drawn:**
+  - **AQI chart:** compare Day and Night lines are drawn when both cities' air rows are ready and the compare city has at least one AQI value.
+  - **UV and pollen chart:** the compare UV line is drawn on the left axis when the compare city has at least one UV value. The pollen lines stay the main city's only.
+  - **No compare data:** when the compare city has no values for a chart, that chart shows no compare lines, and its labels stay as without a comparison.
 
 **Difference tile**
 - **Where:** shown only while a compare city is set. It comes after the four temperature tiles and before the air tiles.
 - **Content:** the label "Difference", a value, and a caption.
-- **The number:** `d` is the mean of (compare − main) over every date and slot (Day and Night) where both cities have a temperature for the selected source. These are the "shared readings", and `n` is their count. `d` is computed in °C.
-- **In °F:** the difference is `d × 9/5`, with no +32 offset.
-- **Rounding:** the number is rounded to 1 decimal.
+- **The number:** `d` is the mean of (compare − main) over every date and slot (Day and Night) where both cities have a temperature for the selected source. These are the "shared readings", and `n` is their count.
+  - `d` is computed in °C. In °F the difference is `d × 9/5`, with no +32 offset.
+  - It is rounded to 1 decimal.
 - **Value text:**
   - "Oslo 3.1°C colder" when `d < 0`
   - "Oslo 3.1°C warmer" when `d > 0`
@@ -129,9 +145,16 @@ Out:
 - The demo unit toggle updates the compare lines and the tile.
 
 **Phone, keyboard, dark mode**
-- **About 400px:** the picker is full width under Source. Long place names are cut off inside the select by the browser and never widen the page. The tile value and the legends wrap. The page has no sideways scroll.
-- **Keyboard only:** the Tab order is Back, Period, Source, Compare with, then From, To and Apply when open, and the rest as today. The select works with the native keys and shows the `--focus` ring. The tile and the lines add no Tab stops.
-- **Dark mode:** `--chart-compare` is defined in `:root` and in both dark blocks (`prefers-color-scheme` and `data-theme="dark"`). It is at least 3:1 against `--surface` in both themes, and clearly different from `--chart-day` and `--chart-night`. The charts read it when they are built, so they are rebuilt on a scheme change.
+- **About 400px:** the picker is full width under Source.
+  - Long place names are cut off inside the select by the browser and never widen the page.
+  - The tile value and the legends wrap.
+  - The page has no sideways scroll.
+- **Keyboard only:** the Tab order is Back, Period, Source, Compare with, then From, To and Apply when open, and the rest as today.
+  - The select works with the native keys and shows the `--focus` ring.
+  - The tile and the lines add no Tab stops.
+- **Dark mode:** `--chart-compare` is defined in `:root` and in both dark blocks (`prefers-color-scheme` and `data-theme="dark"`).
+  - It is at least 3:1 against `--surface` in both themes, and clearly different from `--chart-day` and `--chart-night`.
+  - The charts read it when they are built, so they are rebuilt on a scheme change.
 
 ## Acceptance criteria
 
@@ -140,9 +163,12 @@ Out:
    - Its options are "None", then the other followed cities in followed order. City 5 is not among them.
    - Every chart's datasets and labels are as before. The temperature chart has exactly 2 datasets, "Day (12pm)" and "Night (12am)".
    - Every existing check passes, and `tests/run.sh` prints `RESULT: PASS`.
-2. **Picker hidden:**
+2. **Picker hidden, and the followed list:**
    - With exactly one followed city, the compare field is `hidden`. The same holds, separately, with `Wx.followed` set to `null`. In both cases Tab goes from Source straight to the next control.
-   - With the list load failed and the hash `#history/5/7d/avg/7`, the hash is corrected to `#history/5/7d/avg`.
+   - On `#history/5/7d/avg/7`, with `Wx.followed` `null` and `Wx.followedFailed` `false`, the hash stays the same.
+   - Then, when `wx-followed` fires with `Wx.followedFailed` `true` and `Wx.followed` still `null`, the hash becomes `#history/5/7d/avg` and the picker stays hidden.
+   - Separately, when `wx-followed` fires with a list that includes city 7, the hash stays and Oslo is selected.
+   - When the mocked `user_cities` load fails, `cities.js` sets `Wx.followedFailed = true` and fires `wx-followed`.
 3. **Choosing a city:** choosing Oslo (id 7) on `#history/5/7d/avg`, with city 5's period already cached:
    - sets the hash to `#history/5/7d/avg/7`
    - makes readings and `air_quality` requests for city 7 only, with the same from and to dates as city 5, and no other new Supabase request
@@ -185,8 +211,10 @@ Out:
     - At 400px, with a long place name, Oslo chosen and Custom range open, `document.documentElement.scrollWidth` is at most the viewport width.
     - Tab order is Back, Period, Source, Compare with, From, To, Apply, and the select shows a visible focus ring.
 12. **Not colour alone, and dark mode:**
-    - On the temperature, AQI and UV and pollen charts with Oslo set, no two datasets on the same chart share a `borderDash`, and no two share a `pointStyle`.
-    - "Oslo · UV (12pm)" uses `[16, 4]` with `crossRot`, which differs from UV, Alder, Birch and Grass.
+    - With Oslo set, each chart's datasets have the `borderDash` and `pointStyle` in the *Line styles* table.
+      - On the temperature and AQI charts, these are solid/circle, `[6, 4]`/rect, `[2, 3]`/triangle and `[12, 4]`/star.
+      - On the UV and pollen chart, "Oslo · UV (12pm)" is `[16, 4]`/crossRot.
+      - No two datasets on the same chart share a `borderDash` or a `pointStyle`.
     - `--chart-compare` is defined on `:root` and in both dark blocks.
     - With `data-theme="dark"`, the compare datasets' `borderColor` equals the computed dark `--chart-compare`.
 
