@@ -3472,9 +3472,21 @@
     eq("12 no console error", mock.errors.join("|"), "");
   }
 
+  // Digest refresh (spec 0018). The emails are Deno tests (supabase/functions/notify/logic_test.ts, run by hand: Deno isn't
+  // installed here). This group runs check 8's band cases against the site's Wx.aqi, Wx.uv and Wx.pollen, so changing the
+  // site's bands without the notify copy fails the gate: change together with fixtures/bands.json.
+  async function digestRefresh() {
+    const cases = await (await fetch("../supabase/functions/notify/fixtures/bands.json", { cache: "no-store" })).json();
+    await loadPage(1280);
+    const W = win.Wx;
+    const label = c => (c.kind === "aqi" ? (W.aqi.band(c.value) || { label: null }).label : c.kind === "uv" ? W.uv.band(c.value) : W.pollen.band(c.type, c.value));
+    const wrong = cases.filter(c => label(c) !== c.label).map(c => JSON.stringify(c) + " gave " + label(c));
+    ok("8 every case in notify/fixtures/bands.json matches the site's bands", cases.length >= 30 && wrong.length === 0, wrong.join(" | "));
+  }
+
   // --- Runner ---
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Digest refresh (0018)", digestRefresh]];
 
   async function run() {
     const saved = {};

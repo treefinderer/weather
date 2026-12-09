@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09
+
+- Digest emails: the daily digest now shows air quality, UV (Day only) and pollen (when there is some) with the site's bands, the temperature change from the day before, and a View history link per city; the weekly digest adds the air quality peak and highest UV. Needs a redeployed `notify` function; weather only until the air quality data exists. ([spec 0018](docs/specs/0018-digest-refresh.md))
+
 ## 2026-12-07
 
 - Demo: the main page button now reads "Explore a demo account", and the same button sits in the header next to Sign in for signed-out visitors (shortened to "Demo" on phones). ([spec 0017](docs/specs/0017-demo-mode.md))
