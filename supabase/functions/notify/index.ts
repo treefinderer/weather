@@ -1,7 +1,7 @@
 // Notification Edge Function (spec 0004). pg_cron calls it at minute 20 of every UTC hour with the x-collect-secret
 // header (the same secret as collect). For each enabled, allowlisted user it works out the due daily and weekly
 // digests and the range alerts that fired, claims each email in notification_log, and sends it through Resend.
-// Deploy with JWT verification off. Replies with counts only, never addresses. Spec 0018 adds the cities' air_quality
+// Deploy with JWT verification off. Replies with counts only, never addresses. Spec 0019 adds the cities' air_quality
 // rows to the digests; loadAir leaves them out (weather only) when the table or its 0016 columns are missing.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {

@@ -1,4 +1,4 @@
-# 0018 Digest refresh
+# 0019 Digest refresh
 
 Status: Approved (owner, 2026-12-09)
 
@@ -160,3 +160,5 @@ The owner approved the spec with "Approve as recommended":
 2. The History link opens 30 days.
 3. The weekly digest has the History link too.
 4. The temperature change is in whole degrees.
+
+Note: renumbered from 0018 on 2026-12-09, because the auto lane released "Compare two cities" as 0018 at the same time.
