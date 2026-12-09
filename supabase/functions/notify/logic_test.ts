@@ -413,3 +413,12 @@ Deno.test("0018 check 10: loadAir falls back and never throws", async () => {
   assertEquals(lines.length, 7, "one line per failed load");
   assert(lines.every(l => !/@/.test(l)), "no addresses in the log");
 });
+
+// Added by QA (unrun: no Deno here). Check 6 edges: the week is D-7 to D-1, so D itself is out and D-7 is in.
+Deno.test("0018 check 6 (QA): weekly window edges", () => {
+  const wk = (air: AirRow[]) => buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, air)!.text;
+  const hi = { european_aqi: 150, uv_index: 11 };
+  assert(!wk([airRow("day", { local_date: "2026-10-28", ...hi })]).includes("Air quality peak"), "the send date is outside");
+  assert(wk([airRow("day", { local_date: "2026-10-21", ...hi })]).includes("Air quality peak: 150 · Extremely poor (21 Oct, Day (12pm))"), "D-7 is inside");
+  assert(wk([airRow("day", { local_date: "2026-10-20", ...hi })]) .includes("Highest UV") === false, "D-8 is outside");
+});
