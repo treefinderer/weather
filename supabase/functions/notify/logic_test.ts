@@ -1,9 +1,10 @@
-// Deno unit tests for logic.ts (spec 0004, checks 8 to 11). Run by hand (Deno isn't part of tests/run.sh):
+// Deno unit tests for logic.ts (spec 0004, checks 8 to 11; spec 0018, checks 1 to 10). Run by hand (Deno isn't part of tests/run.sh):
 //   deno test --allow-read supabase/functions/notify/logic_test.ts
 import { assert, assertEquals, assertNotEquals } from "jsr:@std/assert@1";
 import {
-  buildAlert, buildDaily, buildWeekly, classifySend, cleanSubject, digestCities, digestDue, escapeHtml, matchAlerts,
-  rangeText, unsubToken, verifyUnsubToken, type AlertRule, type City, type ReadingRow
+  aqiBand, buildAlert, buildDaily, buildWeekly, classifySend, cleanSubject, digestCities, digestDue, escapeHtml, loadAir,
+  matchAlerts, pollenBand, pollenText, rangeText, unsubToken, uvBand, verifyUnsubToken, type AirRow, type AlertRule,
+  type City, type Email, type ReadingRow
 } from "./logic.ts";
 
 const fixture = (name: string) =>
@@ -208,4 +209,207 @@ Deno.test("unsubscribe tokens fail when any character changes or the secret diff
   assertEquals(await verifyUnsubToken("secret-one", ""), null);
   assertEquals(await verifyUnsubToken("secret-one", ID), null);
   assertEquals(await verifyUnsubToken("", t), null);
+});
+
+// --- Spec 0018: digest refresh ---
+
+const AIR: AirRow[] = fixture("air.json");
+const BANDS: { kind: "aqi" | "uv" | "pollen"; type?: string; value: number | null; label: string | null }[] = fixture("bands.json");
+const NOW = at("2026-10-28T15:20:00Z");
+const daily = (air: AirRow[], cities: City[] = [LISBON], rows: ReadingRow[] = ROWS, unit: "C" | "F" = "C") =>
+  buildDaily("2026-10-28", cities, rows, unit, NOW, LINKS, air)!;
+// Lisbon's air row for a slot with some fields replaced.
+const airRow = (slot: "day" | "night", o: Partial<AirRow>): AirRow =>
+  ({ ...AIR.find(a => a.city_id === 1 && a.local_date === "2026-10-28" && a.slot === slot)!, ...o });
+// The text part between a slot heading and the next blank line or heading.
+const slotText = (e: Email, slot: "Day (12pm)" | "Night (12am)") => {
+  const i = e.text.indexOf(slot);
+  if (i < 0) return "";
+  const rest = e.text.slice(i + slot.length);
+  const end = rest.search(/\n(?! {2})/);
+  return end < 0 ? rest : rest.slice(0, end);
+};
+
+// Check 9: every content line of the text part appears in the HTML part in the same order, once tags are stripped and
+// entities decoded. "Label: url" lines are links, shown as the label with that href.
+function assertParts(e: Email) {
+  const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+  const html = e.html.replace(/<[^>]+>/g, "\n").split("\n").map(l => decode(l).trim()).filter(Boolean);
+  let pos = 0;
+  const take = (want: string) => {
+    const i = html.indexOf(want, pos);
+    assert(i >= 0, "HTML part is missing, or has out of order: " + want);
+    pos = i + 1;
+  };
+  for (const raw of e.text.split("\n")) {
+    const line = raw.trim();
+    if (!line || line === "--") continue;
+    const link = line.match(/^(.*?): (https?:\/\/\S+)$/);
+    if (link) {
+      take(link[1]);
+      assert(e.html.includes('href="' + escapeHtml(link[2]) + '"'), "no href for " + link[2]);
+    } else if (html.indexOf(line, pos) >= 0) take(line);
+    else {
+      const sep = line.indexOf(": ");
+      assert(sep > 0, "HTML part is missing: " + line);
+      take(line.slice(0, sep));
+      take(line.slice(sep + 2));
+    }
+  }
+}
+
+Deno.test("0018 check 1: a Day slot's air quality, UV and pollen lines in both parts", () => {
+  const e = daily(AIR);
+  const day = slotText(e, "Day (12pm)");
+  assert(day.includes("Air quality: 32 · Fair · PM2.5 8.4 µg/m³"), day);
+  assert(day.includes("UV: 3 · Moderate"), day);
+  assert(day.includes("Pollen: High (Birch)"), day);
+  for (const v of ["32 · Fair · PM2.5 8.4 µg/m³", "3 · Moderate", "High (Birch)"]) assert(e.html.includes(">" + v + "<"), v);
+  const order = ["Conditions:", "Air quality:", "UV:", "Pollen:"].map(k => day.indexOf(k));
+  assertEquals([...order].sort((a, b) => a - b), order, "after Conditions, in this order");
+});
+
+Deno.test("0018 check 2: no UV at night; pollen only when some type rounds to 1", () => {
+  const night = slotText(daily(AIR), "Night (12am)");
+  assert(night.includes("Air quality: 85 · Very poor · PM2.5 5.0 µg/m³"), night);
+  assert(!night.includes("UV:"), "the night row has UV 5");
+  assert(!night.includes("Pollen:"), "all 0");
+  const nulls = { alder_pollen: null, birch_pollen: null, grass_pollen: null };
+  assert(!slotText(daily([airRow("day", nulls)]), "Day (12pm)").includes("Pollen:"), "all null");
+  assert(!slotText(daily([airRow("day", { ...nulls, birch_pollen: 0.4 })]), "Day (12pm)").includes("Pollen:"), "0.4");
+  const two = daily([airRow("day", { alder_pollen: 20, birch_pollen: 30, grass_pollen: 0 })]);
+  assert(two.text.includes("Pollen: Moderate (Alder, Birch)"));
+  assertEquals(pollenText(airRow("day", { alder_pollen: 0.4, birch_pollen: 0, grass_pollen: null })), null);
+  const old = { city_id: 1, local_date: "2026-10-28", slot: "day", european_aqi: 32, pm2_5_ugm3: 8 } as AirRow;
+  const e = daily([old]);
+  assert(e.text.includes("Air quality: 32 · Fair · PM2.5 8.0 µg/m³") && !e.text.includes("UV:") && !e.text.includes("Pollen:"),
+    "a row from before 0008 has air quality only");
+});
+
+Deno.test("0018 check 3: missing AQI or PM2.5, no air row, UV 0", () => {
+  assert(daily([airRow("day", { european_aqi: null, pm2_5_ugm3: 8 })]).text.includes("Air quality: PM2.5 8.0 µg/m³"));
+  assert(daily([airRow("day", { pm2_5_ugm3: null })]).text.includes("Air quality: 32 · Fair\n"));
+  assert(!daily([airRow("day", { european_aqi: null, pm2_5_ugm3: null })]).text.includes("Air quality:"), "both null");
+  assert(!daily(AIR, [AB]).text.includes("Air quality:"), "city 2's row is all null");
+  assert(!daily([]).text.includes("Air quality:"), "no air row");
+  assert(daily([airRow("day", { uv_index: 0 })]).text.includes("UV: 0 · Low"));
+  for (const bad of [-1, Infinity, NaN, "x"]) {
+    assert(!daily([airRow("day", { european_aqi: bad as number, pm2_5_ugm3: null })]).text.includes("Air quality:"), String(bad));
+  }
+});
+
+// Lisbon's Day slot on 28 Oct at t °C, and optionally on 27 Oct at before °C, from both sources.
+const tempRows = (t: number, before?: number): ReadingRow[] => {
+  const r = (d: string, temp: number, src: string): ReadingRow => ({ city_id: 1, source: src, slot: "day", local_date: d,
+    fetched_at: d + "T12:05:10Z", temperature_c: temp, feels_like_c: null, humidity_pct: 50, wind_speed_ms: 3,
+    precipitation_mm: 0, weather_code: "0" });
+  const out = [r("2026-10-28", t, "open-meteo"), r("2026-10-28", t, "met-norway")];
+  if (before !== undefined) out.push(r("2026-10-27", before, "open-meteo"), r("2026-10-27", before, "met-norway"));
+  return out;
+};
+
+Deno.test("0018 check 4: temperature change from the same slot the day before", () => {
+  assert(daily([], [LISBON], tempRows(14.2, 11.0)).text.includes("Temperature: 14.2 °C (+3° vs. 27 Oct)"));
+  assert(daily([], [LISBON], tempRows(14.2, 11.0), "F").text.includes("Temperature: 57.6 °F (+6° vs. 27 Oct)"));
+  assert(daily([], [LISBON], tempRows(14.2, 14.6)).text.includes("Temperature: 14.2 °C (0° vs. 27 Oct)"));
+  assert(daily([], [LISBON], tempRows(11.0, 13.2)).text.includes("(-2° vs. 27 Oct)"));
+  assert(daily([], [LISBON], tempRows(14.2)).text.includes("Temperature: 14.2 °C\n"), "no earlier slot: no suffix");
+  const e = daily([], [LISBON], tempRows(14.2, 11.0));
+  assert(e.html.includes(">14.2 °C (+3° vs. 27 Oct)<"));
+  assert(!e.text.includes("27 Oct, "), "the earlier slot is not shown itself");
+});
+
+Deno.test("0018 check 5: a View history link for every city, escaped in HTML", () => {
+  const url = (id: number) => "https://treefinderer.github.io/weather/#history/" + id + "/30d/avg";
+  const d = daily(AIR, [LISBON, AB]);
+  for (const id of [1, 2]) {
+    assert(d.text.includes("View history: " + url(id)));
+    assert(d.html.includes('href="' + url(id) + '">View history</a>'));
+  }
+  const none = buildDaily("2026-10-31", [LISBON], ROWS, "C", at("2026-10-31T07:20:00Z"), LINKS, AIR)!;
+  assert(none.text.includes("No readings in the last day.\nView history: " + url(1)));
+  const w = buildWeekly("2026-10-28", [LISBON, AB], ROWS, "C", LINKS, AIR)!;
+  for (const id of [1, 2]) assert(w.text.includes("View history: " + url(id)));
+  const odd = { appUrl: "https://example.com/w/?a=1&b=<2>#old", unsubscribeUrl: "https://example.com/u" };
+  const o = buildDaily("2026-10-28", [LISBON], ROWS, "C", NOW, odd, AIR)!;
+  assert(o.text.includes("View history: https://example.com/w/?a=1&b=<2>#history/1/30d/avg"), "the #... is replaced");
+  assert(o.html.includes('href="https://example.com/w/?a=1&amp;b=&lt;2&gt;#history/1/30d/avg"'));
+});
+
+Deno.test("0018 check 6: weekly air quality peak and highest Day UV", () => {
+  const w = buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, AIR)!;
+  assert(w.text.includes("Air quality peak: 64 · Poor (23 Oct, Night (12am))"), "95 on 20 Oct is outside; 23 Oct beats 22 Oct");
+  assert(w.text.includes("Highest UV: 6 · High (25 Oct)"), "Night UV 9 on 26 Oct is ignored; 25 Oct beats 22 Oct");
+  assert(w.html.includes(">64 · Poor (23 Oct, Night (12am))<") && w.html.includes(">6 · High (25 Oct)<"));
+  const same = [airRow("night", { local_date: "2026-10-24", european_aqi: 40 }), airRow("day", { local_date: "2026-10-24", european_aqi: 39.6 })];
+  assert(buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, same)!.text.includes("Air quality peak: 40 · Fair (24 Oct, Day (12pm))"),
+    "on the same date Day wins");
+  const nightOnly = buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, [airRow("night", { local_date: "2026-10-24" })])!;
+  assert(nightOnly.text.includes("Air quality peak:") && !nightOnly.text.includes("Highest UV:"), "a row with no value is left out");
+  const empty = buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, [airRow("day", { local_date: "2026-10-24", european_aqi: null, uv_index: null })])!;
+  assert(!empty.text.includes("peak") && !empty.html.includes("Highest UV"), "both left out: no table");
+});
+
+Deno.test("0018 check 7: no air rows give the 0004 emails and subjects", () => {
+  const banned = /Air quality|UV:|Pollen:|peak|Highest UV/;
+  for (const air of [undefined, []]) {
+    const d = buildDaily("2026-10-28", [LISBON, AB], ROWS, "C", NOW, LINKS, air)!;
+    const w = buildWeekly("2026-10-29", [LISBON, AB], ROWS, "C", LINKS, air)!;
+    assertEquals(d.subject, "Weather: daily digest, 28 Oct");
+    assertEquals(buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, air)!.subject, "Weather: week of 21–27 Oct");
+    assert(!banned.test(d.text) && !banned.test(d.html) && !banned.test(w.text) && !banned.test(w.html));
+  }
+  assertEquals(daily(AIR).subject, "Weather: daily digest, 28 Oct");
+  assertEquals(buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, AIR)!.subject, "Weather: week of 21–27 Oct");
+});
+
+Deno.test("0018 check 8: every case in fixtures/bands.json", () => {
+  assert(BANDS.length >= 30);
+  for (const c of BANDS) {
+    const got = c.kind === "aqi" ? aqiBand(c.value) : c.kind === "uv" ? uvBand(c.value) : pollenBand(c.type || "", c.value);
+    assertEquals(got, c.label, JSON.stringify(c));
+  }
+});
+
+Deno.test("0018 check 9: the text and HTML parts stay in step", () => {
+  assertParts(daily(AIR, [LISBON, AB]));
+  assertParts(daily([airRow("day", { alder_pollen: 20, birch_pollen: 30 })], [LISBON], tempRows(14.2, 11.0), "F"));
+  assertParts(buildDaily("2026-10-31", [LISBON], ROWS, "C", at("2026-10-31T07:20:00Z"), LINKS, AIR)!);
+  assertParts(buildWeekly("2026-10-28", [LISBON, AB], ROWS, "C", LINKS, AIR)!);
+  assert(!/<img/i.test(daily(AIR).html + buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, AIR)!.html), "no images");
+});
+
+Deno.test("0018 check 10: loadAir falls back and never throws", async () => {
+  const quiet = () => {};
+  const asked: string[] = [];
+  const ok = (cols: string) => { asked.push(cols); return Promise.resolve({ data: AIR as unknown[], error: null }); };
+  assertEquals(await loadAir(ok, quiet), AIR);
+  assertEquals(asked.length, 1);
+  assert(asked[0].includes("uv_index, alder_pollen, birch_pollen, grass_pollen"));
+
+  for (const error of [{ code: "42703", message: "column air_quality.uv_index does not exist" }, { code: "PGRST204" },
+    { message: "column x.birch_pollen does not exist" }]) {
+    const cols: string[] = [];
+    const old: AirRow[] = [{ city_id: 1, local_date: "2026-10-28", slot: "day", european_aqi: 32, pm2_5_ugm3: 8 }];
+    const rows = await loadAir(c => {
+      cols.push(c);
+      return Promise.resolve(/uv_index/.test(c) ? { data: null, error } : { data: old as unknown[], error: null });
+    }, quiet);
+    assertEquals(rows, old);
+    assertEquals(cols.length, 2);
+    assert(!/uv_index|pollen/.test(cols[1]), "the retry asks for the 0015 columns only");
+  }
+
+  const lines: string[] = [];
+  const log = (l: string) => lines.push(l);
+  for (const error of [{ code: "42P01" }, { code: "PGRST205", message: "Could not find the table" }, { code: "42501" }, { message: "timeout" }]) {
+    assertEquals(await loadAir(() => Promise.resolve({ data: null, error }), log), []);
+  }
+  assertEquals(await loadAir(() => Promise.reject(new Error("AbortError")), log), []);
+  assertEquals(await loadAir(() => { throw new TypeError("boom"); }, log), []);
+  assertEquals(await loadAir(c => Promise.resolve(/uv_index/.test(c) ? { data: null, error: { code: "42703" } } :
+    { data: null, error: { code: "42P01" } }), log), [], "the retry fails too");
+  assertEquals(lines.length, 7, "one line per failed load");
+  assert(lines.every(l => !/@/.test(l)), "no addresses in the log");
 });
