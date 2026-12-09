@@ -1,11 +1,12 @@
 // Weather history: one city's daily day and night readings for a chosen period and source, as a table, a temperature
 // graph, period averages and summary tiles, in the user's unit (specs 0003 and 0007), with a satellite picture viewer linked
 // to the graph and the table (spec 0009), air quality columns, chart and peak tile (spec 0015), and a UV and pollen
-// chart and peak tile from the same air rows (spec 0016).
-// Opened by #history/<cityId>/<period>/<source> hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
+// chart and peak tile from the same air rows (spec 0016), and a second followed city drawn over the first with a
+// Difference tile (spec 0018).
+// Opened by #history/<cityId>/<period>/<source>[/<compareId>] hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
 // each period from Wx.demo.history (the demo Edge Function), never from Supabase.
-// Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv and Wx.pollen, plus the
-// global Chart (Chart.js 4).
+// Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen and
+// Wx.followed (cities.js), plus the global Chart (Chart.js 4).
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -26,6 +27,7 @@
   const PIC_COLS = "local_date, slot, layer, bbox, storage_path";
   const AIR_COLS = "local_date, slot, european_aqi, pm2_5_ugm3";
   const PIC_MAX_AGE_MS = 50 * 60e3; // signed URLs last an hour, so older ones are made again on the next load
+  const COMPARE_TIMEOUT_MS = 20000;  // a compare city's readings that take longer count as failed
   // Auth screens that take the place of the city list; while one shows, the history view is hidden too.
   const OTHER_SCREENS = ["loading", "unavailable", "landing", "signin", "signup", "forgot", "reset", "settings"];
   const MSG = {
@@ -34,12 +36,15 @@
     order: "The start date must be on or before the end date.",
     future: "The end date can't be after today in this city",
     long: "Choose a range of at most 366 days.",
-    picFailed: "Picture unavailable"
+    picFailed: "Picture unavailable",
+    cmpLoading: name => "Loading " + name + "…",
+    cmpEmpty: name => "No readings for " + name + " in this period.",
+    cmpFailed: name => "Couldn't load " + name + "'s readings."
   };
 
   // --- State, reset whenever the signed-in user changes ---
   let userId = null;
-  let route = null;          // the parsed history hash { cityId, period, source }, or null
+  let route = null;          // the parsed history hash { cityId, period, source, compare }, or null; compare is a city id or null
   let city = null;           // the route's city once loaded: { id, name, admin1, country, timezone }
   let cache = {};            // "cityId|from|to" -> readings rows
   let rows = null;           // the rows of the period on show
@@ -66,6 +71,9 @@
   let airSeq = 0;            // bumped by every air load and reset, so an older reply is dropped
   let rowsKey = "";          // the period of rows, "cityId|from|to"
   let demoOn = false;        // showing a demo city (spec 0017)
+  let cmp = null;            // the compare city's load (spec 0018): { id, key, status, air }, each "loading" | "ready" | "failed"
+  let cmpSeq = 0;            // bumped by every compare load and reset, so an older reply is dropped
+  let cmpEnded = "";         // the message left when a demo compare city was not found and the comparison ended
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -118,7 +126,8 @@
     if (!m || !parseIso(m[1]) || !parseIso(m[2]) || m[1] > m[2] || span(m[1], m[2]) > MAX_DAYS) return null;
     return { from: m[1], to: m[2] };
   }
-  const hashFor = (cityId, period, source) => "#history/" + cityId + "/" + period + "/" + source;
+  const hashFor = (cityId, period, source, compare) => "#history/" + cityId + "/" + period + "/" + source +
+    (compare == null ? "" : "/" + compare);
   // Only "#history/<digits>..." is a history hash; anything else (auth hashes, empty) belongs to the city list.
   function parse(hash) {
     if (!/^#history\//.test(hash)) return null;
@@ -126,28 +135,72 @@
     if (!/^\d+$/.test(parts[0])) return null;
     const period = isPreset(parts[1]) || customRange(parts[1]) ? parts[1] : "30d";
     const source = Object.prototype.hasOwnProperty.call(SOURCES, parts[2]) ? parts[2] : "avg";
-    return { cityId: Number(parts[0]), period, source };
+    const cityId = Number(parts[0]);
+    return { cityId, period, source, compare: checkCompare(parts[3], cityId) };
+  }
+  // The cities that can be compared (spec 0018): the followed list from cities.js, or the demo cities, or null until
+  // a list has loaded.
+  function followedList() {
+    const src = demoOn ? Wx.demo && Wx.demo.cities : Wx.followed;
+    if (!Array.isArray(src)) return null;
+    return src.filter(c => c && Number.isSafeInteger(Number(c.id))).map(c => ({ id: Number(c.id), name: String(c.name || ""),
+      admin1: c.admin1 || "", country: c.country || "", timezone: c.timezone || "UTC" }));
+  }
+  // A hash's compare part as a city id, or null to drop it: not all digits, the city on show, or not in the list. While
+  // the list loads a well-formed part is kept; after the load failed it is dropped.
+  function checkCompare(part, cityId) {
+    if (!/^\d+$/.test(part || "")) return null;
+    const id = Number(part);
+    if (id === cityId) return null;
+    const list = followedList();
+    if (list) return list.some(c => c.id === id) ? id : null;
+    return !demoOn && Wx.followedFailed ? null : id;
+  }
+  // The compare city from the list, or null while there is none (or the list hasn't loaded).
+  function compareCity() {
+    if (!route || route.compare == null) return null;
+    return (followedList() || []).find(c => c.id === route.compare) || null;
+  }
+  // A short city name for chart labels and the tile, with the country (or the region) added when another city in the
+  // list has the same name.
+  function shortName(c) {
+    const twins = (followedList() || []).filter(x => x.id !== c.id && x.name === c.name);
+    if (!twins.length) return c.name;
+    return c.name + ", " + (twins.some(x => x.country === c.country) ? c.admin1 : c.country);
   }
   const pageUrl = () => location.href.split("#")[0];
   // Corrects the hash in place, without a new history entry.
   function replaceHash(hash) {
     try { history.replaceState(history.state, "", pageUrl() + hash); } catch (e) { /* the hash stays as it was */ }
   }
-  function go(period, source) {
-    if (route) location.hash = hashFor(route.cityId, period, source);
+  // Every hash change keeps the compare part unless it is given.
+  function go(period, source, compare) {
+    if (route) location.hash = hashFor(route.cityId, period, source, compare === undefined ? route.compare : compare);
   }
 
   function apply() {
     const r = parse(location.hash);
     if (r) {
-      const fixed = hashFor(r.cityId, r.period, r.source);
+      const fixed = hashFor(r.cityId, r.period, r.source, r.compare);
       if (fixed !== location.hash) replaceHash(fixed);
     }
+    const prev = route;
+    if (!r || !prev || r.cityId !== prev.cityId || r.period !== prev.period || r.compare !== prev.compare) cmpEnded = "";
+    const wasOpen = !$("screen-history").hidden;
+    // Only the compare city changed: the main city's view stays as it is (its load, if one runs, carries on) and only the
+    // compare city is loaded.
+    if (wasOpen && r && prev && r.cityId === prev.cityId && r.period === prev.period && r.source === prev.source &&
+        r.compare !== prev.compare) {
+      prev.compare = r.compare;
+      renderControls();
+      startCompare();
+      render();
+      return;
+    }
     // A different city (or the list) starts from a fresh city query, so a removed city is noticed.
-    if (city && (!r || r.cityId !== city.id)) city = null;
+    if (city && (!r || r.cityId !== city.id)) { city = null; endCompare(); }
     if (!r || !route || r.cityId !== route.cityId) customOpen = false;
     route = r;
-    const wasOpen = !$("screen-history").hidden;
     sync();
     if (wasOpen && !$("screen-history").hidden) refresh();
   }
@@ -169,6 +222,8 @@
     } else if (!screen.hidden) {
       screen.hidden = true;
       destroyCharts();
+      // Reopening History tries a failed compare load again.
+      endCompare();
       if (!other && (userId || demoOn)) {
         setHidden(shell, false);
         const btn = $("city-list").querySelector('button[data-history="' + lastCityId + '"]');
@@ -299,6 +354,7 @@
     const rg = rangeFor(r);
     range = rg;
     renderControls();
+    startCompare();
     const key = r.cityId + "|" + rg.from + "|" + rg.to;
     startAir(sb, r.cityId, rg, key);
     const freshPics = picCache[key] && Date.now() - picCache[key].at < PIC_MAX_AGE_MS;
@@ -322,7 +378,7 @@
     let rg = isPreset(r.period) ? { from: addDays(today, -(PRESETS[r.period] - 1)), to: today } : customRange(r.period);
     if (!rg || rg.to > today) {
       r.period = "30d";
-      replaceHash(hashFor(r.cityId, r.period, r.source));
+      replaceHash(hashFor(r.cityId, r.period, r.source, r.compare));
       rg = { from: addDays(today, -29), to: today };
     }
     return rg;
@@ -350,6 +406,7 @@
     const rg = rangeFor(r);
     range = rg;
     renderControls();
+    startCompare();
     const key = r.cityId + "|" + rg.from + "|" + rg.to;
     const fresh = cache[key] && airCache[key] && picCache[key] && Date.now() - picCache[key].at < PIC_MAX_AGE_MS;
     if (!fresh) {
@@ -361,21 +418,102 @@
       if (stale()) return;
       if (res.status === 404) return setView("gone");
       if (!res.data) return setView("error");
-      const d = res.data, list = v => (Array.isArray(v) ? v.filter(x => x && typeof x === "object") : []);
-      cache[key] = list(d.readings);
-      if (Array.isArray(d.air)) airCache[key] = list(d.air);
-      const out = { rows: [], urls: {}, failed: false, at: Date.now() };
-      list(d.pictures).forEach(p => {
-        if (!parseIso(p.local_date) || (p.slot !== "day" && p.slot !== "night")) return;
-        const path = "demo:" + p.local_date + "/" + p.slot;
-        out.rows.push(Object.assign({}, p, { storage_path: path }));
-        if (typeof p.url === "string" && /^https:\/\//.test(p.url)) out.urls[path] = p.url;
-      });
-      picCache[key] = out;
+      storeDemo(key, res.data);
     }
     air = airCache[key] ? { status: "ready", rows: airCache[key] } : { status: "failed", rows: [] };
     airKey = key;
     showPeriod(key, r);
+  }
+  // Keeps one demo function reply in the caches a signed-in load uses.
+  function storeDemo(key, d) {
+    const list = v => (Array.isArray(v) ? v.filter(x => x && typeof x === "object") : []);
+    cache[key] = list(d.readings);
+    if (Array.isArray(d.air)) airCache[key] = list(d.air);
+    const out = { rows: [], urls: {}, failed: false, at: Date.now() };
+    list(d.pictures).forEach(p => {
+      if (!parseIso(p.local_date) || (p.slot !== "day" && p.slot !== "night")) return;
+      const path = "demo:" + p.local_date + "/" + p.slot;
+      out.rows.push(Object.assign({}, p, { storage_path: path }));
+      if (typeof p.url === "string" && /^https:\/\//.test(p.url)) out.urls[path] = p.url;
+    });
+    picCache[key] = out;
+  }
+
+  // --- The compare city (spec 0018) ---
+  // Starts the compare city's load for the period on show, unless that city and period is already loaded, running or
+  // failed (a failure is tried again only when the city is chosen again, the period changes or History is reopened).
+  // It runs alongside the main city's loads and never holds them up; the compare parts show when the reply arrives.
+  function startCompare() {
+    const c = compareCity();
+    if (!c || !route || !range || !city || city.id !== route.cityId) {
+      if (!route || route.compare == null) endCompare();
+      return;
+    }
+    const key = c.id + "|" + range.from + "|" + range.to;
+    if (cmp && cmp.key === key) return;
+    const n = ++cmpSeq;
+    const done = () => n === cmpSeq && cmp && cmp.key === key;
+    const current = { id: c.id, key, status: cache[key] ? "ready" : "loading", air: airCache[key] ? "ready" : "loading" };
+    cmp = current;
+    const finish = () => { if (!done()) return; renderCompareMsg(); if (view === "ready") render(); };
+    if (current.status === "ready" && current.air === "ready") return renderCompareMsg();
+    if (demoOn && current.status === "ready") { current.air = "failed"; return renderCompareMsg(); }
+    if (demoOn) {
+      // One demo function request per city and period. A city the demo account doesn't have ends the comparison.
+      Promise.resolve().then(() => Wx.demo.history(c.id, range.from, range.to)).catch(() => ({ status: 0 })).then(res => {
+        if (!done()) return;
+        if (res && res.status === 404) {
+          cmpEnded = MSG.cmpFailed(shortName(c));
+          route.compare = null;
+          replaceHash(hashFor(route.cityId, route.period, route.source, null));
+          endCompare();
+          renderControls();
+          if (view === "ready") render();
+          return;
+        }
+        if (res && res.data) storeDemo(key, res.data);
+        current.status = cache[key] ? "ready" : "failed";
+        current.air = airCache[key] ? "ready" : "failed";
+        finish();
+      });
+      renderCompareMsg();
+      return;
+    }
+    const sb = Wx.supabase;
+    if (current.status === "loading") {
+      let timer = null;
+      const late = new Promise(resolve => { timer = setTimeout(() => resolve({ error: { timeout: true } }), COMPARE_TIMEOUT_MS); });
+      Promise.race([fetchRows(sb, c.id, range.from, range.to), late]).catch(e => ({ error: e })).then(res => {
+        clearTimeout(timer);
+        if (!res.error) cache[key] = res.data;
+        if (!done()) return;
+        current.status = res.error ? "failed" : "ready";
+        finish();
+      });
+    }
+    if (current.air === "loading") {
+      fetchAir(sb, c.id, range.from, range.to).catch(e => ({ error: e })).then(res => {
+        if (!res.error) airCache[key] = res.data;
+        if (!done()) return;
+        current.air = res.error ? "failed" : "ready";
+        finish();
+      });
+    }
+    renderCompareMsg();
+  }
+  // Ends any compare load, so its reply is dropped and the next start loads again.
+  function endCompare() {
+    cmpSeq++;
+    cmp = null;
+  }
+  // The compare city's data for the period on show: { city, label, g, air }, g null until its readings are loaded and
+  // air true once its air rows are. Null without a compare city.
+  function compareShown() {
+    const c = compareCity();
+    if (!c || !cmp || !range || cmp.id !== c.id || cmp.key !== c.id + "|" + range.from + "|" + range.to) return null;
+    const air = cmp.air === "ready" && cmp.status === "ready";
+    return { city: c, label: shortName(c), air,
+      g: cmp.status === "ready" ? group(cache[cmp.key], null, air ? airCache[cmp.key] : null) : null };
   }
 
   function reset() {
@@ -397,6 +535,8 @@
     pageKey = "";
     customOpen = false;
     demoOn = false;
+    endCompare();
+    cmpEnded = "";
     setView("idle");
     renderHeader();
   }
@@ -482,6 +622,39 @@
     const max = city ? todayIn(city.timezone) : "";
     $("history-from").max = max;
     $("history-to").max = max;
+    renderPicker();
+  }
+  // The Compare with picker (spec 0018): None, then the other cities in the list's order. The whole field is hidden while
+  // there is nothing to compare with: no list yet (or it failed), fewer than 2 cities, or the city is gone.
+  function renderPicker() {
+    const field = $("history-compare-field"), select = $("history-compare");
+    const list = route ? followedList() : null;
+    const hide = !list || list.length < 2 || view === "gone";
+    setHidden(field, hide);
+    if (hide) return;
+    const want = [["", "None"]].concat(list.filter(c => c.id !== route.cityId).map(c => [String(c.id), place(c)]));
+    const have = Array.from(select.options).map(o => [o.value, o.text]);
+    // Rebuilt only when the list changed, so a re-render doesn't disturb the select.
+    if (JSON.stringify(have) !== JSON.stringify(want)) {
+      select.textContent = "";
+      want.forEach(([value, text]) => {
+        const o = el("option", "", text);
+        o.value = value;
+        select.appendChild(o);
+      });
+    }
+    select.value = route.compare == null ? "" : String(route.compare);
+    renderCompareMsg();
+  }
+  // "Loading Oslo…", "No readings for Oslo in this period." or "Couldn't load Oslo's readings." under the picker.
+  function renderCompareMsg() {
+    const msg = $("history-compare-msg"), c = compareShown();
+    let text = cmpEnded, error = !!cmpEnded;
+    if (c && cmp.status === "loading") text = MSG.cmpLoading(c.label);
+    else if (c && cmp.status === "failed") { text = MSG.cmpFailed(c.label); error = true; }
+    else if (c && c.g && !Object.keys(c.g.by).length) text = MSG.cmpEmpty(c.label);
+    if (msg.textContent !== text) msg.textContent = text;
+    msg.classList.toggle("is-error", error);
   }
   const sourceRadios = () => Array.from(document.querySelectorAll('#history-source input[name="history-source"]'));
   function setView(v) {
@@ -491,6 +664,7 @@
     setHidden($("history-retry"), v !== "error");
     setHidden($("history-gone"), v !== "gone");
     setHidden($("history-controls"), v === "gone");
+    if (route) renderPicker();
     render();
   }
 
@@ -548,8 +722,37 @@
       if (caption) li.appendChild(el("p", "stat-caption", caption));
       list.appendChild(li);
     });
+    if (compareCity()) list.appendChild(compareTile(g));
     if (airStatus() === "ready") list.appendChild(airTile(g));
     if (uvpReady()) list.appendChild(uvpTile(g));
+  }
+  // "Difference" (spec 0018): the mean of compare minus main over every date and slot where both cities have a temperature
+  // for the source, worked out in °C; in °F it is scaled by 9/5 with no offset.
+  function compareTile(g) {
+    const c = compareShown(), name = shortName(compareCity());
+    let sum = 0, n = 0;
+    if (c && c.g) {
+      g.dates.forEach(d => SLOTS.forEach(([slot]) => {
+        const a = value(g.by[d], slot, "temperature_c", route.source), b = value(c.g.by[d], slot, "temperature_c", route.source);
+        if (a == null || b == null || !isFinite(a) || !isFinite(b)) return;
+        sum += b - a;
+        n++;
+      }));
+    }
+    const li = el("li", "stat stat-compare");
+    li.appendChild(el("p", "stat-label", "Difference"));
+    if (!n) {
+      li.appendChild(el("p", "stat-value stat-none", NONE));
+      li.appendChild(el("p", "stat-caption", "No shared readings in this period"));
+      return li;
+    }
+    const f = Wx.unit === "F";
+    const d = Math.round(sum / n * (f ? 9 / 5 : 1) * 10) / 10;
+    const text = d === 0 ? name + " about the same"
+      : name + " " + Math.abs(d).toFixed(1) + "°" + (f ? "F" : "C") + (d < 0 ? " colder" : " warmer");
+    li.appendChild(el("p", "stat-value", text));
+    li.appendChild(el("p", "stat-caption", "On average over " + n + (n === 1 ? " shared reading" : " shared readings")));
+    return li;
   }
   // "Air quality peak" (spec 0015): the highest daily peak AQI, where a day's peak is the higher of its two values.
   // The same value at 12am and 12pm gives Day; equal peaks on different dates give the newest (dates are newest first).
@@ -789,7 +992,7 @@
   function colors() {
     const css = getComputedStyle(document.documentElement);
     const v = name => css.getPropertyValue(name).trim();
-    return { day: v("--chart-day"), night: v("--chart-night"), grid: v("--chart-grid"), text: v("--chart-text"), pick: v("--pick"),
+    return { day: v("--chart-day"), night: v("--chart-night"), compare: v("--chart-compare"), grid: v("--chart-grid"), text: v("--chart-text"), pick: v("--pick"),
       alder: v("--chart-night"), birch: v("--aqi-extremely-poor"), grass: v("--ok") };
   }
   // The temperature chart's selected point as { dataset, index } in its data (day is dataset 0, night 1), or null.
@@ -800,7 +1003,9 @@
   }
   // A line chart of day (solid) and night (dashed) temperatures; gaps where a value is missing.
   // With pick, the selected point is drawn larger with a --pick ring, over a dashed --pick guide line (spec 0009).
-  function lineConfig(labels, day, night, c, points, pick) {
+  // With cmp ({ main, name, day, night }, spec 0018) the compare city's Day and Night follow in --chart-compare, with
+  // their own dashes and markers, drawn under the main city's lines; the labels then start with the city names.
+  function lineConfig(labels, day, night, c, points, pick, cmp) {
     const radius = points || labels.length <= 45 ? 3 : 0;
     const picked = ctx => {
       const p = pick && chartPick();
@@ -815,9 +1020,17 @@
     });
     const font = { family: getComputedStyle(document.body).fontFamily, size: 12 };
     const ticks = extra => Object.assign({ color: c.text, font }, extra);
+    const prefix = who => (cmp ? who + " · " : "");
+    const datasets = [dataset(prefix(cmp && cmp.main) + "Day (12pm)", day, c.day, [], "circle"),
+      dataset(prefix(cmp && cmp.main) + "Night (12am)", night, c.night, [6, 4], "rect")];
+    if (cmp) {
+      datasets.forEach(d => { d.order = 0; });
+      datasets.push(compareDataset(cmp.name + " · Day (12pm)", cmp.day, c, [2, 3], "triangle", radius),
+        compareDataset(cmp.name + " · Night (12am)", cmp.night, c, [12, 4], "star", radius));
+    }
     const config = {
       type: "line",
-      data: { labels, datasets: [dataset("Day (12pm)", day, c.day, [], "circle"), dataset("Night (12am)", night, c.night, [6, 4], "rect")] },
+      data: { labels, datasets },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
         interaction: { mode: "index", intersect: false },
@@ -836,7 +1049,7 @@
       // Pointing at a point (or tapping near one) selects its date and slot in the viewer.
       const choose = (evt, chart, intersect) => {
         const hit = chart.getElementsAtEventForMode(evt, "nearest", { intersect }, false)[0];
-        const date = hit && shown && shown.dates[hit.index];
+        const date = hit && hit.datasetIndex <= 1 && shown && shown.dates[hit.index];
         if (date && hit.element && !hit.element.skip) select({ date, slot: hit.datasetIndex === 0 ? "day" : "night" });
       };
       config.options.onHover = (evt, active, chart) => choose(evt, chart, true);
@@ -861,6 +1074,31 @@
     }
     return config;
   }
+  // One of the compare city's lines (spec 0018). Star and crossRot markers are only stroked, so they get a border and are
+  // one size larger; the line is drawn under the main city's (a higher order is drawn first).
+  function compareDataset(label, data, c, dash, style, radius) {
+    const stroked = style === "star" || style === "crossRot";
+    return {
+      label, data, borderColor: c.compare, backgroundColor: c.compare, pointBorderColor: c.compare, pointBackgroundColor: c.compare,
+      borderWidth: 2.5, borderDash: dash, pointStyle: style, pointRadius: radius && stroked ? radius + 1 : radius,
+      pointHoverRadius: stroked ? 6 : 5, pointBorderWidth: stroked ? 2 : 0, pointHoverBorderWidth: stroked ? 2 : 0,
+      pointHitRadius: 8, spanGaps: false, tension: 0, order: 1
+    };
+  }
+  // The HTML legend of a chart card: [modifier, label] items.
+  function setLegend(node, items) {
+    node.textContent = "";
+    items.forEach(([key, label]) => {
+      const item = el("span", "legend-item legend-" + key);
+      item.appendChild(el("span", "legend-glyph"));
+      item.appendChild(document.createTextNode(label));
+      node.appendChild(item);
+    });
+  }
+  // Day and Night legend items, with the compare city's when it has lines.
+  const slotLegend = cmp => (cmp ? [["day", cmp.main + " · Day (12pm)"], ["night", cmp.main + " · Night (12am)"],
+    ["compare-day", cmp.name + " · Day (12pm)"], ["compare-night", cmp.name + " · Night (12am)"]]
+    : [["day", "Day (12pm)"], ["night", "Night (12am)"]]);
   // Redraws the selected point and guide line. From the keyboard it also shows that point's tooltip, when it has a value.
   // Hover and taps redraw on the next tick, outside Chart.js's own event handling.
   function updateChart(fromKeys) {
@@ -889,6 +1127,14 @@
     return title + ", " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) + ", " + SOURCES[route.source] +
       ". Day " + spread(day) + ", night " + spread(night) + ".";
   }
+  // " Oslo: day 10°C to 18°C, night 2°C to 9°C." for a chart label; fmt formats one value.
+  function compareSentence(name, day, night, fmt) {
+    const spread = list => {
+      const v = list.filter(x => x != null);
+      return v.length ? fmt(Math.min(...v)) + " to " + fmt(Math.max(...v)) : "no readings";
+    };
+    return " " + name + ": day " + spread(day) + ", night " + spread(night) + ".";
+  }
   function draw(canvas, config, label) {
     canvas.setAttribute("aria-label", label);
     const chart = new window.Chart(canvas, config);
@@ -911,12 +1157,23 @@
     try {
       // Main graph: the table's dates, oldest first.
       const dates = g.dates.slice().reverse();
-      const temps = slot => dates.map(d => chartTemp(value(g.by[d], slot, "temperature_c", source)));
-      const day = temps("day"), night = temps("night");
-      tempChart = draw($("history-temp-chart"), lineConfig(dates.map(Wx.fmt.day), day, night, c, false, true),
-        summary("Day and night temperature", day, night));
-      if (airStatus() === "ready") airChart(g, dates, c);
-      if (uvpReady()) uvpChart(g, dates, c);
+      const temps = (gg, slot) => dates.map(d => chartTemp(value(gg.by[d], slot, "temperature_c", source)));
+      const day = temps(g, "day"), night = temps(g, "night");
+      // The compare city (spec 0018), on the main city's dates; it has lines on a chart only where it has a value.
+      const other = compareShown();
+      const main = other && shortName(city);
+      let cmpTemp = null;
+      if (other && other.g) {
+        const cDay = temps(other.g, "day"), cNight = temps(other.g, "night");
+        if (cDay.concat(cNight).some(v => v != null)) cmpTemp = { main, name: other.label, day: cDay, night: cNight };
+      }
+      setLegend($("history-temp-legend"), slotLegend(cmpTemp));
+      const t = v => Math.round(v) + "°" + (Wx.unit === "F" ? "F" : "C");
+      tempChart = draw($("history-temp-chart"), lineConfig(dates.map(Wx.fmt.day), day, night, c, false, true, cmpTemp),
+        summary("Day and night temperature", day, night) + (cmpTemp ? compareSentence(cmpTemp.name, cmpTemp.day, cmpTemp.night, t) : ""));
+      const air = other && other.air && other.g ? { main, name: other.label, g: other.g } : null;
+      if (airStatus() === "ready") airChart(g, dates, c, air);
+      if (uvpReady()) uvpChart(g, dates, c, air);
 
       // Period averages: weeks from Monday up to 120 days, calendar months beyond, over the whole period.
       if (len > 31) {
@@ -949,15 +1206,23 @@
   }
   // The air quality chart (spec 0015): day and night European AQI over the table's dates, y from 0 with grid lines on
   // the band edges. With no AQI in the period, a short text takes the place of the canvas.
-  function airChart(g, dates, c) {
-    const aqi = slot => dates.map(d => airValue(g, d, slot, "european_aqi"));
-    const day = aqi("day"), night = aqi("night");
+  // With other (the compare city's { main, name, g } once its air rows are ready, spec 0018) its Day and Night AQI are
+  // drawn too, when it has any.
+  function airChart(g, dates, c, other) {
+    const aqi = (gg, slot) => dates.map(d => airValue(gg, d, slot, "european_aqi"));
+    const day = aqi(g, "day"), night = aqi(g, "night");
     const has = day.concat(night).some(v => v != null);
     setHidden($("history-air-box"), !has);
     setHidden($("history-air-legend"), !has);
     setHidden($("history-air-empty"), has);
+    let cmpAir = null;
+    if (other) {
+      const cDay = aqi(other.g, "day"), cNight = aqi(other.g, "night");
+      if (cDay.concat(cNight).some(v => v != null)) cmpAir = { main: other.main, name: other.name, day: cDay, night: cNight };
+    }
+    setLegend($("history-air-legend"), slotLegend(has && cmpAir));
     if (!has) return;
-    const config = lineConfig(dates.map(Wx.fmt.day), day, night, c, false);
+    const config = lineConfig(dates.map(Wx.fmt.day), day, night, c, false, false, cmpAir);
     const y = config.options.scales.y;
     y.min = 0;
     y.suggestedMax = 60;
@@ -975,7 +1240,8 @@
       return v.length ? Wx.aqi.fmt(Math.min(...v)) + " to " + Wx.aqi.fmt(Math.max(...v)) : "not recorded";
     };
     draw($("history-air-chart"), config, "European AQI, " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) +
-      ". Day " + spread(day) + ", night " + spread(night) + ".");
+      ". Day " + spread(day) + ", night " + spread(night) + "." +
+      (cmpAir ? compareSentence(cmpAir.name, cmpAir.day, cmpAir.night, Wx.aqi.fmt) : ""));
   }
 
   // The UV and pollen chart (spec 0016): the 12pm UV on the left axis and each shown pollen type's daily higher value on
@@ -983,10 +1249,13 @@
   // legend lists only the lines drawn. With no UV and no shown pollen, a short text takes the place of the canvas.
   const UVP_LINES = { uv: ["UV (12pm)", "day", [], "circle"], alder: ["Alder", "alder", [3, 3], "rect"],
     birch: ["Birch", "birch", [8, 4], "triangle"], grass: ["Grass", "grass", [10, 3, 3, 3], "rectRot"] };
-  function uvpChart(g, dates, c) {
+  // With other (as for airChart, spec 0018) the compare city's 12pm UV is drawn on the left axis, when it has any.
+  function uvpChart(g, dates, c, other) {
     const ser = uvpSeries(g);
     // uvpSeries runs newest first; the chart runs oldest first.
     const uv = ser.uv.slice().reverse();
+    const cUv = other ? dates.map(d => airValue(other.g, d, "day", "uv_index")) : [];
+    const withCmp = cUv.some(v => v != null);
     const hasUv = uv.some(v => v != null);
     const has = hasUv || ser.pollen.length > 0;
     const legend = $("history-uvp-legend");
@@ -997,18 +1266,25 @@
     if (!has) return;
     const lines = [["uv", uv]].concat(ser.pollen.map(p => [p.type, p.daily.slice().reverse().map(x => (x ? x.v : null))]));
     const radius = dates.length <= 45 ? 3 : 0;
+    const items = [];
     const datasets = lines.map(([key, data]) => {
-      const [label, color, dash, style] = UVP_LINES[key];
-      const item = el("span", "legend-item legend-" + key);
-      item.appendChild(el("span", "legend-glyph"));
-      item.appendChild(document.createTextNode(label));
-      legend.appendChild(item);
-      return {
+      const [name, color, dash, style] = UVP_LINES[key];
+      const label = withCmp && key === "uv" ? other.main + " · " + name : name;
+      items.push([key, label]);
+      const d = {
         label, data, borderColor: c[color], backgroundColor: c[color], borderWidth: 2.5, borderDash: dash, pointStyle: style,
         pointRadius: radius, pointHoverRadius: 5, pointBorderWidth: 0, pointHitRadius: 8, spanGaps: false, tension: 0,
         yAxisID: key === "uv" ? "y" : "y1", wxKey: key
       };
+      if (withCmp) d.order = 0;
+      return d;
     });
+    if (withCmp) {
+      const label = other.name + " · " + UVP_LINES.uv[0];
+      items.push(["compare-uv", label]);
+      datasets.push(Object.assign(compareDataset(label, cUv, c, [16, 4], "crossRot", radius), { yAxisID: "y", wxKey: "uv" }));
+    }
+    setLegend(legend, items);
     const font = { family: getComputedStyle(document.body).fontFamily, size: 12 };
     const ticks = extra => Object.assign({ color: c.text, font }, extra);
     const title = text => ({ display: true, text, color: c.text, font });
@@ -1046,6 +1322,10 @@
     const uvVals = uv.filter(v => v != null);
     let label = "UV and pollen, " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) + ". " +
       (hasUv ? "UV at 12pm " + Wx.uv.fmt(Math.min(...uvVals)) + " to " + Wx.uv.fmt(Math.max(...uvVals)) + "." : "UV not recorded.");
+    if (withCmp) {
+      const cVals = cUv.filter(v => v != null);
+      label += " " + other.name + ": UV at 12pm " + Wx.uv.fmt(Math.min(...cVals)) + " to " + Wx.uv.fmt(Math.max(...cVals)) + ".";
+    }
     if (ser.pollen.length) {
       label += " Pollen peaks: " + ser.pollen.map(p => {
         let best = null, at = null;
@@ -1080,6 +1360,11 @@
   // Source radios: a change (click or arrow keys) moves the hash, which re-renders from memory.
   $("history-source").addEventListener("change", e => {
     if (route && e.target.name === "history-source" && e.target.checked) go(route.period, e.target.value);
+  });
+  // Compare with (spec 0018): a change moves the hash; None removes its compare part.
+  $("history-compare").addEventListener("change", () => {
+    const v = $("history-compare").value;
+    if (route) go(route.period, route.source, /^\d+$/.test(v) ? Number(v) : null);
   });
   $("history-controls").addEventListener("submit", e => {
     e.preventDefault();
@@ -1151,6 +1436,22 @@
     demoOn = on;
     if (route) { replaceHash(""); route = null; }
     sync();
+  });
+
+  // --- The followed list (spec 0018) ---
+  // cities.js fires wx-followed when its list loads, fails, gains or loses a city, or is cleared. The picker follows it,
+  // a compare part kept while the list loaded is checked now, and a city no longer followed ends the comparison.
+  document.addEventListener("wx-followed", () => {
+    if (demoOn || !route) return;
+    const keep = checkCompare(route.compare == null ? "" : String(route.compare), route.cityId);
+    if (keep !== route.compare) {
+      route.compare = keep;
+      replaceHash(hashFor(route.cityId, route.period, route.source, keep));
+    }
+    if ($("screen-history").hidden) return;
+    renderControls();
+    startCompare();
+    if (view === "ready") render();
   });
   apply();
   if (Wx.user) onAccount(Wx.user);
