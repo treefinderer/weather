@@ -228,7 +228,7 @@ export function condition(code: string | null): string {
   return hit ? hit[1] : NONE;
 }
 
-// --- Air quality, UV and pollen (spec 0018) ---
+// --- Air quality, UV and pollen (spec 0019) ---
 // Copies of the band tables and rounding rules in common.js (Wx.aqi, Wx.uv, Wx.pollen): change together with
 // fixtures/bands.json, which both logic_test.ts and tests/tests.js check. The value is rounded before its band is found.
 
@@ -438,7 +438,7 @@ export function digestCities(followed: City[], ids: number[] | null): City[] {
 
 // The daily digest for the given local date, or null when no digest city is followed (the run logs it skipped).
 // Per city: the newest settled Day and Night slot fetched in the last 36 hours.
-// Spec 0018: each slot also gets its air row's lines and the temperature change, and each city a View history link.
+// Spec 0019: each slot also gets its air row's lines and the temperature change, and each city a View history link.
 export function buildDaily(date: string, cities: City[], rows: ReadingRow[], unit: Unit, nowUtc: Date, links: Links,
   air: AirRow[] = []): Email | null {
   if (!cities.length) return null;
@@ -484,7 +484,7 @@ export function weekLabel(from: string, to: string): string {
 
 // The weekly summary sent on date: for each city, the 7 city-local dates before it, a Day and a Night row with the
 // min, max and average of each day's Average temperature, and how many of the 7 days had one.
-// Spec 0018: then the week's air quality peak and highest Day UV, and a View history link.
+// Spec 0019: then the week's air quality peak and highest Day UV, and a View history link.
 export function buildWeekly(date: string, cities: City[], rows: ReadingRow[], unit: Unit, links: Links,
   air: AirRow[] = []): Email | null {
   if (!cities.length) return null;

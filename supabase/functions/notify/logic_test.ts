@@ -1,4 +1,4 @@
-// Deno unit tests for logic.ts (spec 0004, checks 8 to 11; spec 0018, checks 1 to 10). Run by hand (Deno isn't part of tests/run.sh):
+// Deno unit tests for logic.ts (spec 0004, checks 8 to 11; spec 0019, checks 1 to 10). Run by hand (Deno isn't part of tests/run.sh):
 //   deno test --allow-read supabase/functions/notify/logic_test.ts
 import { assert, assertEquals, assertNotEquals } from "jsr:@std/assert@1";
 import {
@@ -211,7 +211,7 @@ Deno.test("unsubscribe tokens fail when any character changes or the secret diff
   assertEquals(await verifyUnsubToken("", t), null);
 });
 
-// --- Spec 0018: digest refresh ---
+// --- Spec 0019: digest refresh ---
 
 const AIR: AirRow[] = fixture("air.json");
 const BANDS: { kind: "aqi" | "uv" | "pollen"; type?: string; value: number | null; label: string | null }[] = fixture("bands.json");
@@ -259,7 +259,7 @@ function assertParts(e: Email) {
   }
 }
 
-Deno.test("0018 check 1: a Day slot's air quality, UV and pollen lines in both parts", () => {
+Deno.test("0019 check 1: a Day slot's air quality, UV and pollen lines in both parts", () => {
   const e = daily(AIR);
   const day = slotText(e, "Day (12pm)");
   assert(day.includes("Air quality: 32 · Fair · PM2.5 8.4 µg/m³"), day);
@@ -270,7 +270,7 @@ Deno.test("0018 check 1: a Day slot's air quality, UV and pollen lines in both p
   assertEquals([...order].sort((a, b) => a - b), order, "after Conditions, in this order");
 });
 
-Deno.test("0018 check 2: no UV at night; pollen only when some type rounds to 1", () => {
+Deno.test("0019 check 2: no UV at night; pollen only when some type rounds to 1", () => {
   const night = slotText(daily(AIR), "Night (12am)");
   assert(night.includes("Air quality: 85 · Very poor · PM2.5 5.0 µg/m³"), night);
   assert(!night.includes("UV:"), "the night row has UV 5");
@@ -287,7 +287,7 @@ Deno.test("0018 check 2: no UV at night; pollen only when some type rounds to 1"
     "a row from before 0008 has air quality only");
 });
 
-Deno.test("0018 check 3: missing AQI or PM2.5, no air row, UV 0", () => {
+Deno.test("0019 check 3: missing AQI or PM2.5, no air row, UV 0", () => {
   assert(daily([airRow("day", { european_aqi: null, pm2_5_ugm3: 8 })]).text.includes("Air quality: PM2.5 8.0 µg/m³"));
   assert(daily([airRow("day", { pm2_5_ugm3: null })]).text.includes("Air quality: 32 · Fair\n"));
   assert(!daily([airRow("day", { european_aqi: null, pm2_5_ugm3: null })]).text.includes("Air quality:"), "both null");
@@ -309,7 +309,7 @@ const tempRows = (t: number, before?: number): ReadingRow[] => {
   return out;
 };
 
-Deno.test("0018 check 4: temperature change from the same slot the day before", () => {
+Deno.test("0019 check 4: temperature change from the same slot the day before", () => {
   assert(daily([], [LISBON], tempRows(14.2, 11.0)).text.includes("Temperature: 14.2 °C (+3° vs. 27 Oct)"));
   assert(daily([], [LISBON], tempRows(14.2, 11.0), "F").text.includes("Temperature: 57.6 °F (+6° vs. 27 Oct)"));
   assert(daily([], [LISBON], tempRows(14.2, 14.6)).text.includes("Temperature: 14.2 °C (0° vs. 27 Oct)"));
@@ -320,7 +320,7 @@ Deno.test("0018 check 4: temperature change from the same slot the day before", 
   assert(!e.text.includes("27 Oct, "), "the earlier slot is not shown itself");
 });
 
-Deno.test("0018 check 5: a View history link for every city, escaped in HTML", () => {
+Deno.test("0019 check 5: a View history link for every city, escaped in HTML", () => {
   const url = (id: number) => "https://treefinderer.github.io/weather/#history/" + id + "/30d/avg";
   const d = daily(AIR, [LISBON, AB]);
   for (const id of [1, 2]) {
@@ -337,7 +337,7 @@ Deno.test("0018 check 5: a View history link for every city, escaped in HTML", (
   assert(o.html.includes('href="https://example.com/w/?a=1&amp;b=&lt;2&gt;#history/1/30d/avg"'));
 });
 
-Deno.test("0018 check 6: weekly air quality peak and highest Day UV", () => {
+Deno.test("0019 check 6: weekly air quality peak and highest Day UV", () => {
   const w = buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, AIR)!;
   assert(w.text.includes("Air quality peak: 64 · Poor (23 Oct, Night (12am))"), "95 on 20 Oct is outside; 23 Oct beats 22 Oct");
   assert(w.text.includes("Highest UV: 6 · High (25 Oct)"), "Night UV 9 on 26 Oct is ignored; 25 Oct beats 22 Oct");
@@ -351,7 +351,7 @@ Deno.test("0018 check 6: weekly air quality peak and highest Day UV", () => {
   assert(!empty.text.includes("peak") && !empty.html.includes("Highest UV"), "both left out: no table");
 });
 
-Deno.test("0018 check 7: no air rows give the 0004 emails and subjects", () => {
+Deno.test("0019 check 7: no air rows give the 0004 emails and subjects", () => {
   const banned = /Air quality|UV:|Pollen:|peak|Highest UV/;
   for (const air of [undefined, []]) {
     const d = buildDaily("2026-10-28", [LISBON, AB], ROWS, "C", NOW, LINKS, air)!;
@@ -364,7 +364,7 @@ Deno.test("0018 check 7: no air rows give the 0004 emails and subjects", () => {
   assertEquals(buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, AIR)!.subject, "Weather: week of 21–27 Oct");
 });
 
-Deno.test("0018 check 8: every case in fixtures/bands.json", () => {
+Deno.test("0019 check 8: every case in fixtures/bands.json", () => {
   assert(BANDS.length >= 30);
   for (const c of BANDS) {
     const got = c.kind === "aqi" ? aqiBand(c.value) : c.kind === "uv" ? uvBand(c.value) : pollenBand(c.type || "", c.value);
@@ -372,7 +372,7 @@ Deno.test("0018 check 8: every case in fixtures/bands.json", () => {
   }
 });
 
-Deno.test("0018 check 9: the text and HTML parts stay in step", () => {
+Deno.test("0019 check 9: the text and HTML parts stay in step", () => {
   assertParts(daily(AIR, [LISBON, AB]));
   assertParts(daily([airRow("day", { alder_pollen: 20, birch_pollen: 30 })], [LISBON], tempRows(14.2, 11.0), "F"));
   assertParts(buildDaily("2026-10-31", [LISBON], ROWS, "C", at("2026-10-31T07:20:00Z"), LINKS, AIR)!);
@@ -380,7 +380,7 @@ Deno.test("0018 check 9: the text and HTML parts stay in step", () => {
   assert(!/<img/i.test(daily(AIR).html + buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, AIR)!.html), "no images");
 });
 
-Deno.test("0018 check 10: loadAir falls back and never throws", async () => {
+Deno.test("0019 check 10: loadAir falls back and never throws", async () => {
   const quiet = () => {};
   const asked: string[] = [];
   const ok = (cols: string) => { asked.push(cols); return Promise.resolve({ data: AIR as unknown[], error: null }); };
@@ -415,7 +415,7 @@ Deno.test("0018 check 10: loadAir falls back and never throws", async () => {
 });
 
 // Added by QA (unrun: no Deno here). Check 6 edges: the week is D-7 to D-1, so D itself is out and D-7 is in.
-Deno.test("0018 check 6 (QA): weekly window edges", () => {
+Deno.test("0019 check 6 (QA): weekly window edges", () => {
   const wk = (air: AirRow[]) => buildWeekly("2026-10-28", [LISBON], ROWS, "C", LINKS, air)!.text;
   const hi = { european_aqi: 150, uv_index: 11 };
   assert(!wk([airRow("day", { local_date: "2026-10-28", ...hi })]).includes("Air quality peak"), "the send date is outside");

@@ -805,7 +805,7 @@ They need [Deno](https://deno.com) (`brew install deno`) and aren't part of `tes
 deno test --allow-read supabase/functions/demo/logic_test.ts
 ```
 
-## Spec 0018: digest refresh (owner checklist)
+## Spec 0019: digest refresh (owner checklist)
 
 The daily and weekly digest emails now show air quality, UV (Day slot only) and pollen (only when there is some) with
 the same bands as the site, the temperature change from the same slot the day before, and a **View history** link per
