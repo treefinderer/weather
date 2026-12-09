@@ -3,11 +3,15 @@
 // and its Live view webcam block (spec 0010, built by webcam.js), plus its latest air quality line (spec 0015) with a
 // UV and pollen chip (spec 0016).
 // In demo mode (spec 0017) it shows Wx.demo.cities from demo.js instead, read-only: no search, no Remove, no Supabase call.
+// Shares the followed list for History's Compare with picker (spec 0018): Wx.followed, Wx.followedFailed and a
+// "wx-followed" event on document whenever either changes.
 // Uses Wx.supabase, Wx.user, Wx.unit, Wx.fmt, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen, Wx.webcam and Wx.demo.
 (function () {
   "use strict";
   const Wx = window.Wx;
   const $ = id => document.getElementById(id);
+  Wx.followed = null;
+  Wx.followedFailed = false;
   const LIMIT = 10;
   const TIMEOUT_MS = 20000;
   const SEARCH_TIMEOUT_MS = 10000;
@@ -430,6 +434,13 @@
     renderCards();
     syncResults();
   }
+  // Publishes the followed list (spec 0018): Wx.followed is null until a list has loaded, and Wx.followedFailed is true
+  // only after a failed load.
+  function publish(list, failed) {
+    Wx.followed = list ? list.map(c => ({ id: c.id, name: c.name, admin1: c.admin1, country: c.country, timezone: c.timezone })) : null;
+    Wx.followedFailed = !!failed;
+    document.dispatchEvent(new Event("wx-followed"));
+  }
 
   // --- Loading ---
   const READING_COLS = "city_id, source, slot, local_date, temperature_c, feels_like_c, humidity_pct, wind_speed_ms, precipitation_mm, weather_code";
@@ -458,6 +469,7 @@
     clearSearch();
     setMsg("cities-msg", "");
     renderAll();
+    if (Wx.followed || Wx.followedFailed) publish(null, false);
   }
 
   async function load() {
@@ -465,6 +477,7 @@
     if (!uid || !sb || demo) return;
     state = "loading";
     renderAll();
+    if (Wx.followedFailed) publish(null, false);
     // Pictures and air quality are optional: their queries run alongside, and their failure never blocks the list.
     const pics = request(() => sb.from("latest_pictures").select(PICTURE_COLS));
     const airQ = Wx.aqi.select(cols => request(() => sb.from("latest_air_quality").select(cols)), AIR_COLS);
@@ -483,6 +496,7 @@
     if (uc.error || lr.error) {
       state = "error";
       renderAll();
+      publish(null, true);
       return;
     }
     cities = (uc.data || []).filter(row => row && row.cities).map(row => {
@@ -498,6 +512,7 @@
     cities.forEach(c => { picStatus[c.id] = "loading"; });
     state = "ready";
     renderAll();
+    publish(cities, false);
     const ids = cities.map(c => c.id);
     airQ.then(res => applyAir(g, ids, res));
     applyPictures(g, ids, await pics);
@@ -687,6 +702,7 @@
     $("city-query").value = "";
     clearSearch();
     renderAll();
+    publish(cities, false);
     setMsg("cities-msg", "Added " + r.name + ".", "ok");
     $("city-query").focus();
     loadReadings(r.id);
@@ -746,6 +762,7 @@
     delete picStatus[c.id];
     delete air[c.id];
     renderAll();
+    publish(cities, false);
     setMsg("cities-msg", "Removed " + c.name + ".", "ok");
     const next = cities[i] || cities[cities.length - 1];
     if (!next || !focusRemove(next.id)) $("city-query").focus();

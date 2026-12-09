@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
-<link rel="stylesheet" href="style.css?v=2026120703">
+<link rel="stylesheet" href="style.css?v=2026120901">
 </head>
 <body>
 <header class="topbar">
@@ -286,6 +286,13 @@
         <p class="hint" id="history-source-hint">Average of the sources available for each reading.</p>
         <p class="hint" id="history-air-hint" hidden>Air quality is from Open-Meteo for every source.</p>
       </div>
+      <div class="history-field" id="history-compare-field" hidden>
+        <label for="history-compare">Compare with</label>
+        <select id="history-compare">
+          <option value="">None</option>
+        </select>
+        <p class="hint" id="history-compare-msg" role="status" aria-live="polite"></p>
+      </div>
       <fieldset class="history-custom" id="history-custom" hidden>
         <legend>Custom range (local dates)</legend>
         <div class="history-dates">
@@ -314,7 +321,7 @@
         <section class="chart-card" id="history-temp-card" aria-labelledby="history-temp-title">
           <div class="chart-head">
             <h3 id="history-temp-title">Day and night temperature</h3>
-            <p class="chart-legend" aria-hidden="true"><span class="legend-item legend-day"><span class="legend-glyph"></span>Day (12pm)</span><span class="legend-item legend-night"><span class="legend-glyph"></span>Night (12am)</span></p>
+            <p class="chart-legend" id="history-temp-legend" aria-hidden="true"><span class="legend-item legend-day"><span class="legend-glyph"></span>Day (12pm)</span><span class="legend-item legend-night"><span class="legend-glyph"></span>Night (12am)</span></p>
           </div>
           <div class="chart-box"><canvas id="history-temp-chart" role="img" tabindex="0" aria-describedby="history-temp-hint"></canvas></div>
           <p class="hint" id="history-temp-hint">Point at or tap a reading to see its satellite picture. When the chart has focus, use the Left and Right arrow keys.</p>
@@ -549,15 +556,15 @@
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=2026120703"></script>
-<script src="common.js?v=2026120703"></script>
-<script src="auth.js?v=2026120703"></script>
-<script src="webcam.js?v=2026120703"></script>
-<script src="cities.js?v=2026120703"></script>
+<script src="config.js?v=2026120901"></script>
+<script src="common.js?v=2026120901"></script>
+<script src="auth.js?v=2026120901"></script>
+<script src="webcam.js?v=2026120901"></script>
+<script src="cities.js?v=2026120901"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
-<script src="history.js?v=2026120703"></script>
-<script src="notifications.js?v=2026120703"></script>
-<script src="chat.js?v=2026120703"></script>
-<script src="demo.js?v=2026120703"></script>
+<script src="history.js?v=2026120901"></script>
+<script src="notifications.js?v=2026120901"></script>
+<script src="chat.js?v=2026120901"></script>
+<script src="demo.js?v=2026120901"></script>
 </body>
 </html>
