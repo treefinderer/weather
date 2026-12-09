@@ -1,11 +1,12 @@
 // Notification Edge Function (spec 0004). pg_cron calls it at minute 20 of every UTC hour with the x-collect-secret
 // header (the same secret as collect). For each enabled, allowlisted user it works out the due daily and weekly
 // digests and the range alerts that fired, claims each email in notification_log, and sends it through Resend.
-// Deploy with JWT verification off. Replies with counts only, never addresses.
+// Deploy with JWT verification off. Replies with counts only, never addresses. Spec 0019 adds the cities' air_quality
+// rows to the digests; loadAir leaves them out (weather only) when the table or its 0016 columns are missing.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
-  addDays, buildAlert, buildDaily, buildWeekly, classifySend, digestCities, digestDue, groupFired, isDone, matchAlerts,
-  sameSecret, unsubToken, type AlertRule, type City, type Email, type Fired, type ReadingRow, type Unit
+  addDays, buildAlert, buildDaily, buildWeekly, classifySend, digestCities, digestDue, groupFired, isDone, loadAir, matchAlerts,
+  sameSecret, unsubToken, type AirRow, type AlertRule, type City, type Email, type Fired, type ReadingRow, type Unit
 } from "./logic.ts";
 
 const RESEND_URL = "https://api.resend.com/emails";
@@ -13,6 +14,7 @@ const SEND_TIMEOUT_MS = 15000;
 const SEND_GAP_MS = 600;        // under Resend's 2 requests per second
 const MAX_PER_RUN = 40;
 const PAGE = 1000;
+const AIR_TIMEOUT_MS = 10000;   // per page of air_quality rows
 const READING_COLS = "city_id, source, slot, local_date, fetched_at, temperature_c, feels_like_c, humidity_pct, " +
   "wind_speed_ms, precipitation_mm, weather_code";
 
@@ -104,9 +106,9 @@ Deno.serve(async (req) => {
 
   const cityIds = [...new Set([...cityOf.values()].flat().map(c => c.id))];
   const rows: ReadingRow[] = [];
+  // 9 UTC days back covers the weekly digest's 7 local dates (and the day before the daily slots) in every timezone.
+  const since = addDays(now.toISOString().slice(0, 10), -9);
   if (cityIds.length) {
-    // 9 UTC days back covers the weekly digest's 7 local dates in every timezone.
-    const since = addDays(now.toISOString().slice(0, 10), -9);
     for (let start = 0; ; start += PAGE) {
       const res = await db.from("readings").select(READING_COLS).in("city_id", cityIds).gte("local_date", since)
         .order("id", { ascending: true }).range(start, start + PAGE - 1);
@@ -118,6 +120,18 @@ Deno.serve(async (req) => {
       if (!res.data || res.data.length < PAGE) break;
     }
   }
+
+  // The same cities' air rows, paged the same way. Never fails the run: on any error the digests are weather only.
+  const air: AirRow[] = !cityIds.length ? [] : await loadAir(async cols => {
+    const all: unknown[] = [];
+    for (let start = 0; ; start += PAGE) {
+      const res = await db.from("air_quality").select(cols).in("city_id", cityIds).gte("local_date", since)
+        .order("id", { ascending: true }).range(start, start + PAGE - 1).abortSignal(AbortSignal.timeout(AIR_TIMEOUT_MS));
+      if (res.error) return { data: null, error: res.error };
+      all.push(...(res.data || []));
+      if (!res.data || res.data.length < PAGE) return { data: all, error: null };
+    }
+  });
 
   // 3. The due emails. Each job builds its email only after the claim, from the keys this run leased.
   const jobs: Job[] = [];
@@ -138,11 +152,11 @@ Deno.serve(async (req) => {
     const digest = digestCities(followed, user.digest_city_ids);
     if (user.daily) {
       const date = digestDue(now, user.timezone, user.send_hour);
-      if (date) add("daily", [date], () => buildDaily(date, digest, rows, unit, now, links));
+      if (date) add("daily", [date], () => buildDaily(date, digest, rows, unit, now, links, air));
     }
     if (user.weekly) {
       const date = digestDue(now, user.timezone, user.send_hour, user.weekly_day);
-      if (date) add("weekly", [date], () => buildWeekly(date, digest, rows, unit, links));
+      if (date) add("weekly", [date], () => buildWeekly(date, digest, rows, unit, links, air));
     }
     const alerts = alertsOf.get(user.user_id) || [];
     for (const city of followed) {
