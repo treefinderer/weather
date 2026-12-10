@@ -156,18 +156,12 @@ Out:
 
 Do these in order, by hand. The frontend works before, between and after them.
 1. **Run the migration** `supabase/migrations/0009_sea_temperature.sql` in the SQL editor.
-2. **Check RLS** in the SQL editor. Run each block on its own. Replace `<uid>` with your user id (Authentication → Users) and `<city>` with one of your followed city ids.
+2. **Check RLS** in the SQL editor. Run each block on its own. Replace `<uid>` with your user id (Authentication → Users) and `<city>` with one of your followed city ids. The "followed cities only" check needs collected rows, so it comes later, in step 9.
    ```sql
    -- a) anon can't read: each select must fail with "permission denied"
    begin; set local role anon; select count(*) from public.sea_temperature; rollback;
    begin; set local role anon; select count(*) from public.latest_sea_temperature; rollback;
-   -- b) a signed-in user sees only followed cities: must return 0
-   begin; set local role authenticated;
-   select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
-   select count(*) from public.sea_temperature s
-     where not exists (select 1 from public.user_cities uc where uc.city_id = s.city_id and uc.user_id = '<uid>');
-   rollback;
-   -- c) writes are rejected: each block must fail with "permission denied"
+   -- b) writes are rejected: each block must fail with "permission denied"
    begin; set local role authenticated;
    select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
    insert into public.sea_temperature (city_id, local_date, slot, observed_at) values (<city>, current_date, 'day', now());
@@ -181,7 +175,6 @@ Do these in order, by hand. The frontend works before, between and after them.
    delete from public.sea_temperature;
    rollback;
    ```
-   Check b) only once sea rows exist for a city you don't follow. You can also have a second account follow another city first.
 3. **Redeploy `collect`** from the dashboard: Edge Functions → collect → Code. Replace `index.ts` and `logic.ts` with the new files, leaving out `logic_test.ts` and `fixtures/`, then click Deploy. JWT verification stays off.
 4. **Redeploy `demo`** the same way, with `index.ts` and `logic.ts`. JWT verification stays off, and `DEMO_USER_ID` is unchanged.
 5. **Check the demo:** run `curl -s "<project URL>/functions/v1/demo" -H "apikey: <anon key>"`, using the public values from `common.js`. Every city in the reply has a `sea` key, which is `null` until a sea row exists. The reply may be cached for up to 10 minutes after the redeploy.
@@ -190,7 +183,15 @@ Do these in order, by hand. The frontend works before, between and after them.
 8. **Check collection:** run `select c.name, s.local_date, s.slot, s.sea_surface_temperature_c, s.grid_distance_km from sea_temperature s join cities c on c.id = s.city_id order by s.fetched_at desc limit 10;`.
    - It should show a value for coastal cities and null for inland ones, and the collect reply should have `sea_inserted` > 0.
    - Rows appear only at each city's next 12am or 12pm local run, which can be up to 12 hours away. Calling `collect` by hand fills only slots that are due, so it doesn't help sooner.
-9. **Resume the build:** in a Claude Code session, paste `Approve spec 0020 from branch spec/0020-sea-temperature-history and build it`.
+9. **Check that a user sees only followed cities.** Run this once step 8 shows rows for a city you don't follow. To get such rows, have a second account follow another city first. It must return 0.
+   ```sql
+   begin; set local role authenticated;
+   select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+   select count(*) from public.sea_temperature s
+     where not exists (select 1 from public.user_cities uc where uc.city_id = s.city_id and uc.user_id = '<uid>');
+   rollback;
+   ```
+10. **Resume the build:** in a Claude Code session, paste `Approve spec 0020 from branch spec/0020-sea-temperature-history and build it`.
 
 ## Acceptance criteria
 
@@ -198,7 +199,7 @@ Do these in order, by hand. The frontend works before, between and after them.
    - `0009_sea_temperature.sql` creates `sea_temperature` with `unique (city_id, local_date, slot)` and RLS enabled.
    - Its select policy checks `user_cities.user_id = auth.uid()`.
    - It creates `latest_sea_temperature` with `security_invoker = true`, leaving out null SST rows.
-   - Every block in Backend step 2 gives its expected result.
+   - Every block in Backend steps 2 and 9 gives its expected result.
 2. **Parsing (Deno):**
    - `marineUrl` asks for `sea_surface_temperature,wave_height` with `timezone=UTC`.
    - From `open-meteo-marine.json`, `parseMarine` returns the SST, the wave height, a distance under 25 and a UTC `observed_at`.
