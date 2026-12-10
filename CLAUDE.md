@@ -33,6 +33,7 @@ The `pages` GitHub Actions workflow deploys the frontend on every push to `main`
 - The Supabase project URL and anon key may be committed (they are public by design, and RLS protects the data). The service-role key and any other secret must never be committed. They live only in Supabase secrets.
 - Every table has RLS enabled, with policies limited to `auth.uid()`.
 - Local preview: `python3 -m http.server 8000` (the `site` entry in `.claude/launch.json`); the tests also show at http://localhost:8000/tests/.
+- Edge Functions: Claude deploys them from the owner's Mac with the Supabase CLI (owner decision 2026-12-10), after the release that changed them: `supabase functions deploy <name> --use-api --remote=fwgrmuchypcbhjzrifml --yes`, then checks the function answers. `supabase/config.toml` keeps `verify_jwt = false` for every function. Migrations and secrets stay with the owner (SQL Editor and dashboard). Cloud sessions can't deploy.
 - `tests/run.sh` must print `RESULT: PASS` before anything merges. A hook enforces this on pushes to `main`.
 - Never force-push (a hook blocks it). If a push asks for a login, stop and ask the owner.
 
