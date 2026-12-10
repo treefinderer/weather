@@ -40,6 +40,18 @@ curl -s "https://treefinderer.github.io/weather/<file>?v=<short hash>" | grep -c
 Poll in the background, for example every 30 seconds for up to 15 minutes. Don't use foreground sleeps. If the change doesn't show up, check the runs list:
 `curl -s "https://api.github.com/repos/treefinderer/weather/actions/runs?per_page=3"`. A queued run means GitHub is slow, not that something is broken.
 
+## 3b. Deploy changed Edge Functions
+
+If the release changed anything under `supabase/functions/<name>/` (other than tests or fixtures), deploy each changed function from `main`:
+`supabase functions deploy <name> --use-api --remote=fwgrmuchypcbhjzrifml --yes`.
+The owner asked for this on 2026-12-10, which counts as the confirmation `--yes` stands for.
+Then check it:
+- `supabase functions list --remote=fwgrmuchypcbhjzrifml` shows a new version with `verify_jwt` false.
+- A request without credentials gets the expected refusal (for example 401 from `collect` or `notify`), not a 5xx. Use `/usr/bin/curl`, because Anaconda's curl fails on TLS.
+
+If a migration has to run first, don't deploy. Give the owner the SQL and deploy once they confirm it ran.
+If the CLI says it isn't logged in, ask the owner to run `supabase login`.
+
 ## 4. Clean up
 
 `git branch -d feature/NNNN-slug`, then `git push origin --delete feature/NNNN-slug`.

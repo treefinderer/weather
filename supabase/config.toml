@@ -1,0 +1,24 @@
+# Supabase CLI settings, used by `supabase functions deploy` (Claude deploys Edge Functions from the owner's Mac).
+# Every function runs with JWT verification off: each checks its own secret header or is public on purpose
+# (see supabase/README.md). Keeping it here means a CLI deploy can never turn JWT verification back on.
+# No secrets belong in this file.
+
+project_id = "fwgrmuchypcbhjzrifml"
+
+[functions.collect]
+verify_jwt = false
+
+[functions.notify]
+verify_jwt = false
+
+[functions.unsubscribe]
+verify_jwt = false
+
+[functions.webcams]
+verify_jwt = false
+
+[functions.chat]
+verify_jwt = false
+
+[functions.demo]
+verify_jwt = false
