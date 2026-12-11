@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11
+
+- Daylight in History: a Daylight chart shows the hours of daylight for each day of the chosen period, marks the shortest and longest days, and says how much the latest day changed since the day before. Works with Compare and handles polar day and night. Computed in the browser from the city's latitude. ([spec 0020](docs/specs/0020-daylight-hours.md), [issue #6](https://github.com/treefinderer/weather/issues/6))
+
 ## 2026-12-09
 
 - Digest emails: the daily digest now shows air quality, UV (Day only) and pollen (when there is some) with the site's bands, the temperature change from the day before, and a View history link per city; the weekly digest adds the air quality peak and highest UV. Needs a redeployed `notify` function; weather only until the air quality data exists. ([spec 0019](docs/specs/0019-digest-refresh.md))
