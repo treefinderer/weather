@@ -20,7 +20,10 @@ On a city's History page, a "Daylight" chart shows how many hours of daylight ea
 
 In:
 - **Card:** a new `section.chart-card#history-daylight-card`, with `h3#history-daylight-title` "Daylight", an `aria-hidden` legend `#history-daylight-legend`, a summary line `p#history-daylight-summary`, and `canvas#history-daylight-chart` (`role="img"`) in a `.chart-box`. It is the last card inside `.history-charts`, after `#history-avg-card`.
-- **Computation:** a pure function `Wx.daylight(lat, isoDate)` that returns hours as a number from 0 to 24 (see *Method*). It lives in `history.js`, or in `common.js` if the developer prefers, and is published on `Wx` so tests can call it.
+- **Computation:** three pure functions, published on `Wx` so tests can call them. They live in `history.js`, or in `common.js` if the developer prefers. See *Method*.
+  - `Wx.dayOfYear(isoDate)` returns the day of year.
+  - `Wx.daylight(lat, isoDate)` returns hours as a number from 0 to 24, or `null`.
+  - `Wx.fmtDaylight(hours)` returns the "Hh MMm" text.
 - **Latitude in the browser:** this is already available, so this spec doesn't need to stop.
   - **Main city:** `history.js` already loads `lat` for the city on show, for signed-in users (`cities` select) and in demo mode (`Wx.demo.cities`).
   - **Compare city:** `Wx.followed` (spec 0018) leaves `lat` out today, although `cities.js` holds it.
@@ -42,10 +45,10 @@ Out:
 ## Behavior
 
 **Method** (deterministic, so tests can check known values)
-- **Day of year:** `n` is the day of year (1 to 365, or 366 in a leap year) of the ISO date.
+- **Day of year:** `n = Wx.dayOfYear(isoDate)`, from 1 to 365, or 366 in a leap year.
   - It is computed from the date's parts with `Date.UTC`, for example `(Date.UTC(y, m − 1, d) − Date.UTC(y, 0, 1)) / 864e5 + 1`. Local-time getters are never used.
   - Dates are the History period's city-local dates, so no timezone or clock is involved.
-  - For example, `2026-01-01` gives `n = 1`, and `2028-12-31` gives `n = 366`.
+  - For example, `2026-01-01` gives 1, `2026-12-31` gives 365, and `2028-12-31` gives 366.
 - **Fractional year:** `γ = 2π / Y × (n − 1)`, where `Y` is 365, or 366 in a leap year. This is the value at local noon.
 - **Declination** (Spencer, 1971), in radians:
   `δ = 0.006918 − 0.399912 cos γ + 0.070257 sin γ − 0.006758 cos 2γ + 0.000907 sin 2γ − 0.002697 cos 3γ + 0.00148 sin 3γ`
@@ -55,7 +58,9 @@ Out:
   - Otherwise, daylight is `24 × acos(x) / π` hours.
 - **Bad latitude:** a latitude that isn't a finite number from −90 to 90 gives `null`.
 - **Formatting:**
-  - **Duration:** whole minutes, rounded, shown as "Hh MMm", for example "18h 50m", "6h 05m", "0h 00m" or "24h 00m". When the minutes round to 60, they carry into the hour, so 23h 59.6m shows as "24h 00m".
+  - **Duration:** `Wx.fmtDaylight(hours)` rounds to whole minutes and shows "Hh MMm", for example "18h 50m", "6h 05m", "0h 00m" or "24h 00m".
+    - When the minutes round to 60, they carry into the hour, so 23h 59.6m shows as "24h 00m".
+    - Every duration on the card, in tooltips and in the `aria-label` uses this function.
   - **Change:** the difference in seconds, rounded, with a sign: "+2 min 13 s", "−48 s" (U+2212 minus) or "No change".
 
 **Daylight chart**
@@ -71,12 +76,15 @@ Out:
 - **Axes:**
   - The y-axis runs from 0 to 24, with ticks every 6 hours, labelled "0h", "6h", "12h", "18h" and "24h".
   - Tooltips show the date and the duration, for example "Jun 21: 18h 50m".
-- **Canvas label:** the canvas `aria-label` gives the range, for example "Daylight: shortest 5h 54m on Dec 22, longest 6h 32m on Dec 1." for Dec 1–22 at 59.91°. When every day is the same, it reads "Daylight: 24h 00m every day."
+- **Canvas label:** the canvas `aria-label` gives the range. For example, for Dec 1–22 at 59.91° it reads "Daylight: shortest 5h 54m on Dec 22, longest 6h 32m on Dec 1." When every day is the same, it reads "Daylight: 24h 00m every day."
 
 **Summary line** (`#history-daylight-summary`, plain text, not a live region)
 - **Days compared:** it compares the latest day in the period (`range.to`) with the day before it. The day before is computed even when it falls outside the period, for example on a one-day custom range.
 - **Text:** "<Latest date>: <duration>, <change> since <day-before date>". For example, at 59.91° it reads "Dec 11: 6h 05m, −2 min 3 s since Dec 10". With no change, it reads "…, no change since Dec 10".
-- **Polar day or night:** when the latest day is exactly 24 h (polar day), " (sun doesn't set)" follows the duration. When it is exactly 0 h (polar night), " (sun doesn't rise)" follows it. A value that only rounds to "24h 00m" or "0h 00m" gets no note.
+- **Polar day or night:**
+  - When the latest day is exactly 24 h (polar day), " (sun doesn't set)" follows the duration.
+  - When it is exactly 0 h (polar night), " (sun doesn't rise)" follows it.
+  - A value that only rounds to "24h 00m" or "0h 00m" gets no note.
 - **Then:** "Shortest: <date>, <duration> · Longest: <date>, <duration>". This part is left out when every day is the same.
 - **Compare city:** with a compare city, a second sentence covers it the same way, starting with its short name, for example "Oslo: 6h 05m, −2 min 3 s since Dec 10."
 
@@ -114,10 +122,12 @@ Out:
 
    The same inputs always give the same output, whatever the browser's time zone.
 3. **Edges:**
-   - `Wx.daylight(69.65, "2026-06-21")` is exactly 24, and `Wx.daylight(69.65, "2026-12-21")` is exactly 0.
-   - `Wx.daylight(null, "2026-06-21")` and `Wx.daylight(95, "2026-06-21")` are `null`.
-   - `2028-12-31` is treated as day 366 of a 366-day year, so its value is within 1 minute of `2026-12-31`'s at the same latitude.
-   - A value of 23h 59.6m formats as "24h 00m".
+   - **Polar values:** `Wx.daylight(69.65, "2026-06-21")` is exactly 24, and `Wx.daylight(69.65, "2026-12-21")` is exactly 0.
+   - **Bad latitude:** `Wx.daylight(null, "2026-06-21")` and `Wx.daylight(95, "2026-06-21")` are `null`.
+   - **Leap year:**
+     - `Wx.dayOfYear("2028-12-31") === 366` and `Wx.dayOfYear("2026-12-31") === 365`.
+     - At latitude 59.91, `Wx.daylight` for `2028-12-30` and for `2028-12-31` are both numbers (not NaN), and they differ.
+   - **Rounding:** `Wx.fmtDaylight(23 + 59.6 / 60)` returns "24h 00m", and `Wx.fmtDaylight(6 + 5 / 60)` returns "6h 05m".
 4. **Card and dates:**
    - With `#history/5/7d/avg` and readings present, `#history-daylight-card` is the last chart card, after `#history-avg-card`, with the title "Daylight".
    - Its chart has 7 points labelled with the period's dates, oldest first.
@@ -131,8 +141,8 @@ Out:
    - The summary names both dates and durations.
    - For `2026-12-01..2026-12-22`, the `aria-label` reads "Daylight: shortest 5h 54m on Dec 22, longest 6h 32m on Dec 1."
 7. **Polar periods:**
-   - For a city at latitude 78.2 on `2026-06-20..2026-06-26`, every point is 24, and neither the "Shortest day" nor the "Longest day" dataset exists. The summary includes "(sun doesn't set)" and "no change", and the `aria-label` reads "Daylight: 24h 00m every day."
-   - On `2026-12-20..2026-12-26`, every point is 0, and the summary includes "(sun doesn't rise)".
+   - **Polar day:** for a city at latitude 78.2 on `2026-06-20..2026-06-26`, every point is 24, and neither the "Shortest day" nor the "Longest day" dataset exists. The summary includes "(sun doesn't set)" and "no change", and the `aria-label` reads "Daylight: 24h 00m every day."
+   - **Polar night:** for a city at latitude 78.2 on `2026-12-20..2026-12-26`, every point is 0, and the summary includes "(sun doesn't rise)".
 8. **Compare:** with Oslo (id 7, lat 59.91) set as the compare city for city 5:
    - The chart has a dataset "Oslo · Daylight" with `borderColor` equal to the computed `--chart-compare` and `borderDash` `[2, 3]`.
    - The main line is labelled "<main> · Daylight".
@@ -140,7 +150,8 @@ Out:
    - All of this holds even when Oslo's readings request fails.
    - With no compare city, there is no compare dataset and the label is "Daylight". `Wx.followed` entries include `lat`.
    - **Southern hemisphere:** with Sydney (lat −33.87) as the main city, Oslo as the compare city and the range `2026-01-01..2026-12-31`:
-     - the "Shortest day" mark falls in June and the "Longest day" mark in December
+     - the "Shortest day" mark is on Jun 22 (9h 54m)
+     - the "Longest day" mark is on Dec 22 (14h 24m)
      - no mark is drawn for Oslo
 9. **Independent of Source and unit:** switching the Source radio or °C/°F leaves every daylight value unchanged and makes no Supabase call.
 10. **States:**
