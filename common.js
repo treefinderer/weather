@@ -218,6 +218,38 @@
         return (rows || []).some(r => r && p.TYPES.some(([t]) => p.on(r[p.col(t)])));
       }
     },
+    // Daylight (spec 0020), worked out from a latitude and a city-local "YYYY-MM-DD" date only, so no time zone applies.
+    // The day of year: 1 to 365, or 366 in a leap year; null for a bad date.
+    dayOfYear(iso) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+      if (!m) return null;
+      const t = Date.UTC(+m[1], m[2] - 1, +m[3]);
+      if (new Date(t).toISOString().slice(0, 10) !== iso) return null;
+      return Math.round((t - Date.UTC(+m[1], 0, 1)) / 864e5) + 1;
+    },
+    // Hours of daylight, 0 to 24, with the sun's centre 0.833° below the horizon and Spencer's (1971) declination at local
+    // noon. Exactly 0 in polar night and 24 in polar day; null for a latitude that isn't a number from -90 to 90 or a bad date.
+    daylight(lat, iso) {
+      const phiDeg = typeof lat === "number" ? lat : typeof lat === "string" && lat.trim() !== "" ? Number(lat) : NaN;
+      const n = window.Wx.dayOfYear(iso);
+      if (!isFinite(phiDeg) || phiDeg < -90 || phiDeg > 90 || n === null) return null;
+      const y = +iso.slice(0, 4);
+      const days = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365;
+      const g = 2 * Math.PI / days * (n - 1);
+      const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) +
+        0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+      const rad = Math.PI / 180, phi = phiDeg * rad;
+      const x = (Math.sin(-0.833 * rad) - Math.sin(phi) * Math.sin(decl)) / (Math.cos(phi) * Math.cos(decl));
+      if (x >= 1) return 0;
+      if (x <= -1) return 24;
+      return 24 * Math.acos(x) / Math.PI;
+    },
+    // Hours as "6h 05m", to the nearest minute (23h 59.6m is "24h 00m"); missing values show "–".
+    fmtDaylight(hours) {
+      if (hours == null || !isFinite(hours)) return NONE;
+      const total = Math.round(Number(hours) * 60);
+      return Math.floor(total / 60) + "h " + String(total % 60).padStart(2, "0") + "m";
+    },
     // A readable label for an Open-Meteo WMO code or a MET Norway symbol code; null or unknown codes give "–".
     condition(code) {
       if (code == null) return NONE;
