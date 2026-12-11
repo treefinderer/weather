@@ -2,11 +2,11 @@
 // graph, period averages and summary tiles, in the user's unit (specs 0003 and 0007), with a satellite picture viewer linked
 // to the graph and the table (spec 0009), air quality columns, chart and peak tile (spec 0015), and a UV and pollen
 // chart and peak tile from the same air rows (spec 0016), and a second followed city drawn over the first with a
-// Difference tile (spec 0018).
+// Difference tile (spec 0018), and a Daylight chart worked out from the cities' latitudes (spec 0020).
 // Opened by #history/<cityId>/<period>/<source>[/<compareId>] hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
 // each period from Wx.demo.history (the demo Edge Function), never from Supabase.
-// Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen and
-// Wx.followed (cities.js), plus the global Chart (Chart.js 4).
+// Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen,
+// Wx.daylight, Wx.fmtDaylight and Wx.followed (cities.js), plus the global Chart (Chart.js 4).
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -144,7 +144,7 @@
     const src = demoOn ? Wx.demo && Wx.demo.cities : Wx.followed;
     if (!Array.isArray(src)) return null;
     return src.filter(c => c && Number.isSafeInteger(Number(c.id))).map(c => ({ id: Number(c.id), name: String(c.name || ""),
-      admin1: c.admin1 || "", country: c.country || "", timezone: c.timezone || "UTC" }));
+      admin1: c.admin1 || "", country: c.country || "", timezone: c.timezone || "UTC", lat: c.lat }));
   }
   // A hash's compare part as a city id, or null to drop it: not all digits, the city on show, or not in the list. While
   // the list loads a well-formed part is kept; after the load failed it is dropped.
@@ -992,7 +992,8 @@
   function colors() {
     const css = getComputedStyle(document.documentElement);
     const v = name => css.getPropertyValue(name).trim();
-    return { day: v("--chart-day"), night: v("--chart-night"), compare: v("--chart-compare"), grid: v("--chart-grid"), text: v("--chart-text"), pick: v("--pick"),
+    return { day: v("--chart-day"), night: v("--chart-night"), compare: v("--chart-compare"), daylight: v("--chart-daylight"),
+      surface: v("--surface"), grid: v("--chart-grid"), text: v("--chart-text"), pick: v("--pick"),
       alder: v("--chart-night"), birch: v("--aqi-extremely-poor"), grass: v("--ok") };
   }
   // The temperature chart's selected point as { dataset, index } in its data (day is dataset 0, night 1), or null.
@@ -1152,6 +1153,7 @@
     setHidden($("history-avg-card"), !usable || len <= 31);
     setHidden($("history-air-card"), !usable || airStatus() !== "ready");
     setHidden($("history-uvp-card"), !usable || !uvpReady());
+    setHidden($("history-daylight-card"), !usable || Wx.daylight(city.lat, range.to) === null);
     if (!usable) return;
     const c = colors();
     try {
@@ -1174,6 +1176,7 @@
       const air = other && other.air && other.g ? { main, name: other.label, g: other.g } : null;
       if (airStatus() === "ready") airChart(g, dates, c, air);
       if (uvpReady()) uvpChart(g, dates, c, air);
+      if (Wx.daylight(city.lat, range.to) !== null) daylightChart(c);
 
       // Period averages: weeks from Monday up to 120 days, calendar months beyond, over the whole period.
       if (len > 31) {
@@ -1202,6 +1205,7 @@
       setHidden($("history-avg-card"), true);
       setHidden($("history-air-card"), true);
       setHidden($("history-uvp-card"), true);
+      setHidden($("history-daylight-card"), true);
     }
   }
   // The air quality chart (spec 0015): day and night European AQI over the table's dates, y from 0 with grid lines on
@@ -1242,6 +1246,91 @@
     draw($("history-air-chart"), config, "European AQI, " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) +
       ". Day " + spread(day) + ", night " + spread(night) + "." +
       (cmpAir ? compareSentence(cmpAir.name, cmpAir.day, cmpAir.night, Wx.aqi.fmt) : ""));
+  }
+
+  // The Daylight chart (spec 0020): the hours of daylight on every date of the period, oldest first, from the city's
+  // latitude alone, so the source, the unit and the readings never change it. The shortest and longest days (the newest on
+  // a tie) are marked unless every day is the same. A compare city with a latitude gets a dashed line, never marked.
+  function daylightChart(c) {
+    const dates = [];
+    for (let d = range.from; d <= range.to; d = addDays(d, 1)) dates.push(d);
+    const hours = lat => dates.map(d => Wx.daylight(lat, d));
+    const main = hours(city.lat), ext = extremes(main);
+    const other = compareCity();
+    const cmpOn = !!other && Wx.daylight(other.lat, range.to) !== null;
+    const cmpName = cmpOn ? shortName(other) : "";
+    const cmpData = cmpOn ? hours(other.lat) : null;
+    const label = cmpOn ? shortName(city) + " · Daylight" : "Daylight";
+    // Marks draw on top (the lowest order), then the main line, then the compare line underneath.
+    const line = (name, data, color, dash, order) => ({ label: name, data, borderColor: color, backgroundColor: color, borderWidth: 2.5,
+      borderDash: dash, pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 8, spanGaps: false, tension: 0, order });
+    const mark = (name, at, style) => ({ label: name, data: main.map((v, i) => (i === at ? v : null)), showLine: false, wxMark: true,
+      borderColor: c.daylight, backgroundColor: c.daylight, pointBorderColor: c.surface, pointHoverBorderColor: c.surface,
+      pointBorderWidth: 2, pointHoverBorderWidth: 2, pointStyle: style, pointRadius: 6, pointHoverRadius: 7, pointHitRadius: 8, order: 0 });
+    const datasets = [line(label, main, c.daylight, [], 1)];
+    const items = [["daylight", label]];
+    if (ext.differ) {
+      datasets.push(mark("Shortest day", ext.min, "rectRot"), mark("Longest day", ext.max, "triangle"));
+      items.push(["shortest", "Shortest day"], ["longest", "Longest day"]);
+    }
+    if (cmpOn) {
+      datasets.push(line(cmpName + " · Daylight", cmpData, c.compare, [2, 3], 2));
+      items.push(["compare-daylight", cmpName + " · Daylight"]);
+    }
+    setLegend($("history-daylight-legend"), items);
+    // "Dec 11: 6h 05m, −2 min 3 s since Dec 10. Shortest: Dec 11, 6h 05m · Longest: Dec 1, 6h 32m. Oslo: …"
+    const at = i => Wx.fmt.day(dates[i]) + ", " + Wx.fmtDaylight(main[i]);
+    let text = Wx.fmt.day(range.to) + ": " + daylightDay(city.lat) + ".";
+    if (ext.differ) text += " Shortest: " + at(ext.min) + " · Longest: " + at(ext.max) + ".";
+    if (cmpOn) text += " " + cmpName + ": " + daylightDay(other.lat) + ".";
+    $("history-daylight-summary").textContent = text;
+    const font = { family: getComputedStyle(document.body).fontFamily, size: 12 };
+    const ticks = extra => Object.assign({ color: c.text, font }, extra);
+    const config = {
+      type: "line",
+      data: { labels: dates.map(Wx.fmt.day), datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          // "Jun 21: 18h 50m"; with a compare city the date is the title and each line is named: "Oslo · Daylight: 18h 50m".
+          tooltip: { usePointStyle: true, borderColor: c.grid, borderWidth: 1, padding: 10, boxPadding: 4,
+            filter: item => item.raw != null,
+            callbacks: {
+              title: list => (cmpOn && list.length ? list[0].label : ""),
+              label: ctx => (ctx.dataset.wxMark ? ctx.dataset.label
+                : (cmpOn ? ctx.dataset.label : ctx.label) + ": " + Wx.fmtDaylight(ctx.parsed.y))
+            } }
+        },
+        scales: {
+          x: { grid: { display: false }, border: { color: c.grid }, ticks: ticks({ autoSkip: true, autoSkipPadding: 16, maxRotation: 0 }) },
+          y: { min: 0, max: 24, grid: { color: c.grid }, border: { display: false }, ticks: ticks({ padding: 8, stepSize: 6, callback: v => v + "h" }) }
+        }
+      }
+    };
+    // "Daylight: shortest 5h 54m on Dec 22, longest 6h 32m on Dec 1." or "Daylight: 24h 00m every day."
+    const spread = (vals, e) => (e.differ ? "shortest " + Wx.fmtDaylight(vals[e.min]) + " on " + Wx.fmt.day(dates[e.min]) +
+      ", longest " + Wx.fmtDaylight(vals[e.max]) + " on " + Wx.fmt.day(dates[e.max]) : Wx.fmtDaylight(vals[0]) + " every day");
+    draw($("history-daylight-chart"), config, "Daylight: " + spread(main, ext) + "." +
+      (cmpOn ? " " + cmpName + ": " + spread(cmpData, extremes(cmpData)) + "." : ""));
+  }
+  // The indexes of the lowest and highest values, the later one on a tie, and whether they differ.
+  function extremes(vals) {
+    let min = 0, max = 0;
+    vals.forEach((v, i) => { if (v <= vals[min]) min = i; if (v >= vals[max]) max = i; });
+    return { min, max, differ: vals[min] !== vals[max] };
+  }
+  // The period's last day against the day before it (even when that is outside the period) at one latitude:
+  // "6h 05m, −2 min 3 s since Dec 10", with a note when the sun doesn't set or rise at all.
+  function daylightDay(lat) {
+    const prev = addDays(range.to, -1);
+    const now = Wx.daylight(lat, range.to);
+    const s = Math.round((now - Wx.daylight(lat, prev)) * 3600);
+    const a = Math.abs(s), min = Math.floor(a / 60), sec = a % 60;
+    const change = !s ? "no change" : (s < 0 ? "−" : "+") + (min ? min + " min" + (sec ? " " + sec + " s" : "") : sec + " s");
+    const note = now === 24 ? " (sun doesn't set)" : now === 0 ? " (sun doesn't rise)" : "";
+    return Wx.fmtDaylight(now) + note + ", " + change + " since " + Wx.fmt.day(prev);
   }
 
   // The UV and pollen chart (spec 0016): the 12pm UV on the left axis and each shown pollen type's daily higher value on

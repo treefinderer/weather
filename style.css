@@ -22,6 +22,7 @@
   --chart-day: #c2410c;
   --chart-night: #3b5bdb;
   --chart-compare: #0f766e;
+  --chart-daylight: #a16207;
   --chart-grid: #e5e5ea;
   --chart-text: #6e6e73;
   --seg-track: #e8e8ed;
@@ -67,6 +68,7 @@
     --chart-day: #ffa94d;
     --chart-night: #91a7ff;
     --chart-compare: #2dd4bf;
+    --chart-daylight: #fcd34d;
     --chart-grid: #38383a;
     --chart-text: #a1a1a6;
   --seg-track: #1c1c1e;
@@ -111,6 +113,7 @@
   --chart-day: #ffa94d;
   --chart-night: #91a7ff;
   --chart-compare: #2dd4bf;
+  --chart-daylight: #fcd34d;
   --chart-grid: #38383a;
   --chart-text: #a1a1a6;
   --seg-track: #1c1c1e;
@@ -502,6 +505,12 @@ form .link { display: block; margin-bottom: 12px; }
 #history-temp-chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 8px; }
 #history-temp-hint { margin: 12px 0 0; }
 #history-air-card .chart-box, #history-uvp-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
+.legend-daylight .legend-glyph::before { background: var(--chart-daylight); }
+.legend-daylight .legend-glyph::after, .legend-compare-daylight .legend-glyph::after, .legend-shortest .legend-glyph::before, .legend-longest .legend-glyph::before { display: none; }
+.legend-shortest .legend-glyph::after { background: var(--chart-daylight); border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
+.legend-longest .legend-glyph::after { width: 8px; height: 7px; background: var(--chart-daylight); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.legend-compare-daylight .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 2px, transparent 2px 5px); }
+#history-daylight-summary { max-width: 60em; margin: -4px 0 16px; color: var(--text); font-size: 15px; font-weight: 400; line-height: 1.45; letter-spacing: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .chart-empty { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.4; letter-spacing: 0; }
 .chart-card.pic-card { padding: 20px; }
 #screen-history .pic-card h3 { margin-bottom: 16px; }
@@ -511,7 +520,7 @@ form .link { display: block; margin-bottom: 12px; }
 .pic-label { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (min-width: 900px) {
   .history-charts { grid-template-columns: minmax(0, 1fr) 360px; align-items: stretch; }
-  #history-charts-msg, #history-air-card, #history-uvp-card, #history-avg-card { grid-column: 1 / -1; }
+  #history-charts-msg, #history-air-card, #history-uvp-card, #history-avg-card, #history-daylight-card { grid-column: 1 / -1; }
   #history-temp-card { display: flex; flex-direction: column; }
   #history-temp-card .chart-box { flex: 1 1 auto; height: auto; min-height: clamp(240px, 12vw + 192px, 320px); }
   #history-temp-card[hidden] + .pic-card { grid-column: 1 / -1; width: 100%; max-width: 480px; }

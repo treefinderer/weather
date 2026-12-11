@@ -437,7 +437,8 @@
   // Publishes the followed list (spec 0018): Wx.followed is null until a list has loaded, and Wx.followedFailed is true
   // only after a failed load.
   function publish(list, failed) {
-    Wx.followed = list ? list.map(c => ({ id: c.id, name: c.name, admin1: c.admin1, country: c.country, timezone: c.timezone })) : null;
+    Wx.followed = list ? list.map(c => ({ id: c.id, name: c.name, admin1: c.admin1, country: c.country, timezone: c.timezone,
+      lat: c.lat })) : null;
     Wx.followedFailed = !!failed;
     document.dispatchEvent(new Event("wx-followed"));
   }
