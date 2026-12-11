@@ -3806,9 +3806,226 @@
     eq("12 no console error", mock.errors.join("|"), "");
   }
 
+  // Daylight hours (spec 0020): Wx.daylight / dayOfYear / fmtDaylight, and History's Daylight card. Supabase and the demo
+  // endpoint are mocked; the clock is fixed at 2026-12-31 and every city has a latitude.
+  async function daylightHours() {
+    const U = { id: "u1", email: "ann@example.com" };
+    const CITY = (id, name, lat, tz) => ({ id, name, admin1: "Region", country: "Country", lat, lon: 10, timezone: tz || "Europe/Oslo" });
+    const MAIN = CITY(5, "Oslo", 59.91), OTHER = CITY(7, "Bergen", 60.39);
+    const css = await (await fetch("../style.css", { cache: "no-store" })).text();
+    const settle = () => wait(150);
+    const visible = e => !!e && e.getClientRects().length > 0;
+    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const cityOf = chain => { const a = ops(chain, "eq").find(x => x[0] === "city_id" || x[0] === "id"); return a && a[1]; };
+    // Day readings on the last two dates of the asked range only, so most dates have none.
+    const rowsFor = chain => {
+      const to = ops(chain, "lte")[0][1], from = ops(chain, "gte")[0][1];
+      const day = d => new Date(Date.parse(to + "T00:00:00Z") - d * 864e5).toISOString().slice(0, 10);
+      return [0, 1].map(k => day(k)).filter(d => d >= from).map(d => ({ city_id: cityOf(chain), source: "open-meteo", slot: "day", local_date: d,
+        temperature_c: 5, feels_like_c: null, humidity_pct: 60, wind_speed_ms: 5, precipitation_mm: 0, weather_code: null }));
+    };
+    // o: cities (followed; the first is city 5), readings (a reply to give city 5's readings), width.
+    const open = async (hash, o) => {
+      o = o || {};
+      const cities = o.cities || [MAIN, OTHER];
+      clock.now = Date.UTC(2026, 11, 31, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+      sb.replies["user_cities.select"] = { data: cities.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: c })), error: null };
+      sb.replies["cities.select"] = o.city !== undefined ? { data: o.city, error: null } : chain => ({ data: cities.find(c => c.id === cityOf(chain)) || null, error: null });
+      sb.replies["readings.select"] = chain => (o.readings && cityOf(chain) === 5 ? (typeof o.readings === "function" ? o.readings(chain) : o.readings) : pages(rowsFor(chain))(chain));
+      sb.replies["city_pictures.select"] = { data: [], error: null };
+      sb.replies["storage.createSignedUrls"] = paths => ({ data: paths.map(p => ({ path: p, signedUrl: PIXEL + "#" + p, error: null })), error: null });
+      mock.errors.length = 0;
+      await loadPage(o.width || 1280);
+      sb.calls = []; chart.made = [];
+      if (hash) { win.location.hash = hash; await settle(); }
+    };
+    const fire = (el, type) => el.dispatchEvent(new win.Event(type, { bubbles: true }));
+    const change = sel => { const e = doc.querySelector(sel); e.checked = true; fire(e, "change"); };
+    const DL = "history-daylight-chart", TEMP = "history-temp-chart";
+    const chartOf = id => liveCharts().find(c => c.canvas.id === id);
+    const ds = () => chartOf(DL).config.data.datasets;
+    const dsOf = name => ds().find(d => d.label === name);
+    const markDate = name => { const d = dsOf(name); const i = d.data.findIndex(v => v != null); return d.data.filter(v => v != null).length === 1 ? chartOf(DL).config.data.labels[i] : null; };
+    const summary = () => $("history-daylight-summary").textContent;
+    const card = () => $("history-daylight-card");
+    const min = (lat, d) => win.Wx.daylight(lat, d) * 60;
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+    // --- 2 and 3. Pure functions ---
+    await loadPage(1280);
+    const Wx = win.Wx;
+    ok("2 Oslo 21 Jun: 18h 50m", near(min(59.91273, "2026-06-21"), 18 * 60 + 50, 3), Wx.fmtDaylight(Wx.daylight(59.91273, "2026-06-21")));
+    ok("2 Oslo 21 Dec: 5h 54m", near(min(59.91273, "2026-12-21"), 5 * 60 + 54, 3), Wx.fmtDaylight(Wx.daylight(59.91273, "2026-12-21")));
+    ok("2 Sydney 21 Jun: 9h 54m", near(min(-33.87, "2026-06-21"), 9 * 60 + 54, 3), Wx.fmtDaylight(Wx.daylight(-33.87, "2026-06-21")));
+    let eqMin = 1e9, eqMax = 0, d0 = Date.UTC(2026, 0, 1);
+    for (let i = 0; i < 365; i++) { const v = Wx.daylight(0, new Date(d0 + i * 864e5).toISOString().slice(0, 10)) * 60; eqMin = Math.min(eqMin, v); eqMax = Math.max(eqMax, v); }
+    ok("2 the equator is 12h 06m to 12h 08m all of 2026", eqMin >= 12 * 60 + 6 - 0.5 && eqMax <= 12 * 60 + 8 + 0.5, eqMin + " to " + eqMax);
+    eq("2 the same input gives the same output", Wx.daylight(59.91273, "2026-06-21"), Wx.daylight(59.91273, "2026-06-21"));
+    eq("3 polar day is exactly 24", Wx.daylight(69.65, "2026-06-21"), 24);
+    eq("3 polar night is exactly 0", Wx.daylight(69.65, "2026-12-21"), 0);
+    eq("3 a null latitude gives null", Wx.daylight(null, "2026-06-21"), null);
+    eq("3 a latitude of 95 gives null", Wx.daylight(95, "2026-06-21"), null);
+    eq("3 day of year, 1 Jan", Wx.dayOfYear("2026-01-01"), 1);
+    eq("3 day of year, 31 Dec 2026", Wx.dayOfYear("2026-12-31"), 365);
+    eq("3 day of year, 31 Dec 2028 (leap)", Wx.dayOfYear("2028-12-31"), 366);
+    const l30 = Wx.daylight(59.91, "2028-12-30"), l31 = Wx.daylight(59.91, "2028-12-31");
+    ok("3 leap year: both last days are numbers and differ", typeof l30 === "number" && typeof l31 === "number" && !isNaN(l30) && !isNaN(l31) && l30 !== l31, l30 + " / " + l31);
+    eq("3 23h 59.6m rounds up to 24h 00m", Wx.fmtDaylight(23 + 59.6 / 60), "24h 00m");
+    eq("3 6h 05m", Wx.fmtDaylight(6 + 5 / 60), "6h 05m");
+    eq("3 0h 00m", Wx.fmtDaylight(0), "0h 00m");
+
+    // --- 4. Card and dates ---
+    await open("#history/5/7d/avg");
+    ok("4 the card is visible and is the last chart card, after the averages", visible(card()) && card() === doc.querySelector(".history-charts").lastElementChild &&
+      card().previousElementSibling === $("history-avg-card"));
+    eq("4 the title", $("history-daylight-title").textContent.trim(), "Daylight");
+    eq("4 the canvas is an image", $(DL).getAttribute("role"), "img");
+    eq("4 the 7d chart has 7 points, oldest first", chartOf(DL).config.data.labels.join("|"), "Dec 25|Dec 26|Dec 27|Dec 28|Dec 29|Dec 30|Dec 31");
+    eq("4 the legend names the line and the marks", $("history-daylight-legend").textContent, "DaylightShortest dayLongest day");
+    eq("4 the main line has no points and is solid", dsOf("Daylight").pointRadius + "/" + dsOf("Daylight").borderDash.length, "0/0");
+    await open("#history/5/30d/avg");
+    eq("4 30d: 30 points, including dates without readings", chartOf(DL).config.data.labels.length + "/" + chartOf(DL).config.data.datasets[0].data.filter(v => v != null).length, "30/30");
+    eq("4 30d: the y-axis runs 0 to 24 in steps of 6", JSON.stringify([chartOf(DL).config.options.scales.y.min, chartOf(DL).config.options.scales.y.max, chartOf(DL).config.options.scales.y.ticks.stepSize]), "[0,24,6]");
+    eq("4 y tick labels", [0, 6, 12, 18, 24].map(v => chartOf(DL).config.options.scales.y.ticks.callback(v)).join(" "), "0h 6h 12h 18h 24h");
+
+    // --- 5. Summary ---
+    await open("#history/5/2026-12-01..2026-12-11/avg");
+    const dec = (a, b) => Math.round((Wx.daylight(59.91, a) - Wx.daylight(59.91, b)) * 3600);
+    const secs = dec("2026-12-11", "2026-12-10"), m = Math.floor(Math.abs(secs) / 60), s = Math.abs(secs) % 60;
+    eq("5 the summary starts with the latest day and its change", summary().split(". ")[0], "Dec 11: 6h 05m, −2 min 3 s since Dec 10");
+    eq("5 that is the rounded difference in seconds", (secs < 0 ? "−" : "+") + m + " min " + s + " s", "−2 min 3 s");
+    await open("#history/5/2026-12-11..2026-12-11/avg");
+    ok("5 a one-day range still shows the change", summary().startsWith("Dec 11: 6h 05m, −2 min 3 s since Dec 10"), summary());
+    ok("5 and has no Shortest or Longest part, no marks", !/Shortest/.test(summary()) && labelsOf().join("|") === "Daylight", summary());
+    function labelsOf() { return ds().map(d => d.label); }
+    ok("5 the summary is not a live region", !$("history-daylight-summary").closest("[aria-live], [role=status], [role=alert]") && !$("history-daylight-summary").hasAttribute("aria-live"));
+
+    // --- 6. Shortest and longest ---
+    await open("#history/5/2026-12-01..2026-12-31/avg");
+    const dates31 = Array.from({ length: 31 }, (_, i) => "2026-12-" + String(i + 1).padStart(2, "0"));
+    const vals = dates31.map(d => Wx.daylight(59.91, d));
+    let lo = 0, hi = 0; vals.forEach((v, i) => { if (v <= vals[lo]) lo = i; if (v >= vals[hi]) hi = i; });
+    const shortD = dsOf("Shortest day"), longD = dsOf("Longest day");
+    eq("6 Shortest day has one point, on the lowest value", shortD.data.filter(v => v != null).length + "/" + shortD.data.findIndex(v => v != null), "1/" + lo);
+    eq("6 Longest day has one point, on the highest value", longD.data.filter(v => v != null).length + "/" + longD.data.findIndex(v => v != null), "1/" + hi);
+    eq("6 marker shapes", shortD.pointStyle + "/" + longD.pointStyle, "rectRot/triangle");
+    ok("6 the summary names both dates and durations", new RegExp("Shortest: " + chartOf(DL).config.data.labels[lo] + ", " + Wx.fmtDaylight(vals[lo]) + " · Longest: " + chartOf(DL).config.data.labels[hi] + ", " + Wx.fmtDaylight(vals[hi])).test(summary()), summary());
+    await open("#history/5/2026-12-01..2026-12-22/avg");
+    eq("6 the aria-label", $(DL).getAttribute("aria-label"), "Daylight: shortest 5h 54m on Dec 22, longest 6h 32m on Dec 1.");
+
+    // --- 7. Polar periods ---
+    const LYB = CITY(5, "Longyearbyen", 78.2, "Arctic/Longyearbyen");
+    await open("#history/5/2026-06-20..2026-06-26/avg", { cities: [LYB] });
+    eq("7 polar day: every point is 24", ds()[0].data.join(), "24,24,24,24,24,24,24");
+    eq("7 polar day: no Shortest or Longest dataset", labelsOf().join("|"), "Daylight");
+    ok("7 polar day summary", summary().includes("(sun doesn't set)") && summary().includes("no change"), summary());
+    eq("7 polar day aria-label", $(DL).getAttribute("aria-label"), "Daylight: 24h 00m every day.");
+    await open("#history/5/2026-12-20..2026-12-26/avg", { cities: [LYB] });
+    eq("7 polar night: every point is 0", ds()[0].data.join(), "0,0,0,0,0,0,0");
+    ok("7 polar night summary", summary().includes("(sun doesn't rise)"), summary());
+
+    // --- 8. Compare ---
+    const OSLO = CITY(7, "Oslo", 59.91), PAR = CITY(5, "Paris", 48.85, "Europe/Paris");
+    await open("#history/5/7d/avg");
+    eq("8 no compare city: no compare dataset and the plain label", labelsOf().join("|"), "Daylight|Shortest day|Longest day");
+    ok("8 Wx.followed entries include lat", win.Wx.followed.length === 2 && win.Wx.followed.every(c => typeof c.lat === "number"), JSON.stringify(win.Wx.followed));
+    await open("#history/5/7d/avg/7", { cities: [PAR, OSLO] });
+    const tokenNow = () => win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-compare").trim();
+    eq("8 datasets", labelsOf().join("|"), "Paris · Daylight|Shortest day|Longest day|Oslo · Daylight");
+    eq("8 the Oslo line uses --chart-compare and dashes [2, 3]", dsOf("Oslo · Daylight").borderColor + "/" + JSON.stringify(dsOf("Oslo · Daylight").borderDash), tokenNow() + "/[2,3]");
+    ok("8 the summary has an Oslo sentence", / Oslo: \d+h \d\dm, /.test(summary()), summary());
+    ok("8 the legend lists every dataset", ["Paris · Daylight", "Oslo · Daylight"].every(t => $("history-daylight-legend").textContent.includes(t)));
+    ok("8 the marks are the main city's only", [dsOf("Shortest day"), dsOf("Longest day")].every(d => d.data.filter(v => v != null).length === 1));
+    await open("#history/5/7d/avg/7", { cities: [PAR, OSLO] });
+    sb.replies["readings.select"] = chain => (cityOf(chain) === 7 ? { data: null, error: SB_ERR.network } : pages(rowsFor(chain))(chain));
+    win.location.hash = "#history/5/30d/avg/7"; await settle();
+    eq("8 Oslo's readings fail: the compare line is still drawn", labelsOf().join("|"), "Paris · Daylight|Shortest day|Longest day|Oslo · Daylight");
+    ok("8 and the summary keeps the Oslo sentence", / Oslo: /.test(summary()), summary());
+    // A compare city without a valid latitude.
+    await open("#history/5/7d/avg/7", { cities: [PAR, CITY(7, "Oslo", null)] });
+    eq("8 a compare city without lat: plain label, no compare line", labelsOf().join("|"), "Daylight|Shortest day|Longest day");
+    // Southern hemisphere.
+    const SYD = CITY(5, "Sydney", -33.87, "Australia/Sydney");
+    await open("#history/5/2026-01-01..2026-12-31/avg/7", { cities: [SYD, OSLO] });
+    eq("8 Sydney: Shortest day on Jun 22", markDate("Shortest day"), "Jun 22");
+    eq("8 Sydney: Longest day on Dec 22", markDate("Longest day"), "Dec 22");
+    ok("8 Sydney: the durations are 9h 54m and 14h 24m", /Shortest: Jun 22, 9h 54m · Longest: Dec 22, 14h 24m/.test(summary()), summary());
+    eq("8 Sydney: Oslo has no marks, one compare line", ds().filter(d => d.wxMark).length + "/" + ds().filter(d => /Oslo/.test(d.label)).length, "2/1");
+
+    // --- 9. Independent of Source and unit ---
+    await open("#history/5/7d/avg");
+    const before = JSON.stringify(ds().map(d => d.data)), sumBefore = summary();
+    change('#history-source input[value="met-norway"]'); await settle();
+    change('input[name="unit"][value="F"]'); await settle();
+    eq("9 the values are unchanged after a Source and unit change", JSON.stringify(ds().map(d => d.data)), before);
+    eq("9 the summary is unchanged", summary(), sumBefore);
+    change('input[name="unit"][value="C"]'); await settle();
+    sb.calls = [];
+    change('input[name="unit"][value="F"]'); await settle();
+    eq("9 a unit change makes no Supabase read (saving the unit preference is existing behaviour)", sb.calls.filter(c => c.method !== "profiles.upsert").length, 0);
+
+    // --- 10. States ---
+    await open("#history/5/7d/avg", { readings: new Promise(() => {}) });
+    ok("10 hidden while loading", !visible(card()));
+    await open("#history/5/7d/avg", { readings: { data: null, error: SB_ERR.network } });
+    ok("10 hidden on a readings error", !visible(card()));
+    await open("#history/5/7d/avg", { readings: { data: [], error: null } });
+    ok("10 hidden in the empty state", !visible(card()) && visible($("history-empty")));
+    await open("#history/5/7d/avg", { city: null });
+    ok("10 hidden when the city is gone", !visible(card()));
+    await open("#history/5/7d/avg", { cities: [CITY(5, "Oslo", null), OTHER] });
+    ok("10 a null latitude hides only this card", !visible(card()) && $("history-charts-msg").hidden && !!chartOf(TEMP) && visible($("history-temp-card")));
+    chart.loaded = false;
+    await open("#history/5/7d/avg");
+    ok("10 without Chart.js the card is hidden and the message shows", !visible(card()) && !$("history-charts-msg").hidden && visible($("history-charts-msg")));
+    resetChart();
+
+    // --- 11. Demo ---
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    const dread = (date, slot, t) => ({ source: "open-meteo", slot, local_date: date, temperature_c: t, feels_like_c: t - 2, humidity_pct: 70, wind_speed_ms: 3, precipitation_mm: 0, weather_code: "3" });
+    const dcity = (id, name, lat) => ({ id, name, admin1: "Region", country: "Norway", lat, lon: 10.7, timezone: "Europe/Oslo", webcam_status: null, webcam_title: null,
+      webcam_page_url: null, webcam_player_url: null, readings: [dread("2026-12-07", "day", 5)], air: null, picture: null });
+    mock.fetch[DEMO] = u => (u.includes("?") ? { readings: [dread("2026-12-06", "day", 4), dread("2026-12-05", "day", 3)], air: [], pictures: [] } : { cities: [dcity(11, "Oslo", 59.91), dcity(12, "Bergen", 60.39)] });
+    clock.now = Date.UTC(2026, 11, 7, 12);
+    sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+    await loadPage(1280);
+    $("demo-open").click(); await settle();
+    doc.querySelector("#city-list .city-card [data-history]").click(); await settle();
+    ok("11 demo: the Daylight card is shown with its summary", visible(card()) && /^Dec \d+: \d+h \d\dm, /.test(summary()), summary());
+    const sbBefore = sb.calls.length;
+    const sel = $("history-compare"); sel.value = "12"; fire(sel, "change"); await settle();
+    eq("11 demo: the compare line is drawn", labelsOf().includes("Bergen · Daylight"), true);
+    eq("11 demo: no Supabase call", sb.calls.length, sbBefore);
+
+    // --- 12. Phone, keyboard, dark mode ---
+    await open("#history/5/2026-01-01..2026-12-31/avg/7", { width: 400 });
+    const de = doc.documentElement;
+    ok("12 at 400px, 12 months with a compare city: no sideways scroll", visible(card()) && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+    ok("12 the card fits the viewport", card().getBoundingClientRect().right <= de.clientWidth);
+    ok("12 the card adds no Tab stops", !card().querySelector("a, button, input, select, textarea, [tabindex]"));
+    await open("#history/5/7d/avg/7");
+    const tabs = [...doc.querySelectorAll("#screen-history a[href], #screen-history button, #screen-history select, #screen-history input, #screen-history [tabindex]")]
+      .filter(e => !e.disabled && e.tabIndex >= 0 && visible(e) && !(e.type === "radio" && !e.checked)).map(e => e.id || e.name);
+    eq("12 the Tab order still starts Back, Period, Source, Compare with", tabs.slice(0, 4).join(), "history-back,history-period,history-source,history-compare");
+    const block = sel => { const i = css.indexOf(sel); const a = css.indexOf("{", i), c = css.indexOf("}", a); return css.slice(a + 1, c); };
+    for (const [name, sel] of [[":root", ":root {"], ["the prefers-color-scheme dark block", ':root:not([data-theme="light"])'], ["the data-theme dark block", ':root[data-theme="dark"]']]) {
+      ok("12 --chart-daylight is defined in " + name, /--chart-daylight\s*:/.test(block(sel)));
+    }
+    const token = () => win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-daylight").trim();
+    const light = token();
+    eq("12 the main line uses the light token", ds()[0].borderColor, light);
+    doc.documentElement.setAttribute("data-theme", "dark"); await settle();
+    const dark = token();
+    ok("12 the dark token differs from the light one", !!dark && dark !== light, light + " / " + dark);
+    eq("12 dark: the main line uses the dark token", ds()[0].borderColor, dark);
+    doc.documentElement.removeAttribute("data-theme");
+    eq("12 no console error", mock.errors.join("|"), "");
+  }
+
   // --- Runner ---
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours]];
 
   async function run() {
     const saved = {};
