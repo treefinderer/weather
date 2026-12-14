@@ -29,11 +29,15 @@ You are the orchestrator. You brief the project agents in `.claude/agents/` and 
 
 ## 1. Spec
 
-1. `NNNN` is the next free number in `docs/specs/`. Make `<slug>` from the idea's name.
+1. `NNNN` is the next number that nothing uses yet. Run `git fetch origin`, then take the highest number found in any of these, plus 1:
+   - the files in `docs/specs/` on `main`
+   - the names of all remote `spec/NNNN-*` and `feature/NNNN-*` branches (`git branch -r`)
+   This stops two runs, or a run and the owner's session, from taking the same number.
+   Make `<slug>` from the idea's name.
 2. Brief `product-analyst` to write `docs/specs/NNNN-<slug>.md` from the issue body, with at most about 12 checks, and to list open questions with a recommendation for each.
 3. **Always write the spec, even if a stop condition is already obvious from the issue.** Never stop before the spec exists and has been through step 2. A stop only decides whether you build it.
 4. **Stop conditions.** These need the owner's hands:
-   - a Supabase migration, a new or changed Edge Function, or a cron job (the owner deploys those by hand)
+   - a Supabase migration, a new or changed Edge Function, or a cron job (a cloud run can't deploy: the owner runs migrations, and the owner's Mac session deploys functions)
    - a new API key, secret or keyed service
    - a new runtime library beyond supabase-js and Chart.js 4
    - anything the issue's idea didn't ask for
@@ -76,6 +80,7 @@ Use the `release` skill. In its changelog line, also link the issue.
 - Add `Closes #<issue number>` as an extra `-m` paragraph in the merge commit message, so GitHub closes the issue when the merge reaches `main`. Only for a release: on `Spec ready` or `Stopped`, leave the issue open.
 - If pushing to `main` is refused, for example because the cloud session may only push its own branches, don't work around it. Push the feature branch, and report with the branch name so the owner can merge it.
 - If the live curl check can't reach the site from the sandbox, say so. Don't call the release verified.
+- After the merge, delete the remote `feature/` branch (release skill step 4). If the delete is refused, say so in the report.
 
 ## 5. Report
 
