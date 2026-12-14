@@ -4377,6 +4377,16 @@
       eq("5 " + name + ": nothing logged", mock.errors.join("|"), "");
     }
 
+    // QA additions: before the migration the air and UV lines still show; a null-SST row never makes a sea element
+    const AIRROW = { data: [{ city_id: 5, local_date: "2026-10-27", slot: "day", european_aqi: 32, pm2_5_ugm3: 8, uv_index: 4 }], error: null };
+    for (const [name, reply] of [["a missing table", { data: null, error: SB_ERR.noTable }], ["a failed query", { data: null, error: SB_ERR.network }]]) {
+      await openCards([5], reply, { air: AIRROW });
+      ok("5 QA " + name + ": air line still shows, no sea element", !!card().querySelector(".city-air:not(.city-sea)") && !line() && !cap());
+      ok("5 QA " + name + ": UV still shows", /UV/.test(card().textContent));
+    }
+    await openCards([5], { data: [st("day", "2026-10-27", null)], error: null });
+    ok("5 QA a null-SST row shows no sea element", !line() && !cap() && !/Sea/.test(card().textContent));
+
     // --- 6. Caption and a new city ---
     await openCards([5], { data: [st("night", "2026-10-26", 18.6)], error: null });
     eq("6 a night row under a day summary gets its slot and date", cap() && cap().textContent, "Night (12am), Oct 26");
@@ -4439,6 +4449,11 @@
       $("history-sea-hint").textContent === "Sea temperature is from Open-Meteo Marine for every source." &&
       $("history-source").getAttribute("aria-describedby").split(" ").includes("history-sea-hint"));
     ok("7 dates with only a sea row are not added to the table", !tempRow("2026-10-02") && doc.querySelectorAll("#history-table tbody tr").length > 0);
+
+    doc.documentElement.setAttribute("data-theme", "dark"); await settle();
+    ok("7 QA dark mode: the sea chart is rebuilt with the dark day token", !!seaChart() &&
+      seaChart().config.data.datasets[0].borderColor === win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-day").trim());
+    doc.documentElement.removeAttribute("data-theme"); await settle();
 
     // 8. Tile
     eq("8 the tile's high and low with their dates and slots", tileText(), "High 21°C Oct 3, Day (12pm)|Low 17°C Oct 20, Night (12am)");
