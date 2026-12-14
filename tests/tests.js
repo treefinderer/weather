@@ -51,11 +51,14 @@
   //   fireAuth(event, session) calls the page's onAuthStateChange listeners.
   //   Air quality (spec 0015): "latest_air_quality.select" and "air_quality.select" default to a missing-table error
   //   (SB_ERR.noTable), the state before the 0007 migration, in which the page looks exactly as it did before 0015.
+  //   Sea temperature (spec 0022): "latest_sea_temperature.select" and "sea_temperature.select" default the same way
+  //   (before the 0009 migration).
   //   Readings are paged with range(); script them with sb.replies["readings.select"] = pages(rows), and the history
   //   view's city with sb.replies["cities.select"] = { data: cityRow or null, error } (its chain ends with maybeSingle).
   let sb = null;
   function resetSupabase() {
-    sb = { calls: [], replies: { "latest_air_quality.select": { data: null, error: SB_ERR.noTable }, "air_quality.select": { data: null, error: SB_ERR.noTable } },
+    sb = { calls: [], replies: { "latest_air_quality.select": { data: null, error: SB_ERR.noTable }, "air_quality.select": { data: null, error: SB_ERR.noTable },
+      "latest_sea_temperature.select": { data: null, error: SB_ERR.noTable }, "sea_temperature.select": { data: null, error: SB_ERR.noTable } },
       listeners: [], loaded: true,
       config: { supabaseUrl: "https://mock.supabase.co", supabaseAnonKey: "mock-anon-key" } };
   }
@@ -980,7 +983,7 @@
     }
     await signedIn();
     // Spec 0015 adds the air quality credit's three links.
-    ok("5 footer visible on signed-in screens", visible(doc.querySelector("footer")) && links().length === 9);
+    ok("5 footer visible on signed-in screens (spec 0022's sea credit makes 12 links)", visible(doc.querySelector("footer")) && links().length === 12);
     $("settings-open").click();
     ok("5 footer visible on Settings", visible(doc.querySelector("footer")));
 
@@ -1912,8 +1915,8 @@
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
     eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017)", scripts.length, 11);
     const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
-    eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015)", hosts.join(","),
-      "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,github.com,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
+    eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015; the sea temperature credit, spec 0022)", hosts.join(","),
+      "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,github.com,marine.copernicus.eu,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
     const js = (await Promise.all(["common.js", "cities.js", "history.js"].map(f => fetch("../" + f, { cache: "no-store" }).then(r => r.text())))).join("\n");
     ok("12 no GIBS host in browser code (images come from Storage)", !/gibs\.earthdata/.test(js) && !/gibs\.earthdata/.test(html));
     ok("12 no service-role key in browser code", !/service_role|SERVICE_ROLE/.test(js));
@@ -2165,7 +2168,7 @@
     ok("4 footer has the NASA credit", fp.includes("Imagery: NASA GIBS / EOSDIS") && hrefs(doc.querySelector("footer")).includes(NASA));
     ok("4 footer has the Windy credit with both links", fp.includes("Webcams provided by windy.com - add new webcam") &&
       [...doc.querySelectorAll("footer a")].filter(a => a.closest("p").textContent.includes("Webcams")).map(a => a.getAttribute("href")).join(",") === WINDY + "," + WADD);
-    eq("4 footer has 9 links (spec 0015 adds the air quality credit's 3)", doc.querySelectorAll("footer a").length, 9);
+    eq("4 footer has 12 links (spec 0015 adds the air quality credit's 3, spec 0022 the sea credit's 3)", doc.querySelectorAll("footer a").length, 12);
     const lt = doc.querySelector("#screen-landing").innerText;
     ok("4 NASA and Windy named only in the credits", [...doc.querySelectorAll("#screen-landing *")].filter(e => e.children.length === 0 && /nasa|windy/i.test(e.textContent)).every(e => e.closest(".feature-credit")));
     ok("4 no NASA or Windy picture on Landing", ![...doc.querySelectorAll("#screen-landing img")].some(i => /nasa|windy/i.test(i.getAttribute("src"))));
@@ -4108,7 +4111,7 @@
     // Open it again and look at the requests it makes.
     await open("", { rows: rowsOf([[D(27), "day", 20, 18.5]]) });
     win.location.hash = "#history/5/7d/avg"; await settle();
-    eq("1 History makes only the existing requests", [...new Set(sb.calls.map(c => c.method))].sort().join(), "air_quality.select,city_pictures.select,cities.select,readings.select".split(",").filter(m => sbCalls(m).length).sort().join());
+    eq("1 History makes only the existing requests", [...new Set(sb.calls.map(c => c.method))].sort().join(), "air_quality.select,city_pictures.select,cities.select,readings.select,sea_temperature.select".split(",").filter(m => sbCalls(m).length).sort().join());
     eq("1 one readings request for city 5", sbCalls("readings.select").length, 1);
     const indexSrc = await (await fetch("../index.html", { cache: "no-store" })).text();
     const scripts = [...indexSrc.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(m => m[1]);
@@ -4306,8 +4309,246 @@
   }
 
   // --- Runner ---
+  // Sea temperature history (spec 0022, criteria 1, 5-11 and the automatable parts of 12 in the browser; 2-4 are Deno tests,
+  // and 1's RLS checks need a live project, so only the migration text is checked here)
+  async function seaTemperature() {
+    const U = { id: "u1", email: "ann@example.com" };
+    const LISBON = { id: 5, name: "Lisbon", admin1: "Lisbon", country: "Portugal", lat: 38.72, lon: -9.14, timezone: "Europe/Lisbon" };
+    const OTHER = { message: "permission denied for table sea_temperature", code: "42501", details: null, hint: null };
+    const css = await (await fetch("../style.css", { cache: "no-store" })).text();
+    const html = await (await fetch("../index.html", { cache: "no-store" })).text();
+    const sql = await (await fetch("../supabase/migrations/0009_sea_temperature.sql", { cache: "no-store" })).text();
+    const settle = () => wait(150);
+    const norm = t => t.replace(/\s+/g, " ").trim();
+    const visible = e => !!e && e.getClientRects().length > 0;
+    const cityRow = id => ({ city_id: id, added_at: "2026-10-01T00:00:00Z", cities: Object.assign({}, LISBON, { id }) });
+    const lr = (id, slot, d, t) => ({ city_id: id, source: "open-meteo", slot, local_date: d, temperature_c: t, feels_like_c: null,
+      humidity_pct: 60, wind_speed_ms: 5, precipitation_mm: 0.4, weather_code: null });
+    const st = (slot, d, v, o) => Object.assign({ city_id: 5, local_date: d, slot, sea_surface_temperature_c: v }, o);
+    const setUnit = async u => {
+      const r = doc.querySelector('input[name="unit"][value="' + u + '"]');
+      r.checked = true; r.dispatchEvent(new win.Event("change", { bubbles: true })); await settle();
+    };
+
+    // --- 1. Migration text ---
+    ok("1 sea_temperature is unique per city, date and slot", /create table public\.sea_temperature[\s\S]*unique \(city_id, local_date, slot\)/.test(sql));
+    ok("1 RLS enabled on sea_temperature", /alter table public\.sea_temperature enable row level security/.test(sql));
+    ok("1 the select policy checks user_cities.user_id = auth.uid()", /create policy "sea_temperature_select_followed" on public\.sea_temperature\s+for select to authenticated using \(exists \([\s\S]*?uc\.user_id = \(select auth\.uid\(\)\)/.test(sql) &&
+      !/for\s+(insert|update|delete|all)/i.test(sql));
+    ok("1 latest_sea_temperature uses security_invoker and leaves out null SST", /create view public\.latest_sea_temperature with \(security_invoker = true\)[\s\S]*where sea_surface_temperature_c is not null/.test(sql));
+    ok("1 anon revoked and writes revoked from authenticated", /revoke all on public\.sea_temperature, public\.latest_sea_temperature from anon/.test(sql) &&
+      /revoke insert, update, delete, truncate on public\.sea_temperature from authenticated/.test(sql));
+
+    // --- 5. Card line ---
+    const openCards = async (ids, seaReply, o) => {
+      o = o || {};
+      clock.now = Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+      sb.replies["user_cities.select"] = { data: ids.map(cityRow), error: null };
+      sb.replies["latest_readings.select"] = { data: o.noReadings ? [] : ids.map(id => lr(id, "day", "2026-10-27", 12)), error: null };
+      sb.replies["latest_pictures.select"] = { data: [], error: null };
+      if (o.air) sb.replies["latest_air_quality.select"] = o.air;
+      sb.replies["latest_sea_temperature.select"] = seaReply;
+      mock.errors.length = 0;
+      sb.calls = [];
+      await loadPage(o.width || 1280);
+      await settle();
+    };
+    const card = id => doc.querySelector('#city-list > li[data-id="' + (id || 5) + '"]');
+    const line = id => card(id) && card(id).querySelector(".city-sea");
+    const cap = id => card(id) && card(id).querySelector(".city-sea-caption");
+
+    await openCards([5], { data: [st("day", "2026-10-27", 18.6)], error: null });
+    eq("5 a row of 18.6 shows Sea: 19°C", line() && norm(line().textContent), "Sea: 19°C");
+    ok("5 read latest_sea_temperature for the list", sbCalls("latest_sea_temperature.select").length === 1);
+    ok("5 same slot and date as the summary: no sea caption", !cap());
+    await setUnit("F");
+    eq("5 after switching to °F: Sea: 65°F, without a reload", line() && norm(line().textContent), "Sea: 65°F");
+    await setUnit("C");
+
+    await openCards([5], { data: [st("day", "2026-10-27", 18.6)], error: null },
+      { air: { data: [{ city_id: 5, local_date: "2026-10-27", slot: "day", european_aqi: 32, pm2_5_ugm3: 8 }], error: null } });
+    ok("5 the sea line sits under the summary caption, above the air line", !!card().querySelector(".city-summary > .city-caption + .city-sea + .city-air:not(.city-sea)"));
+
+    for (const [name, reply] of [["no row", { data: [], error: null }], ["a failed query", { data: null, error: SB_ERR.network }],
+      ["a missing table", { data: null, error: SB_ERR.noTable }]]) {
+      await openCards([5], reply);
+      ok("5 " + name + ": no Sea text on the card", !/Sea/.test(card().textContent) && !!card().querySelector(".city-summary"));
+      eq("5 " + name + ": nothing logged", mock.errors.join("|"), "");
+    }
+
+    // QA additions: before the migration the air and UV lines still show; a null-SST row never makes a sea element
+    const AIRROW = { data: [{ city_id: 5, local_date: "2026-10-27", slot: "day", european_aqi: 32, pm2_5_ugm3: 8, uv_index: 4 }], error: null };
+    for (const [name, reply] of [["a missing table", { data: null, error: SB_ERR.noTable }], ["a failed query", { data: null, error: SB_ERR.network }]]) {
+      await openCards([5], reply, { air: AIRROW });
+      ok("5 QA " + name + ": air line still shows, no sea element", !!card().querySelector(".city-air:not(.city-sea)") && !line() && !cap());
+      ok("5 QA " + name + ": UV still shows", /UV/.test(card().textContent));
+    }
+    await openCards([5], { data: [st("day", "2026-10-27", null)], error: null });
+    ok("5 QA a null-SST row shows no sea element", !line() && !cap() && !/Sea/.test(card().textContent));
+
+    // --- 6. Caption and a new city ---
+    await openCards([5], { data: [st("night", "2026-10-26", 18.6)], error: null });
+    eq("6 a night row under a day summary gets its slot and date", cap() && cap().textContent, "Night (12am), Oct 26");
+    await openCards([5], { data: [st("day", "2026-10-27", 18.6)], error: null }, { noReadings: true });
+    ok("6 no weather summary: the line follows the lede", !!card().querySelector(".city-card > .lede + .city-sea"));
+    eq("6 no weather summary: the caption shows", cap() && cap().textContent, "Day (12pm), Oct 27");
+
+    await openCards([], { data: [], error: null });
+    sb.replies["latest_sea_temperature.select"] = chain => ops(chain, "eq").some(a => a[0] === "city_id" && a[1] === 2988507)
+      ? { data: [st("day", "2026-10-27", 16.2, { city_id: 2988507 })], error: null } : { data: [], error: null };
+    sb.replies["rpc.follow_city"] = { data: null, error: null };
+    sb.replies["latest_readings.select"] = { data: [], error: null };
+    mock.fetch[GEO_URL] = GEO.par;
+    type($("city-query"), "Par"); await wait(400);
+    doc.querySelector('#city-results li[data-id="2988507"]').click(); await settle();
+    eq("6 a new city shows its sea line without a reload", line(2988507) && norm(line(2988507).textContent), "Sea: 16°C");
+
+    // --- History ---
+    const hr = (slot, d, t) => ({ source: "open-meteo", slot, local_date: d, temperature_c: t, feels_like_c: null, humidity_pct: 60,
+      wind_speed_ms: 5, precipitation_mm: 0.4, weather_code: null });
+    const READ = [hr("day", "2026-10-27", 20), hr("night", "2026-10-27", 14), hr("day", "2026-10-03", 22)];
+    // Oct 3 day 21.2 (high), Oct 12 day 17.4 and Oct 20 night 17.4 (equal lows; Oct 20 is newer).
+    const SEA = [st("day", "2026-10-03", 21.2), st("night", "2026-10-20", 17.4), st("day", "2026-10-12", 17.4), st("day", "2026-10-27", 19)];
+    const openHist = async (hash, seaReply, o) => {
+      o = o || {};
+      clock.now = Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+      sb.replies["user_cities.select"] = { data: [cityRow(5)], error: null };
+      sb.replies["latest_readings.select"] = { data: [], error: null };
+      sb.replies["latest_sea_temperature.select"] = { data: [], error: null };
+      sb.replies["cities.select"] = { data: LISBON, error: null };
+      sb.replies["readings.select"] = pages(o.readings || READ);
+      sb.replies["city_pictures.select"] = { data: [], error: null };
+      sb.replies["sea_temperature.select"] = seaReply;
+      mock.errors.length = 0;
+      await loadPage(o.width || 1280);
+      sb.calls = []; chart.made = [];
+      win.location.hash = hash; await settle();
+    };
+    const seaChart = () => liveCharts().find(c => c.canvas.id === "history-sea-chart");
+    const seaTile = () => doc.querySelector("#history-stats .stat-sea");
+    const tileText = () => seaTile() && [...seaTile().querySelectorAll(".sea-peaks > li")].map(li => [...li.children].map(e => norm(e.textContent)).join(" ")).join("|");
+    const tempRow = d => doc.querySelector('#history-table tbody tr[data-date="' + d + '"]');
+
+    // 7. Chart
+    await openHist("#history/5/30d/avg", pages(SEA));
+    const nextChart = (() => { let e = $("history-temp-card").nextElementSibling; while (e && e.classList.contains("pic-card")) e = e.nextElementSibling; return e; })();
+    ok("7 the Sea temperature card is the next chart card after the temperature card", !!nextChart && nextChart.id === "history-sea-card" &&
+      visible(nextChart) && $("history-sea-title").textContent === "Sea temperature");
+    const sc = seaChart(), tc = liveCharts().find(c => c.canvas.id === "history-temp-chart");
+    ok("7 the sea chart uses the table's dates", !!sc && !!tc && sc.config.data.labels.join() === tc.config.data.labels.join() && sc.config.data.labels[0] === "Oct 3");
+    ok("7 a date with no sea value is a null gap", !!sc && sc.config.data.datasets[0].data[0] === 21.2 && sc.config.data.datasets[0].data[1] == null &&
+      sc.config.data.datasets[1].data[17] === 17.4);
+    eq("7 aria-label names the range and the day and night spread", sc && sc.canvas.getAttribute("aria-label"),
+      "Sea temperature, Oct 3 to Oct 27. Day 17 to 21°C, night 17°C.");
+    ok("7 the y-axis doesn't start at 0", !!sc && sc.config.options.scales.y.beginAtZero === false && sc.config.options.scales.y.min === undefined);
+    ok("7 hollow markers in the day and night tokens", !!sc && sc.config.data.datasets.every(d => d.pointBorderWidth === 2 && d.pointBackgroundColor !== d.pointBorderColor));
+    ok("7 the sea canvas is not focusable", !$("history-sea-chart").hasAttribute("tabindex"));
+    ok("7 the sea hint shows and describes the fieldset", visible($("history-sea-hint")) &&
+      $("history-sea-hint").textContent === "Sea temperature is from Open-Meteo Marine for every source." &&
+      $("history-source").getAttribute("aria-describedby").split(" ").includes("history-sea-hint"));
+    ok("7 dates with only a sea row are not added to the table", !tempRow("2026-10-02") && doc.querySelectorAll("#history-table tbody tr").length > 0);
+
+    doc.documentElement.setAttribute("data-theme", "dark"); await settle();
+    ok("7 QA dark mode: the sea chart is rebuilt with the dark day token", !!seaChart() &&
+      seaChart().config.data.datasets[0].borderColor === win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-day").trim());
+    doc.documentElement.removeAttribute("data-theme"); await settle();
+
+    // 8. Tile
+    eq("8 the tile's high and low with their dates and slots", tileText(), "High 21°C Oct 3, Day (12pm)|Low 17°C Oct 20, Night (12am)");
+    ok("8 the tile comes right after the four temperature tiles", doc.querySelectorAll("#history-stats > li")[4] === seaTile());
+    await openHist("#history/5/30d/avg", pages([st("day", "2026-10-25", 19), st("night", "2026-10-25", 19)]));
+    ok("8 equal day and night values on one date give Day", !!tileText() && tileText().includes("High 19°C Oct 25, Day (12pm)") && tileText().includes("Low 19°C Oct 25, Day (12pm)"));
+
+    // 9. Inland, empty and errors
+    for (const [name, reply] of [["all null SST", pages([st("day", "2026-10-27", null), st("night", "2026-10-27", null)])],
+      ["no sea rows", pages([])], ["a missing table", { data: null, error: SB_ERR.noTable }]]) {
+      await openHist("#history/5/30d/avg", reply);
+      ok("9 " + name + ": no sea card, tile or hint", $("history-sea-card").hidden && !seaTile() && $("history-sea-hint").hidden && !seaChart());
+      ok("9 " + name + ": History renders as usual", !!liveCharts().find(c => c.canvas.id === "history-temp-chart") && doc.querySelectorAll("#history-stats > li").length === 4);
+    }
+    await openHist("#history/5/30d/avg", { data: null, error: OTHER });
+    ok("9 another error: the card shows the message, no canvas", visible($("history-sea-card")) && visible($("history-sea-msg")) &&
+      $("history-sea-msg").textContent === "Sea temperature couldn't be loaded." && !visible($("history-sea-box")) && !seaChart());
+    ok("9 another error: no tile and no hint", !seaTile() && $("history-sea-hint").hidden);
+    ok("9 another error: the table and temperature chart still render", !!tempRow("2026-10-27") && !!liveCharts().find(c => c.canvas.id === "history-temp-chart") && $("history-error").hidden);
+    const n = sbCalls("sea_temperature.select").length;
+    $("history-back").click(); await settle();
+    win.location.hash = "#history/5/30d/avg"; await settle();
+    ok("9 reopening the same period asks for sea_temperature again", sbCalls("sea_temperature.select").length > n);
+    eq("9 no console error", mock.errors.join("|"), "");
+
+    // 10. Units, radios
+    await openHist("#history/5/30d/avg", pages(SEA));
+    const minC = seaChart().config.options.scales.y.suggestedMin;
+    await setUnit("F");
+    ok("10 °F rebuilds the sea chart axis in °F", !!seaChart() && seaChart().config.options.scales.y.suggestedMin > minC && seaChart().config.data.datasets[0].data[0] === 70.2);
+    ok("10 °F changes the tile", !!tileText() && tileText().startsWith("High 70°F"));
+    await setUnit("C");
+    const tileBefore = tileText(), dataBefore = JSON.stringify(seaChart().config.data.datasets.map(d => d.data));
+    for (const src of ["open-meteo", "met-norway"]) {
+      const r = doc.querySelector('#history-source input[value="' + src + '"]');
+      r.checked = true; r.dispatchEvent(new win.Event("change", { bubbles: true })); await settle();
+      ok("10 source " + src + " changes no sea value", tileText() === tileBefore && !!seaChart() && JSON.stringify(seaChart().config.data.datasets.map(d => d.data)) === dataBefore);
+    }
+
+    // 10. Demo mode
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    const DREAD = (date, slot, t) => ({ source: "open-meteo", slot, local_date: date, temperature_c: t, feels_like_c: t, humidity_pct: 70,
+      wind_speed_ms: 3, precipitation_mm: 0, weather_code: "3" });
+    const DCITY = o => Object.assign({ id: 11, name: "Bergen", admin1: "Vestland", country: "Norway", lat: 60.39, lon: 5.32, timezone: "Europe/Oslo",
+      webcam_status: null, webcam_title: null, webcam_page_url: null, webcam_player_url: null, readings: [DREAD("2026-12-07", "day", 6)],
+      air: null, picture: null }, o);
+    const DHIST = o => Object.assign({ readings: [DREAD("2026-12-06", "day", 5), DREAD("2026-12-05", "night", 3)], air: [], pictures: [] }, o);
+    const enterDemo = async (summary, hist) => {
+      mock.fetch[DEMO] = u => (u.includes("?") ? hist : summary);
+      clock.now = Date.UTC(2026, 11, 7, 12);
+      sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+      mock.errors.length = 0;
+      await loadPage(1280);
+      sb.calls = [];
+      $("demo-open").click(); await settle();
+    };
+    await enterDemo({ cities: [DCITY({ sea: { local_date: "2026-12-07", slot: "day", sea_surface_temperature_c: 9.4 } })] },
+      DHIST({ sea: [{ local_date: "2026-12-06", slot: "day", sea_surface_temperature_c: 9.2 }, { local_date: "2026-12-05", slot: "night", sea_surface_temperature_c: 8.8 }] }));
+    eq("10 demo: the card shows the sea line", line(11) && norm(line(11).textContent), "Sea: 9°C");
+    chart.made = [];
+    win.location.hash = "#history/11/30d/avg"; await settle();
+    ok("10 demo: History shows the sea chart and tile", !!seaChart() && visible($("history-sea-card")) && !!tileText() && tileText().startsWith("High 9°C Dec 6, Day (12pm)"));
+    ok("10 demo: no Supabase sea query", !sbCalls("sea_temperature.select").length && !sbCalls("latest_sea_temperature.select").length);
+    await enterDemo({ cities: [DCITY()] }, DHIST({ sea: null }));
+    ok("10 demo without sea fields: no card line", !!card(11) && !line(11) && !/Sea/.test(card(11).textContent));
+    chart.made = [];
+    win.location.hash = "#history/11/30d/avg"; await settle();
+    ok("10 demo with sea null: no sea card, tile or hint", $("history-sea-card").hidden && !seaTile() && $("history-sea-hint").hidden);
+    eq("10 demo: no console error", mock.errors.join("|"), "");
+
+    // 11. Nothing extra
+    const js = (await Promise.all(["common.js", "cities.js", "history.js", "demo.js"].map(f => fetch("../" + f, { cache: "no-store" }).then(r => r.text())))).join("\n");
+    ok("11 no frontend file names the Marine API", !/marine-api\.open-meteo\.com/.test(js + html));
+    ok("11 no browser request to the Marine API", !mock.calls.some(u => /marine-api/.test(u)));
+    ok("11 no new colour token or literal colour in the sea styles", !/--sea/.test(css) &&
+      !/(sea)[^{]*\{[^}]*#[0-9a-f]{3,6}/i.test(css.replace(/--[\w-]+\s*:[^;]+;/g, "")));
+    ok("11 no cron job or secret in the migration", !/cron\.schedule|vault\.|service_role|eyJ/i.test(sql.replace(/-- .*/g, "")));
+    const credit = [...doc.querySelectorAll("footer p")].find(p => p.textContent.includes("Sea temperature"));
+    ok("11 the footer credits Open-Meteo Marine with CC BY 4.0", !!credit && /Open-Meteo Marine \(CC BY 4\.0\)/.test(norm(credit.textContent)) &&
+      [...credit.querySelectorAll("a")].map(a => a.getAttribute("href")).includes("https://creativecommons.org/licenses/by/4.0/"));
+
+    // 12. 400px and keyboard
+    await openCards([5], { data: [st("night", "2026-10-26", 18.6)], error: null }, { width: 400 });
+    let de = doc.documentElement;
+    ok("12 Your cities with a sea line has no sideways scroll at 400px", !!line() && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+    ok("12 the card's sea line adds no focus stop", ![line(), cap()].some(e => e && (e.tabIndex >= 0 || e.querySelector("a, button, [tabindex]"))));
+    await openHist("#history/5/30d/avg", pages(SEA), { width: 400 });
+    de = doc.documentElement;
+    ok("12 History with sea data has no sideways scroll at 400px", visible($("history-sea-card")) && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+    ok("12 the sea card and tile add no focus stop", !$("history-sea-card").querySelector("a, button, input, select, [tabindex]") &&
+      !seaTile().querySelector("a, button, [tabindex]"));
+  }
+
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature]];
 
   async function run() {
     const saved = {};

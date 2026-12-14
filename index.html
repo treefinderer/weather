@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
-<link rel="stylesheet" href="style.css?v=2026121401">
+<link rel="stylesheet" href="style.css?v=2026121402">
 </head>
 <body>
 <header class="topbar">
@@ -275,7 +275,7 @@
         </select>
       </div>
       <div class="history-source-field">
-        <fieldset class="history-source" id="history-source" aria-describedby="history-source-hint history-air-hint">
+        <fieldset class="history-source" id="history-source" aria-describedby="history-source-hint history-air-hint history-sea-hint">
           <legend>Source</legend>
           <div class="segmented segmented-3">
             <label><input type="radio" name="history-source" value="avg" checked> Average</label>
@@ -285,6 +285,7 @@
         </fieldset>
         <p class="hint" id="history-source-hint">Average of the sources available for each reading.</p>
         <p class="hint" id="history-air-hint" hidden>Air quality is from Open-Meteo for every source.</p>
+        <p class="hint" id="history-sea-hint" hidden>Sea temperature is from Open-Meteo Marine for every source.</p>
       </div>
       <div class="history-field" id="history-compare-field" hidden>
         <label for="history-compare">Compare with</label>
@@ -337,6 +338,14 @@
             <p class="pic-label" id="history-pic-label" aria-live="polite" aria-atomic="true"></p>
             <button type="button" class="btn-secondary" id="history-pic-newer">Newer</button>
           </div>
+        </section>
+        <section class="chart-card" id="history-sea-card" aria-labelledby="history-sea-title" hidden>
+          <div class="chart-head">
+            <h3 id="history-sea-title">Sea temperature</h3>
+            <p class="chart-legend" id="history-sea-legend" aria-hidden="true"><span class="legend-item legend-sea-day"><span class="legend-glyph"></span>Day (12pm)</span><span class="legend-item legend-sea-night"><span class="legend-glyph"></span>Night (12am)</span></p>
+          </div>
+          <div class="chart-box" id="history-sea-box"><canvas id="history-sea-chart" role="img"></canvas></div>
+          <p class="chart-empty" id="history-sea-msg" hidden>Sea temperature couldn't be loaded.</p>
         </section>
         <section class="chart-card" id="history-air-card" aria-labelledby="history-air-title" hidden>
           <div class="chart-head">
@@ -570,21 +579,22 @@
   <div class="footer-inner">
     <p>Weather data from <a href="https://open-meteo.com/">Open-Meteo</a> and <a href="https://api.met.no/">MET Norway</a>. Weather Insights records past readings; it doesn't forecast.</p>
     <p>Air quality from <a href="https://open-meteo.com/">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), using <a href="https://atmosphere.copernicus.eu/">Copernicus Atmosphere Monitoring Service</a> data.</p>
+    <p>Sea temperature from <a href="https://open-meteo.com/">Open-Meteo Marine</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), generated using <a href="https://marine.copernicus.eu/">E.U. Copernicus Marine Service</a> information.</p>
     <p>Imagery: <a href="https://www.earthdata.nasa.gov/gibs">NASA GIBS / EOSDIS</a></p>
     <p>Webcams provided by <a href="https://www.windy.com/">windy.com</a> - <a href="https://www.windy.com/webcams/add">add new webcam</a></p>
     <p><a href="https://github.com/treefinderer/weather">Source code on GitHub</a></p>
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=2026121401"></script>
-<script src="common.js?v=2026121401"></script>
-<script src="auth.js?v=2026121401"></script>
-<script src="webcam.js?v=2026121401"></script>
-<script src="cities.js?v=2026121401"></script>
+<script src="config.js?v=2026121402"></script>
+<script src="common.js?v=2026121402"></script>
+<script src="auth.js?v=2026121402"></script>
+<script src="webcam.js?v=2026121402"></script>
+<script src="cities.js?v=2026121402"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
-<script src="history.js?v=2026121401"></script>
-<script src="notifications.js?v=2026121401"></script>
-<script src="chat.js?v=2026121401"></script>
-<script src="demo.js?v=2026121401"></script>
+<script src="history.js?v=2026121402"></script>
+<script src="notifications.js?v=2026121402"></script>
+<script src="chat.js?v=2026121402"></script>
+<script src="demo.js?v=2026121402"></script>
 </body>
 </html>

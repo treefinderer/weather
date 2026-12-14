@@ -3,6 +3,7 @@
 // write call in Deps at all), so logic_test.ts can drive every case with fixture rows.
 // No reply contains a user id, an email, a profile, notification or alert data, user_cities.added_at or a raw column:
 // every row is copied through an allow-list, whatever the data calls return.
+// Spec 0022 adds sea surface temperature: one more optional read in each reply, like air quality.
 
 export const SITE_ORIGIN = "https://treefinderer.github.io";
 export const LOCAL_ORIGIN = "http://localhost:8000";
@@ -22,6 +23,7 @@ export const READING_COLS = ["source", "slot", "local_date", "temperature_c", "f
   "precipitation_mm", "weather_code"] as const;
 export const AIR_COLS = ["local_date", "slot", "european_aqi", "pm2_5_ugm3"] as const;
 export const AIR_EXTRA_COLS = ["uv_index", "alder_pollen", "birch_pollen", "grass_pollen"] as const;
+export const SEA_COLS = ["local_date", "slot", "sea_surface_temperature_c"] as const;
 export const PIC_COLS = ["local_date", "slot", "layer", "bbox"] as const;
 
 // deno-lint-ignore no-explicit-any
@@ -30,16 +32,19 @@ type Row = Record<string, any>;
 // Rows as the data calls return them. city_id and storage_path are used here and never copied into a reply.
 export interface PictureRow { city_id: number; local_date: string; slot: string; layer: string; bbox: number[] | null; storage_path: string }
 
-// Read-only data access. Each call throws when the read fails. Page calls return rows start..start+PAGE_SIZE-1.
+// Read-only data access. Each call throws when the read fails; a table that doesn't exist yet (before its migration)
+// throws an error whose code is PGRST205 or 42P01. Page calls return rows start..start+PAGE_SIZE-1.
 export interface Deps {
   env(name: string): string | undefined;
   followedCities(userId: string): Promise<Row[]>;            // the user's cities in followed order, at most MAX_CITIES
   latestReadings(cityIds: number[]): Promise<Row[]>;
   latestAir(cityIds: number[]): Promise<Row[]>;
   latestPictures(cityIds: number[]): Promise<PictureRow[]>;
+  latestSea(cityIds: number[]): Promise<Row[]>;
   readings(cityId: number, from: string, to: string, start: number): Promise<Row[]>;
   air(cityId: number, from: string, to: string, start: number): Promise<Row[]>;
   pictures(cityId: number, from: string, to: string, start: number): Promise<PictureRow[]>;
+  sea(cityId: number, from: string, to: string, start: number): Promise<Row[]>;
   sign(paths: string[], seconds: number): Promise<Record<string, string>>;  // storage path -> signed URL
   cache?: Cache;
   now?: () => Date;
@@ -119,6 +124,12 @@ export function cors(origin: string | null, siteOrigin = SITE_ORIGIN): Record<st
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+// True when a read failed only because the table or view doesn't exist yet (as in collect's isMissingTable).
+export function isMissingTable(error: unknown): boolean {
+  const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined;
+  return code === "PGRST205" || code === "42P01";
+}
+
 // Every page of one paged read, at most MAX_PAGES.
 async function allPages<T>(fetchPage: (start: number) => Promise<T[]>): Promise<T[]> {
   const all: T[] = [];
@@ -167,20 +178,25 @@ async function summary(deps: Deps, list: Row[], log: (...a: unknown[]) => void):
   const optional = async <T>(what: string, fn: () => Promise<T[]>): Promise<T[] | null> => {
     try { return (await fn()) || []; } catch (e) { complete = false; log("demo: " + what + " failed:", message(e)); return null; }
   };
-  const [readings, air, pics] = await Promise.all([deps.latestReadings(ids), optional("latest air", () => deps.latestAir(ids)),
-    optional("latest pictures", () => deps.latestPictures(ids))]);
+  // Sea (spec 0022): a missing table is the same as no rows and keeps the reply cacheable.
+  const seaRead = () => deps.latestSea(ids).catch(e => { if (isMissingTable(e)) return []; throw e; });
+  const [readings, air, pics, sea] = await Promise.all([deps.latestReadings(ids), optional("latest air", () => deps.latestAir(ids)),
+    optional("latest pictures", () => deps.latestPictures(ids)), optional("latest sea", seaRead)]);
   const picRows = (pics || []).filter(p => p && ids.includes(Number(p.city_id)) && p.storage_path);
   const urls = await signAll(deps, picRows, log);
   if (!urls) complete = false;
   const out = list.map(c => {
     const airRow = air ? air.find(a => a && Number(a.city_id) === c.id) : undefined;
     const pic = picRows.find(p => Number(p.city_id) === c.id);
+    const seaRow = sea ? sea.find(r => r && Number(r.city_id) === c.id) : undefined;
     return {
       ...c,
       readings: (readings || []).filter(r => r && Number(r.city_id) === c.id).map(r => pick(r, READING_COLS)),
       // undefined (left out) when the air read failed, null when the city has no air row yet
       air: air ? (airRow ? airOut(airRow) : null) : undefined,
-      picture: pic ? picOut(pic, urls) : null
+      picture: pic ? picOut(pic, urls) : null,
+      // undefined (left out) when the sea read failed, null when the city has no sea value
+      sea: sea ? (seaRow ? pick(seaRow, SEA_COLS) : null) : undefined
     };
   });
   return { body: { cities: out }, complete };
@@ -188,10 +204,14 @@ async function summary(deps: Deps, list: Row[], log: (...a: unknown[]) => void):
 
 async function historyBody(deps: Deps, q: { city: number; from: string; to: string }, log: (...a: unknown[]) => void) {
   let complete = true;
-  const [readings, air, pics] = await Promise.all([
+  const [readings, air, pics, sea] = await Promise.all([
     allPages(start => deps.readings(q.city, q.from, q.to, start)),
     allPages(start => deps.air(q.city, q.from, q.to, start)).catch(e => { complete = false; log("demo: air failed:", message(e)); return null; }),
-    allPages(start => deps.pictures(q.city, q.from, q.to, start)).catch(e => { complete = false; log("demo: pictures failed:", message(e)); return [] as PictureRow[]; })
+    allPages(start => deps.pictures(q.city, q.from, q.to, start)).catch(e => { complete = false; log("demo: pictures failed:", message(e)); return [] as PictureRow[]; }),
+    allPages(start => deps.sea(q.city, q.from, q.to, start)).catch(e => {
+      if (isMissingTable(e)) return [] as Row[];
+      complete = false; log("demo: sea failed:", message(e)); return null;
+    })
   ]);
   const inRange = (r: Row) => r && typeof r.local_date === "string" && r.local_date >= q.from && r.local_date <= q.to;
   const picRows = (pics || []).filter(p => inRange(p) && p.storage_path);
@@ -202,7 +222,9 @@ async function historyBody(deps: Deps, q: { city: number; from: string; to: stri
       readings: readings.filter(inRange).map(r => pick(r, READING_COLS)),
       // null when the air read failed (the page then says air quality couldn't be loaded)
       air: air ? air.filter(inRange).map(airOut) : null,
-      pictures: picRows.map(p => picOut(p, urls))
+      pictures: picRows.map(p => picOut(p, urls)),
+      // null when the sea read failed (the page then says sea temperature couldn't be loaded)
+      sea: sea ? sea.filter(inRange).map(r => pick(r, SEA_COLS)) : null
     },
     complete
   };

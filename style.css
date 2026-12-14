@@ -370,6 +370,11 @@ form .link { display: block; margin-bottom: 12px; }
 .city-air-part { white-space: nowrap; }
 .city-air .aqi-num { font-weight: 600; font-variant-numeric: tabular-nums; }
 .city-caption.city-air-caption { margin: 2px 0 0; }
+/* Sea temperature line (spec 0022): it reuses .city-air and sits just above the air line, which moves closer. */
+.city-sea { white-space: nowrap; }
+.city-sea-num { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.city-sea + .city-air { margin-top: 6px; }
+.city-sea-caption + .city-air { margin-top: 8px; }
 /* UV and pollen chip (spec 0016): all text in --text, since --muted is below AA on --badge-bg */
 .uvp-chip { display: inline-block; max-width: 100%; padding: 1px 8px; border-radius: 10px; background: var(--badge-bg); color: var(--text);
   font-size: 13px; font-weight: 500; line-height: 1.4; letter-spacing: 0; vertical-align: 1px; overflow-wrap: anywhere; }
@@ -378,7 +383,7 @@ form .link { display: block; margin-bottom: 12px; }
 .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; }
 /* Satellite pictures (spec 0009): a square frame with a placeholder under the image, and a muted caption */
 .city-summary:has(+ .city-media) { margin-bottom: 16px; padding-bottom: 0; border-bottom: 0; }
-.city-card > .lede + .city-media, .city-card > .city-air + .city-media { margin-top: 16px; }
+.city-card > .lede + .city-media, .city-card > .city-air + .city-media, .city-card > .city-sea-caption + .city-media { margin-top: 16px; }
 .city-media { display: flex; flex-direction: column; gap: 16px; min-width: 0; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--hairline); }
 .city-media:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 .city-picture, .history-picture { width: 100%; min-width: 0; margin: 0; }
@@ -437,6 +442,7 @@ form .link { display: block; margin-bottom: 12px; }
 .history-source:disabled .segmented label { cursor: default; background: transparent; }
 .history-source-field .hint { max-width: 420px; margin-top: 8px; }
 #history-source-hint:not([hidden]) + #history-air-hint { margin-top: 4px; }
+.history-source-field .hint:not([hidden]) + #history-sea-hint { margin-top: 4px; }
 #history-compare-msg { margin: 8px 0 0; }
 #history-compare-msg:empty { display: none; }
 #history-compare-msg.is-error { color: var(--danger); }
@@ -463,6 +469,8 @@ form .link { display: block; margin-bottom: 12px; }
 .stat-air .stat-label::before { display: none; }
 .stat-uvp { grid-column: 1 / -1; }
 .stat-uvp .stat-label::before { display: none; }
+.stat-sea { grid-column: 1 / -1; }
+.stat-sea .stat-label::before { display: none; }
 .stat-compare { grid-column: 1 / -1; }
 .stat-compare .stat-label::before { background: var(--chart-compare); }
 .uvp-peaks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 24px; margin: 0; padding: 0; list-style: none; }
@@ -503,11 +511,18 @@ form .link { display: block; margin-bottom: 12px; }
 .legend-compare-uv .legend-glyph::after { width: 8px; height: 8px; border-radius: 0;
   background: linear-gradient(45deg, transparent calc(50% - 1px), var(--chart-compare) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
     linear-gradient(-45deg, transparent calc(50% - 1px), var(--chart-compare) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); }
+/* Sea temperature legend (spec 0022): hollow markers, as on the chart. */
+.legend-sea-day .legend-glyph::after { background: var(--surface); box-shadow: inset 0 0 0 2px var(--chart-day); }
+.legend-sea-night .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-night) 0 6px, transparent 6px 10px); }
+.legend-sea-night .legend-glyph::after { border-radius: 0; background: var(--surface); box-shadow: inset 0 0 0 2px var(--chart-night); }
+@media (forced-colors: active) {
+  .legend-sea-day .legend-glyph::after, .legend-sea-night .legend-glyph::after { box-shadow: none; border: 2px solid CanvasText; box-sizing: border-box; }
+}
 .chart-box { position: relative; height: clamp(240px, 12vw + 192px, 320px); min-width: 0; }
 .chart-box canvas { display: block; }
 #history-temp-chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 8px; }
 #history-temp-hint { margin: 12px 0 0; }
-#history-air-card .chart-box, #history-uvp-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
+#history-air-card .chart-box, #history-uvp-card .chart-box, #history-sea-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
 .legend-daylight .legend-glyph::before { background: var(--chart-daylight); }
 .legend-daylight .legend-glyph::after, .legend-compare-daylight .legend-glyph::after, .legend-shortest .legend-glyph::before, .legend-longest .legend-glyph::before { display: none; }
 .legend-shortest .legend-glyph::after { background: var(--chart-daylight); border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
@@ -537,7 +552,7 @@ form .link { display: block; margin-bottom: 12px; }
 .pic-label { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (min-width: 900px) {
   .history-charts { grid-template-columns: minmax(0, 1fr) 360px; align-items: stretch; }
-  #history-charts-msg, #history-air-card, #history-uvp-card, #history-agree-card, #history-avg-card, #history-daylight-card { grid-column: 1 / -1; }
+  #history-charts-msg, #history-sea-card, #history-air-card, #history-uvp-card, #history-agree-card, #history-avg-card, #history-daylight-card { grid-column: 1 / -1; }
   #history-temp-card { display: flex; flex-direction: column; }
   #history-temp-card .chart-box { flex: 1 1 auto; height: auto; min-height: clamp(240px, 12vw + 192px, 320px); }
   #history-temp-card[hidden] + .pic-card { grid-column: 1 / -1; width: 100%; max-width: 480px; }

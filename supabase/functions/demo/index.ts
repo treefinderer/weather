@@ -1,17 +1,18 @@
 // Demo Edge Function (spec 0017), called by the browser's Demo button (not by cron). Deploy with JWT verification off:
-// visitors call it with the anon key only. GET only: it returns the cities, latest and period readings, air quality
-// and signed satellite picture URLs of the account named by the DEMO_USER_ID secret, read-only. It never writes:
+// visitors call it with the anon key only. GET only: it returns the cities, latest and period readings, air quality,
+// sea temperature (spec 0022) and signed satellite picture URLs of the account named by the DEMO_USER_ID secret, read-only. It never writes:
 // there is no insert, update, delete, upsert, RPC or upload anywhere in this function.
 // DEMO_USER_ID exists only as an Edge Function secret and never appears in a reply. The service role is needed because
 // visitors have no session (RLS would show them nothing); every query names its columns, never *.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { AIR_COLS, AIR_EXTRA_COLS, CITY_COLS, handle, PAGE_SIZE, type PictureRow, READING_COLS } from "./logic.ts";
+import { AIR_COLS, AIR_EXTRA_COLS, CITY_COLS, handle, PAGE_SIZE, type PictureRow, READING_COLS, SEA_COLS } from "./logic.ts";
 
 const BUCKET = "city-pictures";
 const cols = (list: readonly string[], extra = "") => list.join(", ") + extra;
 const CITIES = "city_id, cities(" + cols(CITY_COLS) + ")";
 const READINGS = cols(READING_COLS, ", city_id");
 const PICTURES = "city_id, local_date, slot, layer, bbox, storage_path";
+const SEA = cols(SEA_COLS, ", city_id");
 
 let client: ReturnType<typeof createClient> | null = null;
 const db = () => client ??= createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
@@ -20,8 +21,9 @@ const db = () => client ??= createClient(Deno.env.get("SUPABASE_URL")!, Deno.env
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
-function must(res: { data: unknown; error: { message: string } | null }): Row[] {
-  if (res.error) throw new Error(res.error.message);
+// The error keeps its code, so logic.ts can tell a missing table (before a migration) from other failures.
+function must(res: { data: unknown; error: { message: string; code?: string } | null }): Row[] {
+  if (res.error) throw Object.assign(new Error(res.error.message), { code: res.error.code });
   return (res.data || []) as Row[];
 }
 
@@ -56,6 +58,9 @@ Deno.serve((req) => handle(req, {
   async latestPictures(ids) {
     return must(await db().from("latest_pictures").select(PICTURES).in("city_id", ids).limit(PAGE_SIZE)) as PictureRow[];
   },
+  async latestSea(ids) {
+    return must(await db().from("latest_sea_temperature").select(SEA).in("city_id", ids).limit(PAGE_SIZE));
+  },
 
   // History's queries, paged the same way (a total order, so pages can't overlap).
   async readings(id, from, to, start) {
@@ -70,6 +75,10 @@ Deno.serve((req) => handle(req, {
   async pictures(id, from, to, start) {
     return must(await db().from("city_pictures").select(PICTURES).eq("city_id", id).gte("local_date", from).lte("local_date", to)
       .order("local_date", { ascending: true }).order("slot", { ascending: true }).range(start, start + PAGE_SIZE - 1)) as PictureRow[];
+  },
+  async sea(id, from, to, start) {
+    return must(await db().from("sea_temperature").select(SEA).eq("city_id", id).gte("local_date", from).lte("local_date", to)
+      .order("local_date", { ascending: false }).order("slot", { ascending: true }).range(start, start + PAGE_SIZE - 1));
   },
 
   async sign(paths, seconds) {
