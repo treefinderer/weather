@@ -853,3 +853,111 @@ deno test --allow-read supabase/functions/notify/logic_test.ts
 
 `fixtures/bands.json` is also checked against the site's bands by `tests/run.sh`; change it together with the band
 tables in `common.js` and `notify/logic.ts`.
+
+## Spec 0022: sea temperature (owner checklist)
+
+Coastal city cards show the latest sea surface temperature, and History adds a "Sea temperature" chart and tile. The
+data comes from the keyless Open-Meteo Marine API, called only by `collect`, and is stored in `sea_temperature` (one
+row per city, date and slot; a null temperature means "not coastal"). No new secret and no new cron job.
+
+**You only run the migration and its RLS checks (steps 1 and 2). Claude deploys `collect` and `demo` with the CLI
+afterwards (step 3).** The order matters:
+
+1. The frontend is released first. Before the migration every sea element stays hidden.
+2. You run migration 0009 and its RLS checks.
+3. Claude deploys `collect`, then `demo`. `collect` must not be deployed before the migration (it would only skip the
+   sea step quietly, but the order keeps the logs clean).
+
+### 1. Run the migration
+
+SQL Editor → New query. Paste the whole contents of `supabase/migrations/0009_sea_temperature.sql` and click Run. It
+creates the `sea_temperature` table with its RLS policy `sea_temperature_select_followed` and the
+`latest_sea_temperature` view (newest row per city with a temperature, `security_invoker = true`).
+
+### 2. RLS checks
+
+SQL Editor. Run each block on its own. Replace `<uid>` with your user id (Authentication → Users) and `<city>` with one
+of your followed city ids.
+
+```sql
+-- a) anon can't read: each select must fail with "permission denied"
+begin; set local role anon; select count(*) from public.sea_temperature; rollback;
+begin; set local role anon; select count(*) from public.latest_sea_temperature; rollback;
+-- b) writes are rejected: each block must fail with "permission denied"
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+insert into public.sea_temperature (city_id, local_date, slot, observed_at) values (<city>, current_date, 'day', now());
+rollback;
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+update public.sea_temperature set sea_surface_temperature_c = 1;
+rollback;
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+delete from public.sea_temperature;
+rollback;
+```
+
+Then tell Claude the migration has run.
+
+### 3. Claude deploys collect and demo
+
+From the owner's Mac, after step 1:
+
+```sh
+supabase functions deploy collect --use-api --remote=fwgrmuchypcbhjzrifml --yes
+supabase functions deploy demo --use-api --remote=fwgrmuchypcbhjzrifml --yes
+```
+
+JWT verification stays off (`supabase/config.toml`), and `DEMO_USER_ID` is unchanged. Check the demo:
+`curl -s "<project URL>/functions/v1/demo" -H "apikey: <anon key>"` (public values from `common.js`). Every city has a
+`sea` key, `null` until it has a sea row. The reply may be cached for up to 10 minutes after the deploy.
+
+### 4. Secrets and cron
+
+None. The Marine API is keyless, and the existing hourly `collect` job does the work.
+
+### 5. Check collection
+
+After each city's next 12am or 12pm local run (up to 12 hours away; calling `collect` by hand fills only due slots):
+
+```sql
+select c.name, s.local_date, s.slot, s.sea_surface_temperature_c, s.grid_distance_km
+from sea_temperature s join cities c on c.id = s.city_id
+order by s.fetched_at desc limit 10;
+```
+
+Coastal cities have a value and inland ones null. The collect reply has `sea_due`, `sea_inserted` and `sea_skipped`
+(`sea_due = sea_inserted + sea_skipped +` marine failures), and a failed Marine request is in `failed` with
+`"source":"marine"`; weather, air quality and pictures are stored as usual.
+
+### 6. Check that a user sees only followed cities
+
+Once step 5 shows rows for a city you don't follow (have a second account follow another city first), this must
+return 0:
+
+```sql
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+select count(*) from public.sea_temperature s
+  where not exists (select 1 from public.user_cities uc where uc.city_id = s.city_id and uc.user_id = '<uid>');
+rollback;
+```
+
+### Coastal cut-off
+
+`SEA_MAX_KM` in `collect/logic.ts` is 15 km. Measured on 2026-12-14 with the API's default `cell_selection=sea`:
+Lisbon 6.2, Barcelona 11.2, Sydney 7.6, Bergen 2.5, Gold Coast 3.7, Odesa 11.9 km with a value; Madrid, Geneva,
+Houston, Dallas and Kyiv got a land cell with no value; Rome, about 25 km inland, snapped to a sea cell 21.9 km away.
+
+### Request budget
+
+One extra Open-Meteo request per due city per slot, inland cities included, so 2 per city per day. It runs in parallel
+with that city's weather and air requests, with the same 10-second timeout.
+
+### Unit tests (run by hand)
+
+```sh
+cd supabase/functions/collect && NO_COLOR=1 deno check index.ts && deno test --allow-read logic_test.ts
+cd supabase/functions/demo && NO_COLOR=1 deno check index.ts && deno test --allow-read logic_test.ts
+```

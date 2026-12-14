@@ -3,7 +3,8 @@
 // to the graph and the table (spec 0009), air quality columns, chart and peak tile (spec 0015), and a UV and pollen
 // chart and peak tile from the same air rows (spec 0016), and a second followed city drawn over the first with a
 // Difference tile (spec 0018), a Daylight chart worked out from the cities' latitudes (spec 0020), and a Source agreement
-// card of Open-Meteo minus MET Norway with links from its large-gap days to the table (spec 0021, Wx.sourceGaps).
+// card of Open-Meteo minus MET Norway with links from its large-gap days to the table (spec 0021, Wx.sourceGaps), and a
+// sea temperature chart and high/low tile for coastal cities (spec 0022).
 // Opened by #history/<cityId>/<period>/<source>[/<compareId>] hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
 // each period from Wx.demo.history (the demo Edge Function), never from Supabase.
 // Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen,
@@ -27,6 +28,7 @@
   const COLS = "source, slot, local_date, temperature_c, feels_like_c, humidity_pct, wind_speed_ms, precipitation_mm, weather_code";
   const PIC_COLS = "local_date, slot, layer, bbox, storage_path";
   const AIR_COLS = "local_date, slot, european_aqi, pm2_5_ugm3";
+  const SEA_COLS = "local_date, slot, sea_surface_temperature_c";
   const PIC_MAX_AGE_MS = 50 * 60e3; // signed URLs last an hour, so older ones are made again on the next load
   const COMPARE_TIMEOUT_MS = 20000;  // a compare city's readings that take longer count as failed
   // Auth screens that take the place of the city list; while one shows, the history view is hidden too.
@@ -70,6 +72,10 @@
   let air = null;            // the period on show: { status: "loading" | "ready" | "no-table" | "failed", rows }
   let airKey = "";           // the period air belongs to
   let airSeq = 0;            // bumped by every air load and reset, so an older reply is dropped
+  let seaCache = {};         // "cityId|from|to" -> sea_temperature rows; only successful loads are kept (spec 0022)
+  let sea = null;            // the period on show: { status: "loading" | "ready" | "no-table" | "failed", rows }
+  let seaKey = "";           // the period sea belongs to
+  let seaSeq = 0;            // bumped by every sea load and reset, so an older reply is dropped
   let rowsKey = "";          // the period of rows, "cityId|from|to"
   let demoOn = false;        // showing a demo city (spec 0017)
   let cmp = null;            // the compare city's load (spec 0018): { id, key, status, air }, each "loading" | "ready" | "failed"
@@ -309,6 +315,61 @@
     return !list.length || list.some(Wx.uv.has);
   };
 
+  // The period's sea temperature rows (spec 0022), paged like the air rows. Errors come back as { error }.
+  async function fetchSea(sb, cityId, from, to) {
+    const seen = new Set();
+    const all = [];
+    for (let p = 0; p < MAX_PAGES; p++) {
+      const start = p * PAGE_SIZE;
+      const res = await request(() => sb.from("sea_temperature").select(SEA_COLS).eq("city_id", cityId)
+        .gte("local_date", from).lte("local_date", to)
+        .order("local_date", { ascending: false }).order("slot", { ascending: true })
+        .range(start, start + PAGE_SIZE - 1));
+      if (res.error) return { error: res.error };
+      const got = Array.isArray(res.data) ? res.data : [];
+      got.forEach(r => {
+        const k = r && r.slot + "|" + r.local_date;
+        if (k && !seen.has(k)) { seen.add(k); all.push(r); }
+      });
+      if (got.length < PAGE_SIZE) break;
+    }
+    return { data: all };
+  }
+  // Starts the period's sea load like startAir: cached, already running, or a new request whose failure isn't cached.
+  // A missing table (before the 0009 migration) shows nothing, like an inland city, and isn't asked again until another
+  // period is loaded, so source and unit changes make no request.
+  function startSea(sb, cityId, rg, key) {
+    if (seaCache[key]) { sea = { status: "ready", rows: seaCache[key] }; seaKey = key; return; }
+    if (seaKey === key && sea && (sea.status === "loading" || sea.status === "no-table")) return;
+    const n = ++seaSeq;
+    sea = { status: "loading", rows: [] };
+    seaKey = key;
+    fetchSea(sb, cityId, rg.from, rg.to).then(res => {
+      if (n !== seaSeq) return;
+      if (!res.error) seaCache[key] = res.data;
+      if (seaKey !== key) return;
+      sea = res.error ? { status: missingTable(res.error) ? "no-table" : "failed", rows: [] } : { status: "ready", rows: res.data };
+      if (view === "ready") render();
+    });
+  }
+  const seaStatus = () => (sea && seaKey === rowsKey ? sea.status : "loading");
+  // The period's sea temperatures in °C on the table's dates, oldest first: { dates, day, night, has }. A date with no
+  // value is null; has is true when any value is there.
+  function seaSeries(g) {
+    const by = {};
+    if (seaStatus() === "ready") {
+      (sea.rows || []).forEach(r => {
+        const v = r ? r.sea_surface_temperature_c : null;
+        if (!r || (r.slot !== "day" && r.slot !== "night") || v == null || v === "" || !isFinite(v)) return;
+        (by[r.local_date] = by[r.local_date] || {})[r.slot] = Number(v);
+      });
+    }
+    const dates = g.dates.slice().reverse();
+    const pick = slot => dates.map(d => (by[d] && by[d][slot] != null ? by[d][slot] : null));
+    const day = pick("day"), night = pick("night");
+    return { dates, day, night, has: day.concat(night).some(v => v != null) };
+  }
+
   // The period's pictures and one batch of signed URLs. A failure leaves the history as it is: the viewer then shows
   // "Picture unavailable" for the pictures it knows of (all of them when the list itself failed).
   async function fetchPictures(sb, cityId, from, to) {
@@ -361,6 +422,7 @@
     startCompare();
     const key = r.cityId + "|" + rg.from + "|" + rg.to;
     startAir(sb, r.cityId, rg, key);
+    startSea(sb, r.cityId, rg, key);
     const freshPics = picCache[key] && Date.now() - picCache[key].at < PIC_MAX_AGE_MS;
     if (!cache[key]) {
       setView("loading");
@@ -418,6 +480,9 @@
       airSeq++;
       air = { status: "loading", rows: [] };
       airKey = key;
+      seaSeq++;
+      sea = { status: "loading", rows: [] };
+      seaKey = key;
       const res = await Wx.demo.history(r.cityId, rg.from, rg.to);
       if (stale()) return;
       if (res.status === 404) return setView("gone");
@@ -426,6 +491,9 @@
     }
     air = airCache[key] ? { status: "ready", rows: airCache[key] } : { status: "failed", rows: [] };
     airKey = key;
+    // A demo reply without a sea list (missing or null) shows nothing sea-related.
+    sea = seaCache[key] ? { status: "ready", rows: seaCache[key] } : { status: "no-table", rows: [] };
+    seaKey = key;
     showPeriod(key, r);
   }
   // Keeps one demo function reply in the caches a signed-in load uses.
@@ -433,6 +501,7 @@
     const list = v => (Array.isArray(v) ? v.filter(x => x && typeof x === "object") : []);
     cache[key] = list(d.readings);
     if (Array.isArray(d.air)) airCache[key] = list(d.air);
+    if (Array.isArray(d.sea)) seaCache[key] = list(d.sea);
     const out = { rows: [], urls: {}, failed: false, at: Date.now() };
     list(d.pictures).forEach(p => {
       if (!parseIso(p.local_date) || (p.slot !== "day" && p.slot !== "night")) return;
@@ -530,6 +599,10 @@
     air = null;
     airKey = "";
     airSeq++;
+    seaCache = {};
+    sea = null;
+    seaKey = "";
+    seaSeq++;
     sel = null;
     selKey = "";
     rows = null;
@@ -676,6 +749,7 @@
   function render() {
     const ready = view === "ready" && !$("screen-history").hidden;
     const g = ready ? groupShown() : { dates: [] };
+    setHidden($("history-sea-hint"), !(g.dates.length && seaSeries(g).has));
     setHidden($("history-empty"), !(ready && !g.dates.length));
     setHidden($("history-content"), !g.dates.length);
     if (!g.dates.length) {
@@ -728,6 +802,8 @@
       if (caption) li.appendChild(el("p", "stat-caption", caption));
       list.appendChild(li);
     });
+    const seaTileLi = seaTile(g);
+    if (seaTileLi) list.appendChild(seaTileLi);
     if (compareCity()) list.appendChild(compareTile(g));
     if (airStatus() === "ready") list.appendChild(airTile(g));
     if (uvpReady()) list.appendChild(uvpTile(g));
@@ -803,6 +879,32 @@
       if (daily.some(x => x && Wx.pollen.on(x.v))) pollen.push({ type, name, daily });
     });
     return { uv, pollen };
+  }
+  // "Sea temperature" (spec 0022): the period's high and low over the table's dates, compared in °C before rounding.
+  // On a tie the newer date wins, and on the same date Day wins. Null when the period has no sea value.
+  function seaTile(g) {
+    const ser = seaSeries(g);
+    if (!ser.has) return null;
+    let high = null, low = null;
+    // Oldest first, night before day, so a later entry is always the newer (or the Day of the same date).
+    ser.dates.forEach((d, i) => {
+      [["night", ser.night[i]], ["day", ser.day[i]]].forEach(([slot, v]) => {
+        if (v == null) return;
+        if (!high || v >= high.v) high = { v, d, slot };
+        if (!low || v <= low.v) low = { v, d, slot };
+      });
+    });
+    const li = el("li", "stat stat-sea");
+    li.appendChild(el("p", "stat-label", "Sea temperature"));
+    const list = el("ul", "uvp-peaks sea-peaks");
+    [["High", high], ["Low", low]].forEach(([name, x]) => {
+      const item = el("li");
+      item.appendChild(el("p", "uvp-peak", name + "\u00a0" + Wx.fmt.temp(x.v)));
+      item.appendChild(el("p", "stat-caption", Wx.fmt.day(x.d) + ", " + SLOTS.find(([slot]) => slot === x.slot)[1]));
+      list.appendChild(item);
+    });
+    li.appendChild(list);
+    return li;
   }
   // "UV and pollen peak" (spec 0016): the highest 12pm UV and each shown pollen type's highest value. Dates are newest
   // first, so only a strictly higher value replaces one and equal values keep the newest date.
@@ -1161,6 +1263,11 @@
     setHidden($("history-air-card"), !usable || airStatus() !== "ready");
     setHidden($("history-uvp-card"), !usable || !uvpReady());
     setHidden($("history-daylight-card"), !usable || Wx.daylight(city.lat, range.to) === null);
+    const seaSer = seaSeries(g), seaFailed = seaStatus() === "failed";
+    setHidden($("history-sea-card"), !usable || !(seaSer.has || seaFailed));
+    setHidden($("history-sea-legend"), seaFailed);
+    setHidden($("history-sea-box"), seaFailed);
+    setHidden($("history-sea-msg"), !seaFailed);
     if (!usable) return;
     const c = colors();
     try {
@@ -1181,6 +1288,7 @@
       tempChart = draw($("history-temp-chart"), lineConfig(dates.map(Wx.fmt.day), day, night, c, false, true, cmpTemp),
         summary("Day and night temperature", day, night) + (cmpTemp ? compareSentence(cmpTemp.name, cmpTemp.day, cmpTemp.night, t) : ""));
       const air = other && other.air && other.g ? { main, name: other.label, g: other.g } : null;
+      if (seaSer.has) seaChart(seaSer, c);
       if (airStatus() === "ready") airChart(g, dates, c, air);
       if (uvpReady()) uvpChart(g, dates, c, air);
       if (Wx.daylight(city.lat, range.to) !== null) daylightChart(c);
@@ -1210,10 +1318,46 @@
       setHidden($("history-charts-msg"), false);
       setHidden($("history-temp-card"), true);
       setHidden($("history-avg-card"), true);
+      setHidden($("history-sea-card"), true);
       setHidden($("history-air-card"), true);
       setHidden($("history-uvp-card"), true);
       setHidden($("history-daylight-card"), true);
     }
+  }
+  // The sea temperature chart (spec 0022): Day and Night sea surface temperature over the table's dates, with the
+  // temperature chart's dashes and marker shapes but thinner lines and hollow markers. Not focusable, no picture link.
+  // The y-axis keeps a minimum span, so a steady sea looks steady.
+  function seaChart(ser, c) {
+    const day = ser.day.map(chartTemp), night = ser.night.map(chartTemp);
+    const config = lineConfig(ser.dates.map(Wx.fmt.day), day, night, c, false, false, null);
+    const radius = ser.dates.length <= 45 ? 3.5 : 0;
+    config.data.datasets.forEach((d, i) => {
+      const color = i === 0 ? c.day : c.night;
+      Object.assign(d, { label: "Sea · " + (i === 0 ? "Day (12pm)" : "Night (12am)"), borderWidth: 2,
+        pointRadius: radius, pointHoverRadius: 5, pointBackgroundColor: c.surface, pointBorderColor: color,
+        pointBorderWidth: 2, pointHoverBorderWidth: 2, pointHoverBorderColor: color, pointHoverBackgroundColor: c.surface });
+    });
+    const f = Wx.unit === "F";
+    const all = day.concat(night).filter(v => v != null);
+    let lo = Math.min(...all) - (f ? 2 : 1), hi = Math.max(...all) + (f ? 2 : 1);
+    const minSpan = f ? 7 : 4;
+    if (hi - lo < minSpan) { const mid = (lo + hi) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; }
+    const y = config.options.scales.y;
+    y.beginAtZero = false;
+    y.suggestedMin = lo;
+    y.suggestedMax = hi;
+    const deg = v => Math.round(v) + "°" + (f ? "F" : "C");
+    config.options.plugins.tooltip.callbacks = { label: ctx => ctx.dataset.label + ": " + deg(ctx.parsed.y) };
+    // "Day 18 to 21°C", "Day 19°C" or "night not recorded", from the °C values rounded as Wx.fmt.temp does.
+    const num = v => Wx.fmt.temp(v).replace(/°[CF]$/, "");
+    const spread = (name, list) => {
+      const v = list.filter(x => x != null);
+      if (!v.length) return name + " not recorded";
+      const a = num(Math.min(...v)), b = num(Math.max(...v));
+      return name + " " + (a === b ? a : a + " to " + b) + "°" + (f ? "F" : "C");
+    };
+    draw($("history-sea-chart"), config, "Sea temperature, " + Wx.fmt.day(ser.dates[0]) + " to " +
+      Wx.fmt.day(ser.dates[ser.dates.length - 1]) + ". " + spread("Day", ser.day) + ", " + spread("night", ser.night) + ".");
   }
   // The air quality chart (spec 0015): day and night European AQI over the table's dates, y from 0 with grid lines on
   // the band edges. With no AQI in the period, a short text takes the place of the canvas.

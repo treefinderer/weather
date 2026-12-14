@@ -1,7 +1,7 @@
 // Your cities: search (Open-Meteo geocoding), follow up to 10 cities, remove them, and show each city's
 // latest day and night reading per source in the user's unit (spec 0002), its newest satellite picture (spec 0009)
 // and its Live view webcam block (spec 0010, built by webcam.js), plus its latest air quality line (spec 0015) with a
-// UV and pollen chip (spec 0016).
+// UV and pollen chip (spec 0016), and above it the latest sea temperature for coastal cities (spec 0022).
 // In demo mode (spec 0017) it shows Wx.demo.cities from demo.js instead, read-only: no search, no Remove, no Supabase call.
 // Shares the followed list for History's Compare with picker (spec 0018): Wx.followed, Wx.followedFailed and a
 // "wx-followed" event on document whenever either changes.
@@ -49,6 +49,7 @@
   let picStatus = {};        // city id -> "loading" | "failed" | "ready"
   let picUrls = {};          // storage path -> signed URL
   let air = {};              // city id -> its latest_air_quality row, or null when none yet; no key while unknown or failed
+  let sea = {};              // city id -> its latest_sea_temperature row, or null when none; no key while unknown or failed
   const media = new Map();   // city id -> its picture block, kept across re-renders so a unit change reloads no picture
   let results = [];          // the current suggestions, shaped like cities
   const adding = new Set();  // result ids with a follow_city call running
@@ -287,6 +288,21 @@
     }
     return out;
   }
+  // "Sea: 19°C" (spec 0022), plus a caption with the sea row's slot and date when they differ from the weather
+  // summary's (ref) or there is no summary. No nodes for an inland city, a city not recorded yet, or a failed query.
+  function seaLine(c, ref) {
+    const row = sea[c.id];
+    if (!row || row.sea_surface_temperature_c == null || !Number.isFinite(Number(row.sea_surface_temperature_c))) return [];
+    const p = el("p", "city-air city-sea");
+    p.appendChild(el("span", "city-air-label", "Sea:"));
+    p.appendChild(document.createTextNode("\u00a0"));
+    p.appendChild(el("span", "city-sea-num", temp(Number(row.sea_surface_temperature_c))));
+    const out = [p];
+    if (!ref || ref.date !== row.local_date || ref.slot !== row.slot) {
+      out.push(el("p", "city-caption city-air-caption city-sea-caption", Wx.pic.when(row.local_date, row.slot)));
+    }
+    return out;
+  }
   // "UV 6 · High · Pollen: High (Birch)" (spec 0016), from the same row as the air line, or null when the row has no UV
   // and no pollen to show (including rows from before the 0008 migration). The pollen part names every type at the
   // highest band reached, highest value first.
@@ -380,15 +396,18 @@
     const rows = readings[c.id] || [];
     if (!rows.length) {
       li.appendChild(el("p", "lede", MSG.noReadings));
+      seaLine(c, null).forEach(n => li.appendChild(n));
       airLine(c, null).forEach(n => li.appendChild(n));
       li.appendChild(mediaFor(c));
       return withWebcam(li, c);
     }
     const sum = summary(rows);
     if (sum) {
+      seaLine(c, sum.dataset).forEach(n => sum.appendChild(n));
       airLine(c, sum.dataset).forEach(n => sum.appendChild(n));
       li.appendChild(sum);
     } else {
+      seaLine(c, null).forEach(n => li.appendChild(n));
       airLine(c, null).forEach(n => li.appendChild(n));
     }
     li.appendChild(mediaFor(c));
@@ -447,6 +466,7 @@
   const READING_COLS = "city_id, source, slot, local_date, temperature_c, feels_like_c, humidity_pct, wind_speed_ms, precipitation_mm, weather_code";
   const PICTURE_COLS = "city_id, local_date, slot, layer, bbox, storage_path";
   const AIR_COLS = "city_id, local_date, slot, european_aqi, pm2_5_ugm3";
+  const SEA_COLS = "city_id, local_date, slot, sea_surface_temperature_c";
   const WEBCAM_COLS = ["webcam_id", "webcam_title", "webcam_page_url", "webcam_player_url", "webcam_status"];
 
   function reset(user) {
@@ -460,6 +480,7 @@
     picStatus = {};
     picUrls = {};
     air = {};
+    sea = {};
     media.clear();
     if (Wx.webcam) Wx.webcam.clear();
     results = [];
@@ -479,9 +500,11 @@
     state = "loading";
     renderAll();
     if (Wx.followedFailed) publish(null, false);
-    // Pictures and air quality are optional: their queries run alongside, and their failure never blocks the list.
+    // Pictures, air quality and sea temperature are optional: their queries run alongside, and their failure never
+    // blocks the list.
     const pics = request(() => sb.from("latest_pictures").select(PICTURE_COLS));
     const airQ = Wx.aqi.select(cols => request(() => sb.from("latest_air_quality").select(cols)), AIR_COLS);
+    const seaQ = request(() => sb.from("latest_sea_temperature").select(SEA_COLS));
     const userCities = cols => request(() => sb.from("user_cities").select("city_id, added_at, cities(id, name, admin1, country, lat, lon, timezone" + cols + ")")
       .eq("user_id", uid).order("added_at", { ascending: true }));
     let [uc, lr] = await Promise.all([
@@ -516,6 +539,7 @@
     publish(cities, false);
     const ids = cities.map(c => c.id);
     airQ.then(res => applyAir(g, ids, res));
+    seaQ.then(res => applySea(g, ids, res));
     applyPictures(g, ids, await pics);
   }
 
@@ -530,6 +554,21 @@
     ids.forEach(id => {
       if (!follows(id)) return;
       air[id] = got[id] || null;
+      changed = true;
+    });
+    if (changed) renderCards();
+  }
+
+  // Stores a latest_sea_temperature reply for these cities and re-renders the cards (spec 0022). A failed reply
+  // (including a missing table before the 0009 migration) changes nothing, so those cards show no sea line.
+  function applySea(g, ids, res) {
+    if (g !== gen || !res || res.error) return;
+    const got = {};
+    (Array.isArray(res.data) ? res.data : []).forEach(r => { if (r) got[Number(r.city_id)] = r; });
+    let changed = false;
+    ids.forEach(id => {
+      if (!follows(id)) return;
+      sea[id] = got[id] || null;
       changed = true;
     });
     if (changed) renderCards();
@@ -709,6 +748,14 @@
     loadReadings(r.id);
     loadPicture(r.id);
     loadAir(r.id);
+    loadSea(r.id);
+  }
+
+  // A newly added city's latest sea temperature, which exists when someone else already follows the city.
+  async function loadSea(id) {
+    const g = gen;
+    const res = await request(() => Wx.supabase.from("latest_sea_temperature").select(SEA_COLS).eq("city_id", id));
+    applySea(g, [id], res);
   }
 
   // A newly added city's latest air quality row, which exists when someone else already follows the city.
@@ -762,6 +809,7 @@
     delete pictures[c.id];
     delete picStatus[c.id];
     delete air[c.id];
+    delete sea[c.id];
     renderAll();
     publish(cities, false);
     setMsg("cities-msg", "Removed " + c.name + ".", "ok");
@@ -799,6 +847,7 @@
       readings[id] = (Array.isArray(d.readings) ? d.readings : []).filter(r => r && typeof r === "object");
       // No "air" key: its read failed on the server, so no air line (as when the query fails for a signed-in user).
       if ("air" in d) air[id] = d.air && typeof d.air === "object" ? d.air : null;
+      if ("sea" in d) sea[id] = d.sea && typeof d.sea === "object" ? d.sea : null;
       const p = d.picture;
       if (p && typeof p === "object") {
         const path = "demo:" + id;

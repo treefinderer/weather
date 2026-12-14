@@ -2,6 +2,7 @@
 // Spec 0009 adds the satellite picture plan: the GIBS layers, the box around a city, the GetMap URL and the reply check.
 // Spec 0015 adds air quality (URL, parser, the missing-table check) and collectCity, the per-city weather and air step.
 // Spec 0016 adds the UV index and alder, birch and grass pollen to the same air request and row.
+// Spec 0022 adds sea surface temperature from the Open-Meteo Marine API, a third step in collectCity.
 // No network or database access here (collectCity gets both through injected functions), so logic_test.ts can check
 // it against the recorded fixtures.
 
@@ -63,6 +64,14 @@ export function metUrl(lat: number, lon: number): string {
 export function airQualityUrl(lat: number, lon: number): string {
   return "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + lat + "&longitude=" + lon +
     "&current=european_aqi,pm2_5,pm10,uv_index,alder_pollen,birch_pollen,grass_pollen&timezone=UTC";
+}
+
+// Open-Meteo Marine (spec 0022), keyless, CC BY 4.0. `current` gives both variables (checked on 2026-12-14). The default
+// cell_selection is "sea": a coastal city snaps to the nearest sea cell (Barcelona 11 km, Odesa 12 km away), while
+// inland cities get a land cell with null values (Madrid, Geneva, Dallas, Kyiv, Houston).
+export function marineUrl(lat: number, lon: number): string {
+  return "https://marine-api.open-meteo.com/v1/marine?latitude=" + lat + "&longitude=" + lon +
+    "&current=sea_surface_temperature,wave_height&timezone=UTC";
 }
 
 // MET Norway's terms ask for a User-Agent naming the app and a contact.
@@ -159,6 +168,62 @@ export function parseAirQuality(body: Json): AirReading {
   };
 }
 
+// --- Sea temperature (spec 0022) ---
+
+export interface SeaReading {
+  observed_at: string;
+  sea_surface_temperature_c: number | null; // null: not coastal (no value, or the grid cell is too far away)
+  wave_height_m: number | null; // stored only
+  grid_distance_km: number | null;
+  raw: unknown; // the current block or the chosen hourly entry, plus the grid cell's latitude and longitude
+}
+
+// The farthest grid cell that still counts as the city's sea. Seaside cities measured on 2026-12-14 were 2 to 12 km
+// from their cell (Odesa 11.9, Barcelona 11.2, Pisa 11.1); Rome, about 25 km inland, snapped to a cell 21.9 km away.
+export const SEA_MAX_KM = 15;
+
+// Great-circle distance in km.
+export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// Sea surface temperature from a Marine reply: the current block, or for the hourly form the entry at the run's UTC
+// hour. Throws only for a broken reply (no current block or time, or no hourly entry at that hour), so a catch-up hour
+// retries. An inland reply (null value, or a grid cell more than SEA_MAX_KM away) gives a row of nulls, which still
+// marks the slot as done.
+export function parseMarine(body: Json, city: { lat: number; lon: number }, nowUtc: Date): SeaReading {
+  let block: Json;
+  if (body && body.current && typeof body.current === "object") {
+    block = body.current;
+  } else if (body && body.hourly && Array.isArray(body.hourly.time)) {
+    const hour = new Date(nowUtc.getTime());
+    hour.setUTCMinutes(0, 0, 0);
+    const i = body.hourly.time.findIndex((t: unknown) => typeof t === "string" && Date.parse(utcTime(t)) === hour.getTime());
+    if (i < 0) throw new Error("marine: no hourly entry at " + hour.toISOString());
+    const at = (k: string) => (Array.isArray(body.hourly[k]) ? body.hourly[k][i] : null);
+    block = { time: body.hourly.time[i], sea_surface_temperature: at("sea_surface_temperature"), wave_height: at("wave_height") };
+  } else {
+    throw new Error("marine: no current block");
+  }
+  const observed = utcTime(block.time);
+  const lat = num(body.latitude), lon = num(body.longitude);
+  const km = lat === null || lon === null ? null : Math.round(distanceKm(city.lat, city.lon, lat, lon) * 10) / 10;
+  let sst = num(block.sea_surface_temperature);
+  if (sst !== null && (sst < -5 || sst > 45)) sst = null;
+  const wave = num(block.wave_height);
+  const coastal = sst !== null && km !== null && km <= SEA_MAX_KM;
+  return {
+    observed_at: observed,
+    sea_surface_temperature_c: coastal ? sst : null,
+    wave_height_m: coastal && wave !== null && wave >= 0 ? wave : null,
+    grid_distance_km: km,
+    raw: { latitude: body.latitude ?? null, longitude: body.longitude ?? null, ...block }
+  };
+}
+
 // True when a Supabase error means the table or view doesn't exist yet (the migration hasn't run). PostgREST answers
 // PGRST205 for a table missing from its schema cache; Postgres's own undefined_table is 42P01.
 export function isMissingTable(error: unknown): boolean {
@@ -166,10 +231,10 @@ export function isMissingTable(error: unknown): boolean {
   return code === "PGRST205" || code === "42P01";
 }
 
-// --- One city's run: weather readings and air quality (spec 0015) ---
+// --- One city's run: weather readings, air quality (spec 0015) and sea temperature (spec 0022) ---
 
 export interface City { id: number; lat: number; lon: number; timezone: string }
-export interface Failure { city_id: number; source: Source | "gibs" | "air-quality" | null; slot?: Slot; error: string }
+export interface Failure { city_id: number; source: Source | "gibs" | "air-quality" | "marine" | null; slot?: Slot; error: string }
 
 // What the collector knows about the city's air row for the due slot. "unknown": the existence read failed for
 // another reason, so fetch anyway (the insert ignores duplicates). "no-table": the migration hasn't run, so skip.
@@ -181,14 +246,17 @@ export interface CityDeps {
   now: Date;
   existing: ReadonlySet<string>; // readingKey()s of the readings already stored
   air: AirState;
+  sea: AirState; // spec 0022, the same four states for the city's sea row
   getJson: (url: string, headers?: Record<string, string>) => Promise<unknown>;
   insertReading: (row: Record<string, unknown>) => Promise<InsertResult>;
   insertAir: (row: Record<string, unknown>) => Promise<InsertResult>;
+  insertSea: (row: Record<string, unknown>) => Promise<InsertResult>;
 }
 
 export interface CityResult {
   pairs: number; inserted: number; skipped: number;
   air_due: number; air_inserted: number; air_skipped: number;
+  sea_due: number; sea_inserted: number; sea_skipped: number;
   failed: Failure[];
 }
 
@@ -201,8 +269,10 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // Stores the due slot's missing readings (one per source) and its air quality row, each in its own try/catch, so
 // one failure never blocks or undoes another. pairs = inserted + skipped + source failures, and
 // air_due = air_inserted + air_skipped + air failures; with no air table nothing is requested or counted for air.
+// The sea step (spec 0022) follows the air rules with its own counts and "marine" failures.
 export async function collectCity(city: City, due: Due, deps: CityDeps): Promise<CityResult> {
-  const out: CityResult = { pairs: 0, inserted: 0, skipped: 0, air_due: 0, air_inserted: 0, air_skipped: 0, failed: [] };
+  const out: CityResult = { pairs: 0, inserted: 0, skipped: 0, air_due: 0, air_inserted: 0, air_skipped: 0,
+    sea_due: 0, sea_inserted: 0, sea_skipped: 0, failed: [] };
 
   const weather = SOURCES.map(async (source) => {
     out.pairs++;
@@ -231,7 +301,20 @@ export async function collectCity(city: City, due: Due, deps: CityDeps): Promise
     }
   })();
 
-  await Promise.all([...weather, air]);
+  const sea = (async () => {
+    if (deps.sea === "no-table") return;
+    out.sea_due++;
+    if (deps.sea === "present") { out.sea_skipped++; return; }
+    try {
+      const row = parseMarine(await deps.getJson(marineUrl(city.lat, city.lon)), city, deps.now);
+      const res = await deps.insertSea({ city_id: city.id, local_date: due.localDate, slot: due.slot, ...row });
+      if (res === "inserted") out.sea_inserted++; else out.sea_skipped++;
+    } catch (e) {
+      out.failed.push({ city_id: city.id, source: "marine", slot: due.slot, error: errorText(e) });
+    }
+  })();
+
+  await Promise.all([...weather, air, sea]);
   return out;
 }
 
