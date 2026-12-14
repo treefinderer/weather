@@ -288,3 +288,4 @@ The defaults the spec uses until the owner says otherwise:
 When the owner approves, these are recorded here as "Owner decisions (date)", as in 0015 and 0016.
 
 Note: renumbered from 0020 on 2026-12-14, because "Daylight hours" was released as 0020 while this spec waited on its branch.
+7. **Placement (orchestrator, from the design brief):** the sea chart card goes directly after the Satellite pictures card, so the temperature chart and its linked picture stay together. Check 7 counts "directly below" as skipping the picture card.
