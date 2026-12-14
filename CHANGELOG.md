@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-14
+
+- History: a Source agreement card shows how far Open-Meteo and MET Norway differ for each Day and Night reading, with the average and largest gap and which source ran warmer. Days with a gap over 3°C (5.4°F) are marked and jump to their row in the table. Frontend only, works in demo mode, by keyboard and at 400px. From the daily idea email ([spec 0021](docs/specs/0021-source-agreement.md), [issue #8](https://github.com/treefinderer/weather/issues/8))
+
 ## 2026-12-11
 
 - Daylight in History: a Daylight chart shows the hours of daylight for each day of the chosen period, marks the shortest and longest days, and says how much the latest day changed since the day before. Works with Compare and handles polar day and night. Computed in the browser from the city's latitude. ([spec 0020](docs/specs/0020-daylight-hours.md), [issue #6](https://github.com/treefinderer/weather/issues/6))
