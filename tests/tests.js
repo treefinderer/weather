@@ -654,7 +654,7 @@
 
     // 8. Main chart
     const c8 = byCanvas("history-temp-chart");
-    ok("8 one main chart, no averages for 7d", liveCharts().length === 1 && c8);
+    ok("8 one main chart, no averages for 7d (the Source agreement chart aside)", liveCharts().filter(c => c.canvas.id !== "history-agree-chart").length === 1 && c8);
     eq("8 labels oldest first", JSON.stringify(c8.config.data.labels), '["Oct 24","Oct 25","Oct 26","Oct 27"]');
     eq("8 dataset labels", c8.config.data.datasets.map(d => d.label).join("|"), "Day (12pm)|Night (12am)");
     eq("8 day values with nulls", JSON.stringify(c8.config.data.datasets[0].data), "[null,null,18,21]");
@@ -673,7 +673,7 @@
     f.checked = true; f.dispatchEvent(new win.Event("change", { bubbles: true })); await wait(150);
     eq("7 table in F", rows()[0].slice(1, 7).join(" | "), "70°F | 63°F | 60% | 11 mph | 0.02 in | Cloudy");
     ok("7 chart rebuilt with F values", chart.made.length > made && chart.made[made - 0].config.data.datasets[0].data[3] === 69.8 &&
-      liveCharts().length === 1 && chart.made.filter(c => !c.destroyed)[0] !== c8 && c8.destroyed);
+      liveCharts().filter(c => c.canvas.id !== "history-agree-chart").length === 1 && chart.made.filter(c => !c.destroyed)[0] !== c8 && c8.destroyed);
     const made2 = chart.made.length;
     { const r = doc.querySelector('#history-source input[name="history-source"][value="open-meteo"]'); r.checked = true; r.dispatchEvent(new win.Event("change", { bubbles: true })); } await wait(150);
     ok("7 source change rebuilds with that source's values", chart.made.length > made2 && byCanvas("history-temp-chart").config.data.datasets[0].data[3] === 68);
@@ -681,7 +681,7 @@
 
     // 10. Period averages
     await open("#history/5/30d/avg", FIX);
-    eq("10 30d has no averages chart", liveCharts().length, 1);
+    eq("10 30d has no averages chart (the Source agreement chart aside)", liveCharts().filter(c => c.canvas.id !== "history-agree-chart").length, 1);
     const yr = [rd("open-meteo", "day", "2026-03-10", 10), rd("open-meteo", "day", "2026-03-20", 20), rd("open-meteo", "day", "2026-03-25", null),
       rd("open-meteo", "day", "2026-10-26", 12)];
     await open("#history/5/12m/avg", yr);

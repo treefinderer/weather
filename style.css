@@ -23,6 +23,7 @@
   --chart-night: #3b5bdb;
   --chart-compare: #0f766e;
   --chart-daylight: #a16207;
+  --chart-gap: #a21caf;
   --chart-grid: #e5e5ea;
   --chart-text: #6e6e73;
   --seg-track: #e8e8ed;
@@ -69,6 +70,7 @@
     --chart-night: #91a7ff;
     --chart-compare: #2dd4bf;
     --chart-daylight: #fcd34d;
+    --chart-gap: #e879f9;
     --chart-grid: #38383a;
     --chart-text: #a1a1a6;
   --seg-track: #1c1c1e;
@@ -114,6 +116,7 @@
   --chart-night: #91a7ff;
   --chart-compare: #2dd4bf;
   --chart-daylight: #fcd34d;
+  --chart-gap: #e879f9;
   --chart-grid: #38383a;
   --chart-text: #a1a1a6;
   --seg-track: #1c1c1e;
@@ -512,6 +515,20 @@ form .link { display: block; margin-bottom: 12px; }
 .legend-compare-daylight .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 2px, transparent 2px 5px); }
 #history-daylight-summary { max-width: 60em; margin: -4px 0 16px; color: var(--text); font-size: 15px; font-weight: 400; line-height: 1.45; letter-spacing: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .chart-empty { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.4; letter-spacing: 0; }
+/* Source agreement (spec 0021): flat tiles, a magenta diamond for the large gaps, and the day buttons under the chart */
+#history-agree-hint { max-width: 60em; margin: -4px 0 16px; }
+.agree-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 20px; padding: 0; list-style: none; }
+.agree-stats > li { min-width: 0; padding: 12px 14px; background: var(--band-alt); border-radius: 12px; }
+.agree-stats .stat-label::before { display: none; }
+.agree-stats .stat-value { font-size: clamp(22px, 0.6vw + 19.6px, 26px); }
+.legend-gap .legend-glyph::before { display: none; }
+.legend-gap .legend-glyph::after { background: var(--chart-gap); border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
+#history-agree-days { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--hairline); }
+#history-agree-days h4 { margin: 0 0 12px; color: var(--text); font-size: 15px; font-weight: 600; line-height: 1.3; letter-spacing: 0; }
+.agree-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.agree-days .btn-secondary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.agree-days .agree-day::before { content: ""; flex: none; width: 7px; height: 7px; background: var(--chart-gap); transform: rotate(45deg); }
+.agree-days .agree-more { color: var(--text); border-color: var(--border); }
 .chart-card.pic-card { padding: 20px; }
 #screen-history .pic-card h3 { margin-bottom: 16px; }
 .pic-card .history-picture, .pic-nav { max-width: 480px; }
@@ -520,7 +537,7 @@ form .link { display: block; margin-bottom: 12px; }
 .pic-label { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (min-width: 900px) {
   .history-charts { grid-template-columns: minmax(0, 1fr) 360px; align-items: stretch; }
-  #history-charts-msg, #history-air-card, #history-uvp-card, #history-avg-card, #history-daylight-card { grid-column: 1 / -1; }
+  #history-charts-msg, #history-air-card, #history-uvp-card, #history-agree-card, #history-avg-card, #history-daylight-card { grid-column: 1 / -1; }
   #history-temp-card { display: flex; flex-direction: column; }
   #history-temp-card .chart-box { flex: 1 1 auto; height: auto; min-height: clamp(240px, 12vw + 192px, 320px); }
   #history-temp-card[hidden] + .pic-card { grid-column: 1 / -1; width: 100%; max-width: 480px; }
@@ -542,6 +559,10 @@ form .link { display: block; margin-bottom: 12px; }
 .history-table .th-unit { display: block; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.3; }
 .history-table td.aqi-cell { text-align: left; }
 .history-table .aqi-num { display: inline-block; min-width: 3ch; text-align: right; }
+/* The Source agreement day shown in the table (spec 0021), before the viewer's rules so its cells keep their own look */
+.history-table tbody tr.is-agree-target > * { background: var(--option-hover); }
+.history-table tbody tr.is-agree-target > th { font-weight: 700; box-shadow: inset 4px 0 0 var(--chart-gap); }
+.history-table tbody tr.is-agree-target > th.is-pick-date { box-shadow: inset 3px 0 0 var(--pick), inset 7px 0 0 var(--chart-gap); }
 /* The viewer's date and slot (spec 0009): an outlined block on the Day or Night cells, a bar on the Date cell */
 .history-table tbody td { cursor: pointer; }
 .history-table tbody tr.is-air-only td { cursor: default; }
@@ -641,6 +662,8 @@ form .link { display: block; margin-bottom: 12px; }
   .history-dates .history-field { flex-basis: 100%; }
   .history-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
   .stat { padding: 14px 16px; }
+  .agree-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agree-stats .agree-warmer { grid-column: 1 / -1; }
   .chart-card, .history-table-card, .chart-card.pic-card { padding: 16px; }
   .history-table th, .history-table td { padding: 8px 12px; }
   .footer-inner { padding: 20px 16px calc(104px + env(safe-area-inset-bottom)); }
