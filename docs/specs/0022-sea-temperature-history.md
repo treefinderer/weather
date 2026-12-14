@@ -289,3 +289,4 @@ When the owner approves, these are recorded here as "Owner decisions (date)", as
 
 Note: renumbered from 0020 on 2026-12-14, because "Daylight hours" was released as 0020 while this spec waited on its branch.
 7. **Placement (orchestrator, from the design brief):** the sea chart card goes directly after the Satellite pictures card, so the temperature chart and its linked picture stay together. Check 7 counts "directly below" as skipping the picture card.
+8. **Coastal cut-off, tuned as decision 1 allows:** `SEA_MAX_KM = 15`. Live grid distances on 2026-12-14: coastal cities Bergen 2.5, Gold Coast 3.7, Lisbon 6.2, Sydney 7.6, Barcelona 11.2 and Odesa 11.9 km. Rome, about 25 km inland, snapped to sea 21.9 km away. Madrid, Geneva, Houston, Dallas and Kyiv got null.
