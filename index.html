@@ -354,6 +354,18 @@
           <div class="chart-box" id="history-uvp-box"><canvas id="history-uvp-chart" role="img"></canvas></div>
           <p class="chart-empty" id="history-uvp-empty" hidden>No UV or pollen recorded for this period.</p>
         </section>
+        <section class="chart-card" id="history-agree-card" aria-labelledby="history-agree-title">
+          <div class="chart-head">
+            <h3 id="history-agree-title">Source agreement</h3>
+            <p class="chart-legend" id="history-agree-legend" aria-hidden="true"></p>
+          </div>
+          <p class="hint" id="history-agree-hint">Open-Meteo minus MET Norway, for every reading both recorded. Ignores the Source choice.</p>
+          <ul class="agree-stats" id="history-agree-stats" aria-label="Source agreement summary"></ul>
+          <div class="chart-box" id="history-agree-box"><canvas id="history-agree-chart" role="img"></canvas></div>
+          <p class="chart-empty" id="history-agree-empty" hidden>No reading in this period has both Open-Meteo and MET Norway.</p>
+          <div id="history-agree-days"></div>
+          <p class="visually-hidden" id="history-agree-desc">Shows this day in the table</p>
+        </section>
         <section class="chart-card" id="history-avg-card" aria-labelledby="history-avg-title" hidden>
           <div class="chart-head">
             <h3 id="history-avg-title">Averages</h3>

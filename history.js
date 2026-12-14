@@ -2,7 +2,8 @@
 // graph, period averages and summary tiles, in the user's unit (specs 0003 and 0007), with a satellite picture viewer linked
 // to the graph and the table (spec 0009), air quality columns, chart and peak tile (spec 0015), and a UV and pollen
 // chart and peak tile from the same air rows (spec 0016), and a second followed city drawn over the first with a
-// Difference tile (spec 0018), and a Daylight chart worked out from the cities' latitudes (spec 0020).
+// Difference tile (spec 0018), a Daylight chart worked out from the cities' latitudes (spec 0020), and a Source agreement
+// card of Open-Meteo minus MET Norway with links from its large-gap days to the table (spec 0021, Wx.sourceGaps).
 // Opened by #history/<cityId>/<period>/<source>[/<compareId>] hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
 // each period from Wx.demo.history (the demo Edge Function), never from Supabase.
 // Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen,
@@ -74,6 +75,7 @@
   let cmp = null;            // the compare city's load (spec 0018): { id, key, status, air }, each "loading" | "ready" | "failed"
   let cmpSeq = 0;            // bumped by every compare load and reset, so an older reply is dropped
   let cmpEnded = "";         // the message left when a demo compare city was not found and the comparison ended
+  let agreeTarget = null;    // the Source agreement day shown in the table (spec 0021): { date, unit }, or null
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -186,6 +188,8 @@
     }
     const prev = route;
     if (!r || !prev || r.cityId !== prev.cityId || r.period !== prev.period || r.compare !== prev.compare) cmpEnded = "";
+    if (!r || !prev || r.cityId !== prev.cityId || r.period !== prev.period || r.source !== prev.source ||
+        r.compare !== prev.compare) clearAgree();
     const wasOpen = !$("screen-history").hidden;
     // Only the compare city changed: the main city's view stays as it is (its load, if one runs, carries on) and only the
     // compare city is loaded.
@@ -537,6 +541,7 @@
     demoOn = false;
     endCompare();
     cmpEnded = "";
+    agreeTarget = null;
     setView("idle");
     renderHeader();
   }
@@ -686,6 +691,7 @@
     renderStats(g);
     renderTable(g);
     renderCharts(g);
+    renderAgree(g);
     renderPicture();
   }
 
@@ -904,6 +910,7 @@
     $("history-newer").disabled = page === 0;
     $("history-older").disabled = page >= pages - 1;
     markTable();
+    markAgree();
   }
   // The AQI cell ("[swatch] 32 Fair", the label as text) and the PM2.5 cell ("8.4") of one slot; missing values show "–".
   function airCells(g, d, slot) {
@@ -992,7 +999,7 @@
   function colors() {
     const css = getComputedStyle(document.documentElement);
     const v = name => css.getPropertyValue(name).trim();
-    return { day: v("--chart-day"), night: v("--chart-night"), compare: v("--chart-compare"), daylight: v("--chart-daylight"),
+    return { day: v("--chart-day"), night: v("--chart-night"), compare: v("--chart-compare"), daylight: v("--chart-daylight"), gap: v("--chart-gap"),
       surface: v("--surface"), grid: v("--chart-grid"), text: v("--chart-text"), pick: v("--pick"),
       alder: v("--chart-night"), birch: v("--aqi-extremely-poor"), grass: v("--ok") };
   }
@@ -1333,6 +1340,226 @@
     return Wx.fmtDaylight(now) + note + ", " + change + " since " + Wx.fmt.day(prev);
   }
 
+  // --- Source agreement (spec 0021) ---
+  // Every date and slot where both Open-Meteo and MET Norway have a temperature, newest first and Day before Night on a
+  // date, as { date, slot, gap } with gap = Open-Meteo − MET Norway in °C on the stored values. A slot with one source,
+  // or a missing temperature in either, is skipped. Pure, and published as Wx.sourceGaps for the tests.
+  function sourceGaps(list) {
+    const by = {};
+    (list || []).forEach(r => {
+      if (!r || (r.source !== "open-meteo" && r.source !== "met-norway") || (r.slot !== "day" && r.slot !== "night") ||
+          !parseIso(r.local_date)) return;
+      const v = r.temperature_c;
+      if (v == null || v === "" || !isFinite(v)) return;
+      const d = by[r.local_date] || (by[r.local_date] = {});
+      (d[r.slot] = d[r.slot] || {})[r.source] = Number(v);
+    });
+    const out = [];
+    Object.keys(by).sort().reverse().forEach(date => SLOTS.forEach(([slot]) => {
+      const p = by[date][slot];
+      if (p && p["open-meteo"] != null && p["met-norway"] != null) out.push({ date, slot, gap: p["open-meteo"] - p["met-norway"] });
+    }));
+    return out;
+  }
+  Wx.sourceGaps = sourceGaps;
+  // A gap is large when, rounded to 2 decimals in °C, it is over 3°C, so the unit never changes which days are large.
+  const largeGap = gap => Math.round(Math.abs(gap) * 100) / 100 > 3;
+  // A °C difference in the user's unit (°F scales by 9/5 with no offset), rounded on its size to 2 decimals to drop
+  // floating-point noise, then to 1 decimal half away from zero, with the sign put back: 1.15 -> 1.2, -1.875 -> -1.9.
+  function agreeValue(c) {
+    const v = Wx.unit === "F" ? c * 9 / 5 : c;
+    const t = Math.round(Math.round(Math.abs(v) * 100) / 10);
+    return t === 0 ? 0 : (v < 0 ? -t : t) / 10;
+  }
+  // The size of a °C difference in the user's unit: "1.9°C".
+  const agreeText = c => Math.abs(agreeValue(c)).toFixed(1) + "°" + (Wx.unit === "F" ? "F" : "C");
+  const agreeLimit = () => (Wx.unit === "F" ? "5.4°F" : "3°C");
+  // The pairs summed up: the mean size of the gaps, the mean of the signed gaps, the largest gap (the newest on a tie,
+  // Day before Night on a date) and each large day at its largest gap, newest first. Sizes compare to 2 decimals.
+  function agreeStats(pairs) {
+    const size = p => Math.round(Math.abs(p.gap) * 100);
+    let sum = 0, signed = 0, largest = null;
+    const days = [];
+    pairs.forEach(p => {
+      sum += Math.abs(p.gap);
+      signed += p.gap;
+      if (!largest || size(p) > size(largest)) largest = p;
+      const last = days[days.length - 1];
+      if (!last || last.date !== p.date) days.push(p);
+      else if (size(p) > size(last)) days[days.length - 1] = p;
+    });
+    return { n: pairs.length, mean: sum / pairs.length, signed: signed / pairs.length, largest, large: days.filter(p => largeGap(p.gap)) };
+  }
+
+  // The Source agreement card: tiles, a signed gap chart and the large-day buttons, for the main city whatever the Source
+  // and compare choices. Without Chart.js only the chart box is hidden; the tiles and buttons still work.
+  function renderAgree(g) {
+    const pairs = sourceGaps(rows);
+    const has = pairs.length > 0, usable = typeof window.Chart === "function";
+    const legend = $("history-agree-legend"), stats = $("history-agree-stats"), days = $("history-agree-days");
+    setHidden($("history-agree-empty"), has);
+    setHidden(legend, !has);
+    setHidden(stats, !has);
+    setHidden(days, !has);
+    setHidden($("history-agree-box"), !has || !usable);
+    stats.textContent = "";
+    if (!has) { days.textContent = ""; return; }
+    const s = agreeStats(pairs), limit = agreeLimit(), m = agreeValue(s.signed);
+    const tiles = [
+      ["", "Average gap", agreeText(s.mean), s.n === 1 ? "1 paired reading" : "Over " + s.n + " paired readings"],
+      ["", "Largest gap", agreeText(s.largest.gap), Wx.fmt.day(s.largest.date) + ", " + (s.largest.slot === "day" ? "Day" : "Night")],
+      ["agree-warmer", "Warmer source", m === 0 ? "Neither" : m > 0 ? "Open-Meteo" : "MET Norway",
+        m === 0 ? "They balanced out on average" : "by " + agreeText(s.signed) + " on average"]
+    ];
+    tiles.forEach(([cls, label, v, caption]) => {
+      const li = el("li", cls);
+      li.appendChild(el("p", "stat-label", label));
+      li.appendChild(el("p", "stat-value", v));
+      li.appendChild(el("p", "stat-caption", caption));
+      stats.appendChild(li);
+    });
+    renderAgreeDays(s.large, limit);
+    const items = [["day", "Day (12pm)"], ["night", "Night (12am)"]];
+    if (s.large.length) items.push(["gap", "Over " + limit]);
+    setLegend(legend, items);
+    if (!usable) return;
+    try {
+      agreeChart(g, pairs, s, limit);
+    } catch (e) {
+      setHidden($("history-agree-box"), true);
+      setHidden($("history-charts-msg"), false);
+    }
+  }
+  // "Days over 3°C" and a button per large day, newest first: the 10 newest, then "Show all N". A re-render collapses the
+  // list again and keeps focus on a day button that had it.
+  function renderAgreeDays(large, limit) {
+    const box = $("history-agree-days");
+    const had = document.activeElement;
+    const focusDate = had && box.contains(had) ? had.dataset.date : null;
+    box.textContent = "";
+    box.appendChild(el("h4", "", "Days over " + limit));
+    if (!large.length) {
+      box.appendChild(el("p", "chart-empty", "No day over " + limit + " in this period."));
+      return;
+    }
+    const list = el("ul", "agree-days");
+    large.forEach((p, i) => {
+      const li = el("li");
+      li.hidden = i >= 10;
+      const btn = el("button", "btn-secondary agree-day", Wx.fmt.day(p.date) + " · " + agreeText(p.gap));
+      btn.type = "button";
+      btn.dataset.date = p.date;
+      btn.setAttribute("aria-describedby", "history-agree-desc");
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+    if (large.length > 10) {
+      const li = el("li");
+      const more = el("button", "btn-secondary agree-more", "Show all " + large.length);
+      more.type = "button";
+      li.appendChild(more);
+      list.appendChild(li);
+    }
+    box.appendChild(list);
+    const again = focusDate && list.querySelector('button[data-date="' + focusDate + '"]');
+    if (again && !again.parentNode.hidden) again.focus();
+  }
+  // The signed gap chart over the table's dates, oldest first: Day and Night gaps (null where the slot isn't a pair) and,
+  // when there are large days, a diamond at each one's largest gap. No pick line; a point on a large day shows it in the table.
+  function agreeChart(g, pairs, s, limit) {
+    const c = colors(), f = Wx.unit === "F";
+    const dates = g.dates.slice().reverse();
+    const at = {}, largeAt = {};
+    pairs.forEach(p => { (at[p.date] = at[p.date] || {})[p.slot] = p.gap; });
+    s.large.forEach(p => { largeAt[p.date] = p.gap; });
+    const isLarge = d => Object.prototype.hasOwnProperty.call(largeAt, d);
+    const series = slot => dates.map(d => (at[d] && at[d][slot] != null ? agreeValue(at[d][slot]) : null));
+    const radius = dates.length <= 45 ? 3 : 0;
+    const line = (label, data, color, dash, style, order) => ({ label, data, borderColor: color, backgroundColor: color, borderWidth: 2.5,
+      borderDash: dash, pointStyle: style, pointRadius: radius, pointHoverRadius: 5, pointBorderWidth: 0, pointHitRadius: 8,
+      spanGaps: false, tension: 0, order });
+    const datasets = [line("Day (12pm)", series("day"), c.day, [], "circle", 1), line("Night (12am)", series("night"), c.night, [6, 4], "rect", 2)];
+    if (s.large.length) {
+      datasets.push({ label: "Over " + limit, data: dates.map(d => (isLarge(d) ? agreeValue(largeAt[d]) : null)), showLine: false,
+        borderColor: c.gap, backgroundColor: c.gap, pointBorderColor: c.surface, pointHoverBorderColor: c.surface, pointBorderWidth: 2,
+        pointHoverBorderWidth: 2, pointStyle: "rectRot", pointRadius: 6, pointHoverRadius: 7, pointHitRadius: 8, spanGaps: false, order: 0 });
+    }
+    // The large day under the pointer, or null.
+    const largeHit = (evt, chart) => {
+      const hit = chart.getElementsAtEventForMode(evt, "nearest", { intersect: true }, false)[0];
+      const date = hit && hit.element && !hit.element.skip ? dates[hit.index] : null;
+      return date && isLarge(date) ? date : null;
+    };
+    const unit = "°" + (f ? "F" : "C");
+    const warmer = v => (v === 0 ? "Same" : (v > 0 ? "Open-Meteo " : "MET Norway ") + Math.abs(v).toFixed(1) + unit + " warmer");
+    const zero = ctx => !!ctx.tick && ctx.tick.value === 0;
+    const font = { family: getComputedStyle(document.body).fontFamily, size: 12 };
+    const ticks = extra => Object.assign({ color: c.text, font }, extra);
+    const config = {
+      type: "line",
+      data: { labels: dates.map(Wx.fmt.day), datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: "index", intersect: false },
+        onHover: (evt, active, chart) => { chart.canvas.style.cursor = largeHit(evt, chart) ? "pointer" : "default"; },
+        onClick: (evt, active, chart) => { const d = largeHit(evt, chart); if (d) showAgreeDay(d); },
+        plugins: {
+          legend: { display: false },
+          // "Oct 24 · Day: Open-Meteo 1.4°C warmer"; the marks have no tooltip of their own.
+          tooltip: { usePointStyle: true, borderColor: c.grid, borderWidth: 1, padding: 10, boxPadding: 4,
+            filter: item => item.datasetIndex < 2 && item.raw != null,
+            callbacks: {
+              title: () => [],
+              label: ctx => Wx.fmt.day(dates[ctx.dataIndex]) + " · " + (ctx.datasetIndex === 0 ? "Day" : "Night") + ": " + warmer(ctx.parsed.y)
+            } }
+        },
+        scales: {
+          x: { grid: { display: false }, border: { color: c.grid }, ticks: ticks({ autoSkip: true, autoSkipPadding: 16, maxRotation: 0 }) },
+          y: { suggestedMin: f ? -4 : -2, suggestedMax: f ? 4 : 2, border: { display: false },
+            grid: { color: ctx => (zero(ctx) ? c.text : c.grid), lineWidth: ctx => (zero(ctx) ? 1.5 : 1) },
+            ticks: ticks({ padding: 8, maxTicksLimit: 7,
+              callback: v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.round(Math.abs(v) * 10) / 10 + "°" }) }
+        }
+      }
+    };
+    // "Source agreement, Sep 28 to Oct 27. 52 paired readings. Average gap 0.9°C, largest 3.6°C on Oct 24 at night.
+    // Open-Meteo ran warmer. 2 days over 3°C."
+    const m = agreeValue(s.signed), n = s.large.length;
+    draw($("history-agree-chart"), config, "Source agreement, " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) + ". " +
+      (s.n === 1 ? "1 paired reading" : s.n + " paired readings") + ". Average gap " + agreeText(s.mean) + ", largest " +
+      agreeText(s.largest.gap) + " on " + Wx.fmt.day(s.largest.date) + (s.largest.slot === "day" ? " at noon" : " at night") + ". " +
+      (m === 0 ? "Neither source ran warmer on average." : (m > 0 ? "Open-Meteo" : "MET Norway") + " ran warmer.") + " " +
+      (n ? n + (n === 1 ? " day" : " days") + " over " + limit : "No day over " + limit) + ".");
+  }
+  // Puts is-agree-target on the target date's row when it is on this page. A unit change since the target was set ends it.
+  function markAgree() {
+    if (agreeTarget && agreeTarget.unit !== Wx.unit) agreeTarget = null;
+    const table = $("history-table");
+    table.querySelectorAll("tr.is-agree-target").forEach(tr => tr.classList.remove("is-agree-target"));
+    const tr = agreeTarget && Array.from(table.querySelectorAll("tbody tr")).find(t => t.dataset.date === agreeTarget.date);
+    if (!tr) return;
+    tr.classList.add("is-agree-target");
+    tr.querySelector("th").tabIndex = -1;
+  }
+  function clearAgree() {
+    agreeTarget = null;
+    markAgree();
+  }
+  // A large day's button or chart point: the table turns to the page that holds the date, highlights its row and moves
+  // focus to its date cell, which is the announcement. The hash, period, viewer and charts stay as they are.
+  function showAgreeDay(date) {
+    const g = groupShown(), i = g.dates.indexOf(date);
+    if (i < 0) return;
+    agreeTarget = { date, unit: Wx.unit };
+    page = Math.floor(i / TABLE_ROWS);
+    renderTable(g);
+    const tr = $("history-table").querySelector("tr.is-agree-target");
+    if (!tr) return;
+    tr.querySelector("th").focus({ preventScroll: true });
+    const smooth = !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
+    tr.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+  }
+
   // The UV and pollen chart (spec 0016): the 12pm UV on the left axis and each shown pollen type's daily higher value on
   // a right axis in grains/m³, over the table's dates. The lines differ by dash and marker as well as colour, and the HTML
   // legend lists only the lines drawn. With no UV and no shown pollen, a short text takes the place of the canvas.
@@ -1470,8 +1697,21 @@
     if (!problem) { customOpen = false; go(from + ".." + to, route.source); }
   });
   // Paging redraws only the table; the charts and the picture viewer always cover the whole period.
-  $("history-newer").addEventListener("click", () => { page = Math.max(0, page - 1); renderTable(groupShown()); });
-  $("history-older").addEventListener("click", () => { page++; renderTable(groupShown()); });
+  // Paging also ends the Source agreement highlight (spec 0021).
+  $("history-newer").addEventListener("click", () => { clearAgree(); page = Math.max(0, page - 1); renderTable(groupShown()); });
+  $("history-older").addEventListener("click", () => { clearAgree(); page++; renderTable(groupShown()); });
+  // Source agreement day buttons and "Show all N" (spec 0021).
+  $("history-agree-days").addEventListener("click", e => {
+    const btn = e.target.closest && e.target.closest("button");
+    if (!btn) return;
+    if (btn.dataset.date) return showAgreeDay(btn.dataset.date);
+    if (!btn.classList.contains("agree-more")) return;
+    const list = btn.closest("ul");
+    list.querySelectorAll("li[hidden]").forEach(li => { li.hidden = false; });
+    btn.parentNode.remove();
+    const next = list.querySelectorAll("button")[10];
+    if (next) next.focus();
+  });
 
   // Picture viewer: Older and Newer step one slot; with the chart focused, Left and Right do the same.
   $("history-pic-older").addEventListener("click", () => step(-1));
