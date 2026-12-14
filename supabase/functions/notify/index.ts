@@ -116,7 +116,8 @@ Deno.serve(async (req) => {
         console.error("notify: can't read readings", res.error);
         return json({ error: "can't read readings" }, 500);
       }
-      rows.push(...((res.data || []) as ReadingRow[]));
+      // READING_COLS is a joined string, so supabase-js can't parse it and types the rows as errors; cast via unknown.
+      rows.push(...((res.data || []) as unknown as ReadingRow[]));
       if (!res.data || res.data.length < PAGE) break;
     }
   }
