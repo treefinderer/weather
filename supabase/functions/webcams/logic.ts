@@ -25,12 +25,13 @@ export interface CityRow {
   webcam_failures: number | null;
 }
 
-export interface Camera {
+// A type alias, not an interface, so a Patch is assignable to the Record that supabase-js update() expects.
+export type Camera = {
   webcam_id: number;
   webcam_title: string;
   webcam_page_url: string;
   webcam_player_url: string;
-}
+};
 
 // The columns one lookup writes. A failure writes only the retry fields, so the stored camera and status stay.
 export type Patch =
