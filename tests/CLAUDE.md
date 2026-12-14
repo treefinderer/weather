@@ -6,3 +6,4 @@
 - Drive the page with real DOM events and assert on the DOM. Reuse the existing helpers rather than writing new ones.
 - When behavior changes on purpose, update the check that covers it. Never weaken a check just to get a pass.
 - A new feature gets its own group, named after the feature. Keep checks short, about one assertion each.
+- Edge Functions have their own Deno tests, `supabase/functions/<name>/logic_test.ts`, which `tests/run.sh` doesn't run. Run them with `deno test --allow-read logic_test.ts`, and type-check with `deno check index.ts`, in that function's folder. Deno is installed.

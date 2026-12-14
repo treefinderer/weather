@@ -42,7 +42,11 @@ Poll in the background, for example every 30 seconds for up to 15 minutes. Don't
 
 ## 3b. Deploy changed Edge Functions
 
-If the release changed anything under `supabase/functions/<name>/` (other than tests or fixtures), deploy each changed function from `main`:
+If the release changed anything under `supabase/functions/<name>/` (other than tests or fixtures), first check each changed function from `main`:
+- `cd supabase/functions/<name> && NO_COLOR=1 deno check index.ts` passes.
+- `deno test --allow-read logic_test.ts` passes, where that file exists.
+If either fails, don't deploy. Send it back to `developer`.
+Then deploy each changed function:
 `supabase functions deploy <name> --use-api --remote=fwgrmuchypcbhjzrifml --yes`.
 The owner asked for this on 2026-12-10, which counts as the confirmation `--yes` stands for.
 Then check it:
