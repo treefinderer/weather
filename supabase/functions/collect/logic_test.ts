@@ -1,9 +1,9 @@
-// Deno unit tests for logic.ts (spec 0002, checks 8 and 9; spec 0009, checks 2 to 5; spec 0015, checks 2 and 3; spec 0016, checks 2 and 3). Run by hand (Deno isn't part of tests/run.sh):
+// Deno unit tests for logic.ts (spec 0002, checks 8 and 9; spec 0009, checks 2 to 5; spec 0015, checks 2 and 3; spec 0016, checks 2 and 3; spec 0022, checks 2 and 3). Run by hand (Deno isn't part of tests/run.sh):
 //   deno test --allow-read supabase/functions/collect/logic_test.ts
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
-  airQualityUrl, type CityDeps, collectCity, dueSlot, isMissingTable, metUrl, parseAirQuality, parseMet, parseOpenMeteo,
-  passDate, PICTURE_LAYERS, pictureBox, picturePlan, pictureProblem, pictureUrl, readingKey
+  airQualityUrl, type CityDeps, collectCity, distanceKm, dueSlot, isMissingTable, marineUrl, metUrl, parseAirQuality,
+  parseMarine, parseMet, parseOpenMeteo, passDate, PICTURE_LAYERS, pictureBox, picturePlan, pictureProblem, pictureUrl, readingKey
 } from "./logic.ts";
 
 const fixture = (name: string) =>
@@ -240,26 +240,31 @@ const CITY = { id: 2988507, lat: 48.8566, lon: 2.3522, timezone: "Europe/Paris" 
 const DUE = { slot: "day" as const, localDate: "2026-10-25", catchUp: false };
 const NOW = at("2026-10-25T12:05:00Z");
 const isAirUrl = (url: string) => url.startsWith("https://air-quality-api.open-meteo.com/");
+const isMarineUrl = (url: string) => url.startsWith("https://marine-api.open-meteo.com/");
 
 function fakeDeps(over: Partial<CityDeps> = {}) {
   const urls: string[] = [];
   const readings: Record<string, unknown>[] = [];
   const airs: Record<string, unknown>[] = [];
+  const seas: Record<string, unknown>[] = [];
   const deps: CityDeps = {
     now: NOW,
     existing: new Set<string>(),
     air: "absent",
+    sea: "absent",
     getJson: (url: string) => {
       urls.push(url);
       if (isAirUrl(url)) return Promise.resolve(fixture("open-meteo-air.json"));
+      if (isMarineUrl(url)) return Promise.resolve(fixture("open-meteo-marine.json"));
       if (url.startsWith("https://api.met.no/")) return Promise.resolve(fixture("met-norway.json"));
       return Promise.resolve(fixture("open-meteo.json"));
     },
     insertReading: (row) => { readings.push(row); return Promise.resolve("inserted" as const); },
     insertAir: (row) => { airs.push(row); return Promise.resolve("inserted" as const); },
+    insertSea: (row) => { seas.push(row); return Promise.resolve("inserted" as const); },
     ...over
   };
-  return { deps, urls, readings, airs };
+  return { deps, urls, readings, airs, seas };
 }
 
 Deno.test("collectCity: an air failure still stores both readings and lists one air-quality failure", async () => {
@@ -373,4 +378,129 @@ Deno.test("collectCity: the air row carries UV and pollen, and an air failure st
   assertEquals(g.readings.length, 2);
   assertEquals(g.airs.length, 0);
   assertEquals(r.failed.map(x => x.source), ["air-quality"]);
+});
+
+// --- Spec 0022: sea temperature ---
+
+const LISBON = { lat: 38.7223, lon: -9.1393 };
+const MADRID = { lat: 40.4168, lon: -3.7038 };
+const ROME = { lat: 41.9028, lon: 12.4964 };
+const TIVOLI = { lat: 41.9637, lon: 12.7981 };
+const RUN = at("2026-12-14T18:35:00Z");
+
+Deno.test("marineUrl asks for SST and wave height in UTC, with no key", () => {
+  const url = marineUrl(38.7223, -9.1393);
+  assertEquals(url.startsWith("https://marine-api.open-meteo.com/v1/marine?latitude=38.7223&longitude=-9.1393"), true);
+  assertEquals(url.includes("current=sea_surface_temperature,wave_height"), true);
+  assertEquals(url.includes("timezone=UTC"), true);
+  assertEquals(/key|token/i.test(url), false);
+});
+
+Deno.test("distanceKm: Lisbon to its grid cell is about 6.2 km", () => {
+  assertEquals(Math.round(distanceKm(38.7223, -9.1393, 38.708336, -9.208328) * 10) / 10, 6.2);
+});
+
+Deno.test("parseMarine: a coastal city (Lisbon) gives the SST, wave height, a short distance and a UTC time", () => {
+  const body = fixture("open-meteo-marine.json");
+  const row = parseMarine(body, LISBON, RUN);
+  assertEquals(row.sea_surface_temperature_c, 15.3);
+  assertEquals(row.wave_height_m, 0.5);
+  assertEquals(row.grid_distance_km, 6.2);
+  assertEquals(row.grid_distance_km! < 25, true);
+  assertEquals(row.observed_at, "2026-12-14T18:30:00.000Z");
+  assertEquals(row.raw, { latitude: body.latitude, longitude: body.longitude, ...body.current });
+});
+
+Deno.test("parseMarine: an inland city (Madrid) with null SST gives a null row without throwing", () => {
+  const row = parseMarine(fixture("open-meteo-marine-null.json"), MADRID, RUN);
+  assertEquals([row.sea_surface_temperature_c, row.wave_height_m], [null, null]);
+  assertEquals(row.observed_at, "2026-12-14T18:30:00.000Z");
+});
+
+// Rome is about 25 km inland; the API snaps it to a sea cell 21.9 km away, over SEA_MAX_KM. Tivoli is over 25 km.
+Deno.test("parseMarine: a value from a far grid cell gives null SST and wave height without throwing", () => {
+  const rome = parseMarine(fixture("open-meteo-marine-far.json"), ROME, RUN);
+  assertEquals([rome.sea_surface_temperature_c, rome.wave_height_m, rome.grid_distance_km], [null, null, 21.9]);
+  const tivoli = parseMarine(fixture("open-meteo-marine-far.json"), TIVOLI, RUN);
+  assertEquals(tivoli.sea_surface_temperature_c, null);
+  assertEquals(tivoli.grid_distance_km! > 25, true);
+});
+
+Deno.test("parseMarine throws with no current block or no time", () => {
+  const body = fixture("open-meteo-marine.json");
+  assertThrows(() => parseMarine({ latitude: body.latitude, longitude: body.longitude }, LISBON, RUN));
+  assertThrows(() => parseMarine(null, LISBON, RUN));
+  delete body.current.time;
+  assertThrows(() => parseMarine(body, LISBON, RUN));
+});
+
+Deno.test("parseMarine: the hourly form uses the entry at the run's UTC hour, and throws when there is none", () => {
+  const row = parseMarine(fixture("open-meteo-marine-hourly.json"), LISBON, at("2026-12-14T12:05:00Z"));
+  assertEquals(row.sea_surface_temperature_c, 15.3);
+  assertEquals(row.wave_height_m, 0.56);
+  assertEquals(row.observed_at, "2026-12-14T12:00:00.000Z");
+  assertThrows(() => parseMarine(fixture("open-meteo-marine-hourly.json"), LISBON, at("2026-12-14T18:05:00Z")));
+  assertThrows(() => parseMarine({ hourly: {} }, LISBON, at("2026-12-14T12:05:00Z")));
+});
+
+Deno.test("parseMarine: an SST outside -5 to 45 is stored as null", () => {
+  const body = fixture("open-meteo-marine.json");
+  body.current.sea_surface_temperature = 99;
+  assertEquals(parseMarine(body, LISBON, RUN).sea_surface_temperature_c, null);
+});
+
+Deno.test("collectCity: a marine failure still stores both readings and the air row, and lists one marine failure", async () => {
+  const f = fakeDeps();
+  const inner = f.deps.getJson;
+  f.deps.getJson = (url, headers) => isMarineUrl(url) ? Promise.reject(new Error("HTTP 503")) : inner(url, headers);
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.readings.length, 2);
+  assertEquals(f.airs.length, 1);
+  assertEquals(r.failed.map(x => x.source), ["marine"]);
+  assertEquals([r.sea_due, r.sea_inserted, r.sea_skipped], [1, 0, 0]);
+});
+
+Deno.test("collectCity: with no sea table, no marine request is made and nothing is counted for sea", async () => {
+  const f = fakeDeps({ sea: "no-table" });
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.urls.some(isMarineUrl), false);
+  assertEquals([r.sea_due, r.sea_inserted, r.sea_skipped], [0, 0, 0]);
+  assertEquals(r.failed, []);
+  assertEquals([r.inserted, r.air_inserted], [2, 1]);
+});
+
+Deno.test("collectCity: with the sea row present, no marine request is made and sea_skipped is 1", async () => {
+  const f = fakeDeps({ sea: "present" });
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.urls.some(isMarineUrl), false);
+  assertEquals([r.sea_due, r.sea_inserted, r.sea_skipped], [1, 0, 1]);
+});
+
+Deno.test("collectCity: with the sea row absent and an inland reply, a null row is inserted", async () => {
+  const f = fakeDeps({ sea: "absent" });
+  const inner = f.deps.getJson;
+  const marine: string[] = [];
+  f.deps.getJson = (url, headers) => {
+    if (!isMarineUrl(url)) return inner(url, headers);
+    marine.push(url);
+    return Promise.resolve(fixture("open-meteo-marine-null.json"));
+  };
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(marine.length, 1);
+  assertEquals([r.sea_due, r.sea_inserted, r.sea_skipped], [1, 1, 0]);
+  assertEquals(f.seas[0].city_id, CITY.id);
+  assertEquals([f.seas[0].local_date, f.seas[0].slot], ["2026-10-25", "day"]);
+  assertEquals([f.seas[0].sea_surface_temperature_c, f.seas[0].wave_height_m], [null, null]);
+  assertEquals(r.failed, []);
+});
+
+Deno.test("collectCity: an unknown sea state fetches anyway and a duplicate insert counts as skipped", async () => {
+  const f = fakeDeps({ sea: "unknown", insertSea: () => Promise.reject(new Error("insert: boom")) });
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.urls.filter(isMarineUrl).length, 1);
+  assertEquals(r.failed.map(x => x.source), ["marine"]);
+  assertEquals(f.readings.length, 2);
+  const g = fakeDeps({ sea: "unknown", insertSea: () => Promise.resolve("duplicate" as const) });
+  const s = await collectCity(CITY, DUE, g.deps);
+  assertEquals([s.sea_due, s.sea_inserted, s.sea_skipped], [1, 0, 1]);
 });

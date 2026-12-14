@@ -2,6 +2,7 @@
 
 ## 2026-12-14
 
+- Sea temperature: coastal city cards show the latest sea surface temperature (for example "Sea: 19°C"), and History adds a "Sea temperature" chart and a high/low tile. Cities away from the coast show nothing. From the keyless Open-Meteo Marine API, called only by `collect`. Needs migration 0009 and redeployed `collect` and `demo` functions; hidden until then. From the daily idea email ([issue #5](https://github.com/treefinderer/weather/issues/5), [spec 0022](docs/specs/0022-sea-temperature-history.md))
 - History: a Source agreement card shows how far Open-Meteo and MET Norway differ for each Day and Night reading, with the average and largest gap and which source ran warmer. Days with a gap over 3°C (5.4°F) are marked and jump to their row in the table. Frontend only, works in demo mode, by keyboard and at 400px. From the daily idea email ([spec 0021](docs/specs/0021-source-agreement.md), [issue #8](https://github.com/treefinderer/weather/issues/8))
 
 ## 2026-12-11

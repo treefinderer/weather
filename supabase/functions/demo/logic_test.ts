@@ -1,4 +1,4 @@
-// Deno unit tests for logic.ts (spec 0017, checks 2 to 5). Run by hand (Deno isn't part of tests/run.sh):
+// Deno unit tests for logic.ts (spec 0017, checks 2 to 5; spec 0022, check 4). Run by hand (Deno isn't part of tests/run.sh):
 //   deno test --allow-read supabase/functions/demo/logic_test.ts
 // The data calls are always fixtures: no test calls Supabase.
 import { assert, assertEquals } from "jsr:@std/assert@1";
@@ -21,8 +21,13 @@ const AIR = (city_id: number, local_date: string, slot = "day") => ({ ...SECRET,
 const PIC = (city_id: number, local_date: string, slot = "day"): PictureRow => ({ ...SECRET, id: 3, city_id, local_date, slot,
   layer: "VIIRS_SNPP_CorrectedReflectance_TrueColor", bbox: [59, 10, 61, 12], storage_path: city_id + "/" + local_date + "/" + slot + ".jpg",
   image_time: "2026-12-06", bytes: 1000 } as unknown as PictureRow);
+const SEA = (city_id: number, local_date: string, slot = "day") => ({ ...SECRET, id: 4, city_id, local_date, slot,
+  sea_surface_temperature_c: 18.6, wave_height_m: 0.5, grid_distance_km: 6.2 });
 
-interface Opts { cities?: unknown[]; env?: Record<string, string>; failReadings?: boolean; history?: { readings?: unknown[]; air?: unknown[]; pictures?: PictureRow[] } }
+interface Opts {
+  cities?: unknown[]; env?: Record<string, string>; failReadings?: boolean; seaError?: { code?: string; message: string };
+  history?: { readings?: unknown[]; air?: unknown[]; pictures?: PictureRow[]; sea?: unknown[] };
+}
 
 // Deps over fixtures, counting every data call. There is no write call to count: Deps has none.
 function deps(opts: Opts = {}) {
@@ -40,9 +45,19 @@ function deps(opts: Opts = {}) {
     },
     latestAir: (ids) => { calls.push("latestAir"); return Promise.resolve(ids.map(id => AIR(id, "2026-12-07"))); },
     latestPictures: (ids) => { calls.push("latestPictures"); return Promise.resolve(ids.map(id => PIC(id, "2026-12-06"))); },
+    latestSea: (ids) => {
+      calls.push("latestSea");
+      if (opts.seaError) return Promise.reject(Object.assign(new Error(opts.seaError.message), { code: opts.seaError.code }));
+      return Promise.resolve(ids.filter(id => id === 2).map(id => SEA(id, "2026-12-07")));
+    },
     readings: (_id, _f, _t, start) => { calls.push("readings:" + start); return Promise.resolve(pageOf((hist.readings ?? []) as never[], start)); },
     air: (_id, _f, _t, start) => { calls.push("air:" + start); return Promise.resolve(pageOf((hist.air ?? []) as never[], start)); },
     pictures: (_id, _f, _t, start) => { calls.push("pictures:" + start); return Promise.resolve(pageOf(hist.pictures ?? [], start)); },
+    sea: (_id, _f, _t, start) => {
+      calls.push("sea:" + start);
+      if (opts.seaError) return Promise.reject(Object.assign(new Error(opts.seaError.message), { code: opts.seaError.code }));
+      return Promise.resolve(pageOf((hist.sea ?? []) as never[], start));
+    },
     sign: (paths, seconds) => {
       calls.push("sign:" + seconds);
       return Promise.resolve(Object.fromEntries(paths.map(p => [p, "https://ref.supabase.co/storage/v1/object/sign/city-pictures/" + p + "?token=t"])));
@@ -59,7 +74,7 @@ async function call(d: Deps, query = "", method = "GET") {
   return { res, text, body: text ? JSON.parse(text) : null };
 }
 const FORBIDDEN_KEYS = ["user_id", "added_at", "raw", "email", "unit", "notify_enabled", "alert_min", "observed_at", "fetched_at",
-  "storage_path", "city_id", "pm10_ugm3", "webcam_id", "webcam_checked_at", "webcam_failures", "image_time", "bytes"];
+  "storage_path", "city_id", "pm10_ugm3", "wave_height_m", "grid_distance_km", "webcam_id", "webcam_checked_at", "webcam_failures", "image_time", "bytes"];
 function assertClean(text: string) {
   for (const k of FORBIDDEN_KEYS) assert(!text.includes('"' + k + '"'), "reply has key " + k);
   assert(!text.includes(UID), "reply has the user id");
@@ -95,7 +110,8 @@ Deno.test("OPTIONS returns 204 with GET-only CORS headers and no data call", asy
 
 Deno.test("Deps has no write call: every key is a read, sign, env, cache, clock or log", () => {
   const { d } = deps();
-  const allowed = ["env", "followedCities", "latestReadings", "latestAir", "latestPictures", "readings", "air", "pictures", "sign", "cache", "now"];
+  const allowed = ["env", "followedCities", "latestReadings", "latestAir", "latestPictures", "latestSea", "readings", "air", "pictures", "sea",
+    "sign", "cache", "now"];
   assertEquals(Object.keys(d).filter(k => !allowed.includes(k)), []);
 });
 
@@ -123,7 +139,7 @@ Deno.test("summary: demo cities in followed order with only allow-listed fields"
   const { text, body } = await call(d);
   assertClean(text);
   assertEquals(body.cities.map((c: { name: string }) => c.name), ["Oslo", "Bergen"]);
-  assertEquals(Object.keys(body.cities[0]).sort(), ["admin1", "air", "country", "id", "lat", "lon", "name", "picture", "readings", "timezone",
+  assertEquals(Object.keys(body.cities[0]).sort(), ["admin1", "air", "country", "id", "lat", "lon", "name", "picture", "readings", "sea", "timezone",
     "webcam_page_url", "webcam_player_url", "webcam_status", "webcam_title"].sort());
   assertEquals(body.cities[0].readings.length, 2);
   assertEquals(body.cities[0].air.uv_index, 1);
@@ -256,4 +272,53 @@ Deno.test("errors are not cached and carry no Cache-Control", async () => {
   const n = calls.length;
   await call(d);
   assert(calls.length > n);
+});
+
+// --- Spec 0022, check 4: sea temperature ---
+
+Deno.test("summary: sea is the allow-listed latest row, or null for a city without one", async () => {
+  const { d } = deps();
+  const { text, body } = await call(d);
+  assertClean(text);
+  assertEquals(body.cities[0].sea, { local_date: "2026-12-07", slot: "day", sea_surface_temperature_c: 18.6 });
+  assertEquals(body.cities[1].sea, null);
+});
+
+Deno.test("history: sea has only local_date, slot and the SST, for that period only", async () => {
+  const { d } = deps({ history: { sea: [SEA(2, "2026-11-10"), SEA(2, "2026-10-31")] } });
+  const { text, body } = await call(d, "?city=2&from=2026-11-01&to=2026-11-30");
+  assertClean(text);
+  assertEquals(body.sea, [{ local_date: "2026-11-10", slot: "day", sea_surface_temperature_c: 18.6 }]);
+});
+
+Deno.test("a missing sea table gives sea null per city and an empty history list, and both replies are cached", async () => {
+  for (const code of ["PGRST205", "42P01"]) {
+    const { d, calls } = deps({ seaError: { code, message: "relation does not exist" } });
+    const a = await call(d);
+    assertEquals(a.res.status, 200);
+    assertEquals(a.body.cities.map((c: { sea: unknown }) => c.sea), [null, null]);
+    const h = await call(d, "?city=2&from=2026-11-01&to=2026-11-30");
+    assertEquals(h.body.sea, []);
+    const n = calls.length;
+    await call(d);
+    await call(d, "?city=2&from=2026-11-01&to=2026-11-30");
+    assertEquals(calls.length, n);
+  }
+});
+
+Deno.test("any other sea error leaves sea out of the summary, sets it to null in history, and nothing is cached", async () => {
+  const logged: unknown[][] = [];
+  const { d, calls } = deps({ seaError: { code: "57014", message: "timeout" } });
+  d.log = (...a) => { logged.push(a); };
+  const a = await call(d);
+  assertEquals(a.res.status, 200);
+  assertEquals("sea" in a.body.cities[0], false);
+  assertEquals(a.body.cities[0].readings.length, 2);
+  const h = await call(d, "?city=2&from=2026-11-01&to=2026-11-30");
+  assertEquals(h.body.sea, null);
+  assert(logged.some(l => String(l[0]).includes("sea")));
+  const n = calls.length;
+  await call(d);
+  await call(d, "?city=2&from=2026-11-01&to=2026-11-30");
+  assert(calls.length > n + 2);
 });
