@@ -1,6 +1,6 @@
 # 0022 Sea temperature history
 
-Status: Draft, waiting for the owner (auto lane stop: needs a migration and Edge Function redeploys)
+Status: Approved (owner, 2026-12-14)
 
 ## Request
 
@@ -264,8 +264,17 @@ Each question below has a recommendation, and the spec is written using it. Thes
 5. **History table column.** Should the table get a "Sea" column per slot? Recommendation: no, to keep the table narrow at 400px. The tile and the chart summary already give the values as text.
 6. **Backfill.** The Marine API can return past days. Should History start with past sea values? Recommendation: no, as decided for 0015 and 0016.
 
-## Pending owner confirmation (auto lane)
+## Owner decisions (2026-12-14)
 
+The owner said "Approve spec 0022 from branch spec/0022-sea-temperature-history and build it", which accepts every recommendation above:
+1. The coastal cut-off starts at 25 km. The developer reports real `grid_distance_km` values and tunes the cut-off before release.
+2. Inland cities are still asked at every slot.
+3. Wave height is stored only.
+4. Sea temperature gets its own chart card, directly below the temperature chart.
+5. The History table gets no Sea column.
+6. No backfill.
+
+**Order of backend steps (since 2026-12-10, Claude deploys functions):** build and release the frontend first. Hiding missing data covers the time before the migration. The owner then runs migration 0009. After that, Claude deploys `collect` and `demo` with the CLI. `collect` must not be deployed before the migration.
 Issue #5 approves the idea only. The auto lane stopped at its stop condition (a migration plus Edge Function changes), so this spec goes to the owner on the branch `spec/0022-sea-temperature-history`. Nothing here is an owner decision yet.
 
 The defaults the spec uses until the owner says otherwise:
