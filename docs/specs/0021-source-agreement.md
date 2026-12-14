@@ -47,11 +47,15 @@ Out:
 **Units and rounding**
 - Every figure (mean, largest, mean of signed gaps) is computed in °C from the unrounded gaps.
 - In °F, a figure is converted as a difference: `× 9/5` with no +32 offset.
-- Rounding happens only once, on the final displayed value: `Math.round(|v| × 10) / 10` with the sign put back, so values are rounded half away from zero, to 1 decimal.
-- Chart values are the same converted figures, rounded to 1 decimal.
+- A displayed value is rounded in two steps on its absolute value, then the sign is put back:
+  1. Round to 2 decimals, `Math.round(|v| × 100) / 100`. This removes floating-point noise.
+  2. Round that to 1 decimal, half away from zero.
+
+  For example, 1.15 shows as 1.2, and 1.875 shows as 1.9.
+- Chart values are the same converted figures, rounded the same way.
 
 **Large gap** (fixed 3°C, owner decision 1)
-- A pair is *large* when its unrounded `|gap|` is greater than 3°C. Exactly 3.0 is not large.
+- A pair is *large* when `Math.round(Math.abs(gap) * 100) / 100 > 3`, with the gap in °C. So exactly 3.0 isn't large, and neither is 13.1 − 10.1 (3.0000000000000004).
 - In °F the same pairs are large. Every text that names the threshold switches unit: "3°C" becomes "5.4°F". This covers the mark dataset label, the list heading, the "no large day" message and the canvas `aria-label`.
 - A *large day* is a date with at least one large pair.
 
@@ -86,13 +90,15 @@ Out:
   - Every button has `aria-describedby` pointing to one shared hidden text, "Shows this day in the table".
   - When there are more than 10 large days, only the 10 newest show, followed by a "Show all N" button (owner decision 3). Activating it shows every button and moves focus to the 11th, so every large day can be reached by keyboard. The list collapses again on the next render.
 - **Activating a day button** (or clicking a large day's chart point):
-  1. sets the table page to the page that holds that date (31 rows per page, as today) and re-renders the table, which updates "Days … of …"
-  2. adds `is-agree-target` to that row (`tr[data-date="<date>"]`) and removes it from any other row
-  3. scrolls the row into view and moves focus to its date cell (the `th`, given `tabindex="-1"`)
+  1. stores the date as the target date in the History state
+  2. sets the table page to the page that holds that date (31 rows per page, as today) and re-renders the table, which updates "Days … of …"
+  3. puts `is-agree-target` on that row (`tr[data-date="<date>"]`) only
+  4. scrolls the row into view and moves focus to its date cell (the `th`, given `tabindex="-1"`)
 
   The focus move is the announcement. No new live region is added.
 - **What doesn't change:** the hash, the period, the picture viewer selection and the other charts.
-- **When the highlight clears:** a change of period, city, source, table page (Newer or Older), °C/°F or compare city removes `is-agree-target`.
+- **Keeping the highlight:** every table render puts `is-agree-target` back on the target date's row when that row is on the page. So the highlight survives re-renders that don't clear it, such as an air quality or picture load finishing.
+- **When the highlight clears:** a change of period, city, source, table page (Newer or Older), °C/°F or compare city clears the target date and removes `is-agree-target`.
 
 **Empty and other states**
 - **No pairs:** this is when the period has readings but never from both sources for the same slot.
@@ -136,34 +142,43 @@ Fixture unless stated otherwise: city 5, `#history/5/7d/avg`, with Open-Meteo an
 
    The chart's Oct 27 Night value and Oct 26 Day value are both `null`.
 3. **Card and chart:** `#history-agree-card` comes right before `#history-avg-card`, with the title "Source agreement". Its chart has 7 labels, oldest first, and the datasets "Day (12pm)" and "Night (12am)" in that order. They have `borderDash` `[]` and `[6, 4]`, and `pointStyle` `circle` and `rect`.
-4. **Tiles:** this fixture's pairs are:
+4. **Tiles:** this fixture's pairs are (Open-Meteo, then MET):
    - Oct 27 Day: 20.0 and 19.0 (+1.0)
    - Oct 26 Day: 20.5 and 18.0 (+2.5)
    - Oct 25 Night: 10.0 and 10.5 (−0.5)
    - Oct 24 Night: 13.5 and 10.0 (+3.5)
 
-   The tiles read:
+   Oct 21 to Oct 23 have Open-Meteo rows only, so they are not pairs. The tiles read:
    - "Average gap" 1.9°C (from 1.875), with "Over 4 paired readings"
    - "Largest gap" 3.5°C, with "Oct 24, Night"
    - "Warmer source" Open-Meteo, with "by 1.6°C on average" (from 1.625)
+
+   Oct 24 is the only large day.
 5. **Balanced and MET warmer:** gaps of +1.0 and −1.0 show "Neither". Gaps of −1.0 and −2.0 show "MET Norway", with "by 1.5°C on average".
-6. **Threshold (°C):** the fixture is Oct 25 Day at Open-Meteo 13.0 and MET 10.0 (gap 3.0), and Oct 24 Night at Open-Meteo 10.0 and MET 13.2 (gap −3.2). Only Oct 24 is large:
+6. **Threshold (°C):** the fixture has three pairs:
+   - Oct 26 Day: Open-Meteo 13.1, MET 10.1 (gap 3.0000000000000004)
+   - Oct 25 Day: Open-Meteo 13.0, MET 10.0 (gap 3.0)
+   - Oct 24 Night: Open-Meteo 10.0, MET 13.2 (gap −3.2)
+
+   Only Oct 24 is large:
    - the "Over 3°C" dataset has one non-null point, on Oct 24, with the value −3.2 and `pointStyle` `rectRot`
    - the heading reads "Days over 3°C"
    - there is one button, "Oct 24 · 3.2°C"
-7. **Threshold (°F):** with check 6's fixture (gaps 3.0 and −3.2), switching to °F shows:
+7. **Threshold (°F):** with check 6's fixture (gaps 3.0000000000000004, 3.0 and −3.2), switching to °F shows:
    - the heading "Days over 5.4°F" and the mark dataset label "Over 5.4°F"
    - the button "Oct 24 · 5.8°F" (3.2 × 9/5 = 5.76), with the same single large day
    - a canvas `aria-label` that contains "°F" and no "°C"
 
    No Supabase call is made. With a fixture that has no large day, the list reads "No day over 5.4°F in this period."
-8. **Link to the table:** on `#history/5/90d/avg`, with a large gap on the 40th newest date:
+8. **Link to the table:** on `#history/5/90d/avg`, where every one of the 90 dates has rows and the 40th newest date has a large gap:
    - Its day button shows table page 2 ("Days 32–62 of 90"), gives only that `tr[data-date]` the class `is-agree-target`, and focuses its date cell. The button has `aria-describedby` text "Shows this day in the table". The hash doesn't change.
    - Clicking that date's chart point does the same.
    - Clicking a point on a day that isn't large leaves the table page, the highlight and focus unchanged.
    - Mark points produce no tooltip.
    - With 14 large days, 10 buttons and "Show all 14" show. Activating "Show all 14" shows 14 buttons, with focus on the 11th.
-9. **Highlight clears:** after a day button is used, each of these, checked separately, removes `is-agree-target` from every row: Older, a period change, a Source change, °C/°F, and choosing a compare city.
+9. **Highlight clears and persists:**
+   - After a day button is used, each of these, checked separately, removes `is-agree-target` from every row: Older, a period change, a Source change, °C/°F, and choosing a compare city.
+   - A table re-render from an air quality load finishing keeps the class on the target row.
 10. **Empty, compare, demo:**
     - With Open-Meteo rows only, `#history-agree-empty` reads "No reading in this period has both Open-Meteo and MET Norway.", no `Chart` is built for this card, and the tiles are hidden.
     - With pairs but no large gap, the list reads "No day over 3°C in this period.", and the chart has 2 datasets.
