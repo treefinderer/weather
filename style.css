@@ -471,6 +471,8 @@ form .link { display: block; margin-bottom: 12px; }
 .stat-uvp .stat-label::before { display: none; }
 .stat-sea { grid-column: 1 / -1; }
 .stat-sea .stat-label::before { display: none; }
+.stat-wind, .stat-humidity { grid-column: span 2; }
+.stat-wind .stat-label::before, .stat-humidity .stat-label::before { display: none; }
 .stat-compare { grid-column: 1 / -1; }
 .stat-compare .stat-label::before { background: var(--chart-compare); }
 .uvp-peaks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 24px; margin: 0; padding: 0; list-style: none; }
@@ -522,7 +524,7 @@ form .link { display: block; margin-bottom: 12px; }
 .chart-box canvas { display: block; }
 #history-temp-chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 8px; }
 #history-temp-hint { margin: 12px 0 0; }
-#history-air-card .chart-box, #history-uvp-card .chart-box, #history-sea-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
+#history-air-card .chart-box, #history-uvp-card .chart-box, #history-sea-card .chart-box, #history-wind-card .chart-box, #history-humidity-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
 .legend-daylight .legend-glyph::before { background: var(--chart-daylight); }
 .legend-daylight .legend-glyph::after, .legend-compare-daylight .legend-glyph::after, .legend-shortest .legend-glyph::before, .legend-longest .legend-glyph::before { display: none; }
 .legend-shortest .legend-glyph::after { background: var(--chart-daylight); border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
@@ -552,7 +554,7 @@ form .link { display: block; margin-bottom: 12px; }
 .pic-label { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (min-width: 900px) {
   .history-charts { grid-template-columns: minmax(0, 1fr) 360px; align-items: stretch; }
-  #history-charts-msg, #history-sea-card, #history-air-card, #history-uvp-card, #history-agree-card, #history-avg-card, #history-daylight-card { grid-column: 1 / -1; }
+  #history-charts-msg, #history-sea-card, #history-wind-card, #history-humidity-card, #history-air-card, #history-uvp-card, #history-agree-card, #history-avg-card, #history-daylight-card { grid-column: 1 / -1; }
   #history-temp-card { display: flex; flex-direction: column; }
   #history-temp-card .chart-box { flex: 1 1 auto; height: auto; min-height: clamp(240px, 12vw + 192px, 320px); }
   #history-temp-card[hidden] + .pic-card { grid-column: 1 / -1; width: 100%; max-width: 480px; }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17
+
+- Wind and humidity in History: a Wind chart (Day and Night, in km/h or mph by your unit setting) and a Humidity chart for the chosen period, plus Windiest and Most humid / Driest tiles with their date and slot. Follows the Source switch, works with Compare and in demo mode, by keyboard and at 400px. Frontend only. From the daily idea email ([issue #10](https://github.com/treefinderer/weather/issues/10), [spec 0024](docs/specs/0024-wind-humidity-charts.md))
+
 ## 2026-12-14
 
 - Sea temperature: coastal city cards show the latest sea surface temperature (for example "Sea: 19°C"), and History adds a "Sea temperature" chart and a high/low tile. Cities away from the coast show nothing. From the keyless Open-Meteo Marine API, called only by `collect`. Needs migration 0009 and redeployed `collect` and `demo` functions; hidden until then. From the daily idea email ([issue #5](https://github.com/treefinderer/weather/issues/5), [spec 0022](docs/specs/0022-sea-temperature-history.md))

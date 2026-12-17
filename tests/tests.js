@@ -657,7 +657,7 @@
 
     // 8. Main chart
     const c8 = byCanvas("history-temp-chart");
-    ok("8 one main chart, no averages for 7d (the Source agreement chart aside)", liveCharts().filter(c => c.canvas.id !== "history-agree-chart").length === 1 && c8);
+    ok("8 one main chart, no averages for 7d (the Source agreement, Wind and Humidity charts aside)", liveCharts().filter(c => !/^history-(agree|wind|humidity)-chart$/.test(c.canvas.id)).length === 1 && c8);
     eq("8 labels oldest first", JSON.stringify(c8.config.data.labels), '["Oct 24","Oct 25","Oct 26","Oct 27"]');
     eq("8 dataset labels", c8.config.data.datasets.map(d => d.label).join("|"), "Day (12pm)|Night (12am)");
     eq("8 day values with nulls", JSON.stringify(c8.config.data.datasets[0].data), "[null,null,18,21]");
@@ -676,7 +676,7 @@
     f.checked = true; f.dispatchEvent(new win.Event("change", { bubbles: true })); await wait(150);
     eq("7 table in F", rows()[0].slice(1, 7).join(" | "), "70°F | 63°F | 60% | 11 mph | 0.02 in | Cloudy");
     ok("7 chart rebuilt with F values", chart.made.length > made && chart.made[made - 0].config.data.datasets[0].data[3] === 69.8 &&
-      liveCharts().filter(c => c.canvas.id !== "history-agree-chart").length === 1 && chart.made.filter(c => !c.destroyed)[0] !== c8 && c8.destroyed);
+      liveCharts().filter(c => !/^history-(agree|wind|humidity)-chart$/.test(c.canvas.id)).length === 1 && chart.made.filter(c => !c.destroyed)[0] !== c8 && c8.destroyed);
     const made2 = chart.made.length;
     { const r = doc.querySelector('#history-source input[name="history-source"][value="open-meteo"]'); r.checked = true; r.dispatchEvent(new win.Event("change", { bubbles: true })); } await wait(150);
     ok("7 source change rebuilds with that source's values", chart.made.length > made2 && byCanvas("history-temp-chart").config.data.datasets[0].data[3] === 68);
@@ -684,7 +684,7 @@
 
     // 10. Period averages
     await open("#history/5/30d/avg", FIX);
-    eq("10 30d has no averages chart (the Source agreement chart aside)", liveCharts().filter(c => c.canvas.id !== "history-agree-chart").length, 1);
+    eq("10 30d has no averages chart (the Source agreement, Wind and Humidity charts aside)", liveCharts().filter(c => !/^history-(agree|wind|humidity)-chart$/.test(c.canvas.id)).length, 1);
     const yr = [rd("open-meteo", "day", "2026-03-10", 10), rd("open-meteo", "day", "2026-03-20", 20), rd("open-meteo", "day", "2026-03-25", null),
       rd("open-meteo", "day", "2026-10-26", 12)];
     await open("#history/5/12m/avg", yr);
@@ -1304,7 +1304,8 @@
       [per, $("history-from"), $("history-to")].map(rad).join(","));
 
     // 4. Tiles
-    eq("4 tiles", tiles().join(" ; "), "Day high|21°C|Oct 27 ; Night low|8°C|Oct 24 ; Day average|20°C|2 days ; Night average|10°C|2 days");
+    eq("4 tiles", tiles().slice(0, 4).join(" ; "), "Day high|21°C|Oct 27 ; Night low|8°C|Oct 24 ; Day average|20°C|2 days ; Night average|10°C|2 days");
+    eq("4 then the Wind and Humidity tiles (spec 0024)", [...doc.querySelectorAll("#history-stats > li")].slice(4).map(li => li.className).join(" ; "), "stat stat-wind ; stat stat-humidity");
     ok("4 list is labelled and sits before the charts", $("history-stats").getAttribute("aria-label") === "Period summary" &&
       before($("history-stats"), doc.querySelector(".history-charts")) && statsShown());
 
@@ -1327,7 +1328,7 @@
 
     // 6. Missing values and paging
     await open("#history/5/7d/avg", FIX.filter(r => r.slot === "day"));
-    eq("6 night tiles are dashes with no caption", tiles().slice(1).filter((t, i) => i !== 1).join(" ; "), "Night low|– ; Night average|–");
+    eq("6 night tiles are dashes with no caption", tiles().slice(1, 4).filter((t, i) => i !== 1).join(" ; "), "Night low|– ; Night average|–");
     const many = [];
     for (let i = 0; i < 60; i++) {
       const d = new Date(Date.UTC(2026, 9, 27 - i)).toISOString().slice(0, 10);
@@ -1356,7 +1357,7 @@
     ok("7 hidden when city is gone", !statsShown() && visible($("history-gone")) && !visible($("history-controls")));
     chart.loaded = false;
     await open("#history/5/7d/avg", FIX);
-    ok("7 no Chart: tiles, table and message show", statsShown() && tiles().length === 4 && doc.querySelectorAll("#history-table tbody tr").length === 4 &&
+    ok("7 no Chart: tiles, table and message show", statsShown() && tiles().length === 6 && doc.querySelectorAll("#history-table tbody tr").length === 4 &&
       $("history-charts-msg").textContent === "Charts are unavailable right now." && visible($("history-charts-msg")));
     chart.loaded = true;
 
@@ -1364,7 +1365,7 @@
     const yr = [rd("open-meteo", "day", "2026-03-10", 10), rd("open-meteo", "night", "2026-03-10", 5), rd("open-meteo", "day", "2026-10-26", 12)];
     await open("#history/5/12m/avg", yr);
     const cs = win.getComputedStyle(doc.documentElement);
-    eq("8 two charts", liveCharts().length, 2);
+    eq("8 four charts (temperature, averages, Wind and Humidity)", liveCharts().length, 4);
     for (const id of ["temp", "avg"]) {
       const card = $("history-" + id + "-card"), c = byCanvas("history-" + id + "-chart");
       ok("8 " + id + " card has h3 and aria-hidden legend", card.querySelector("h3") && card.querySelector('.chart-legend[aria-hidden="true"]') &&
@@ -2886,7 +2887,7 @@
     eq("8 peak tile: value, band and caption", airTile() && [airTile().querySelector(".stat-label").textContent, norm(airTile().querySelector(".stat-value").textContent),
       airTile().querySelector(".stat-caption").textContent].join("|"), "Air quality peak|55 Moderate|Oct 27, Night (12am)");
     ok("8 the tile's swatch is aria-hidden next to the band text", !!airTile().querySelector(".stat-band .aqi-swatch.aqi-moderate[aria-hidden='true']"));
-    ok("8 the four temperature tiles come first", doc.querySelectorAll("#history-stats > li").length === 5 && doc.querySelector("#history-stats > li:last-child") === airTile());
+    ok("8 the air tile is last (four temperature tiles, Wind, Humidity, then air)", doc.querySelectorAll("#history-stats > li").length === 7 && doc.querySelector("#history-stats > li:last-child") === airTile());
 
     await openHist("#history/5/7d/avg", pages([aq("day", "2026-10-27", 33, 8), aq("night", "2026-10-27", 33, 9), aq("day", "2026-10-25", 33, 7)]));
     eq("8 equal day and night on one date give Day, and equal peaks give the newest date", airTile() && airTile().querySelector(".stat-caption").textContent, "Oct 27, Day (12pm)");
@@ -3608,7 +3609,8 @@
 
     // --- 4. Difference tile, °C and °F ---
     eq("4 tile in °C", tileText(), "Difference | Oslo 3.1°C colder | On average over 4 shared readings");
-    ok("4 the tile follows the four temperature tiles and comes before the air tiles", !!tile().previousElementSibling && doc.querySelectorAll("#history-stats > li")[4] === tile() &&
+    ok("4 the tile follows the four temperature, Wind and Humidity tiles and comes before the air tiles", !!tile().previousElementSibling && doc.querySelectorAll("#history-stats > li")[6] === tile() &&
+      tile().previousElementSibling.classList.contains("stat-humidity") &&
       (!tile().nextElementSibling || tile().nextElementSibling.classList.contains("stat-air")));
     change('input[name="unit"][value="F"]'); await settle();
     eq("4 tile in °F is scaled by 9/5 without the offset", tileText(), "Difference | Oslo 5.6°F colder | On average over 4 shared readings");
@@ -4466,7 +4468,7 @@
       ["no sea rows", pages([])], ["a missing table", { data: null, error: SB_ERR.noTable }]]) {
       await openHist("#history/5/30d/avg", reply);
       ok("9 " + name + ": no sea card, tile or hint", $("history-sea-card").hidden && !seaTile() && $("history-sea-hint").hidden && !seaChart());
-      ok("9 " + name + ": History renders as usual", !!liveCharts().find(c => c.canvas.id === "history-temp-chart") && doc.querySelectorAll("#history-stats > li").length === 4);
+      ok("9 " + name + ": History renders as usual", !!liveCharts().find(c => c.canvas.id === "history-temp-chart") && doc.querySelectorAll("#history-stats > li").length === 6);
     }
     await openHist("#history/5/30d/avg", { data: null, error: OTHER });
     ok("9 another error: the card shows the message, no canvas", visible($("history-sea-card")) && visible($("history-sea-msg")) &&
@@ -4547,8 +4549,208 @@
       !seaTile().querySelector("a, button, [tabindex]"));
   }
 
+  // Wind and humidity charts (spec 0024): History's Wind and Humidity cards and tiles, from the readings it already holds.
+  async function windHumidity() {
+    const U = { id: "u1", email: "ann@example.com" };
+    const CITY = (id, name) => ({ id, name, admin1: "Region", country: "Country", lat: 48.85, lon: 2.35, timezone: "Europe/Paris" });
+    const PARIS = CITY(5, "Paris"), OSLO = CITY(7, "Oslo");
+    const css = await (await fetch("../style.css", { cache: "no-store" })).text();
+    const html = await (await fetch("../index.html", { cache: "no-store" })).text();
+    const settle = () => wait(150);
+    const norm = t => t.replace(/\s+/g, " ").trim();
+    const visible = e => !!e && e.getClientRects().length > 0;
+    const rd = (id, source, slot, d, w, h) => ({ city_id: id, source, slot, local_date: d, temperature_c: slot === "day" ? 10 : 5, feels_like_c: null,
+      humidity_pct: h, wind_speed_ms: w, precipitation_mm: 0, weather_code: null });
+    const DATES = ["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27"];
+    // Rows of one city and source over DATES: wind and humidity lists for day and night (null leaves the value out).
+    const week = (id, source, wd, wn, hd, hn) => DATES.flatMap((d, i) => [rd(id, source, "day", d, wd[i], hd[i]), rd(id, source, "night", d, wn[i], hn[i])]);
+    // Windiest: 8.1 m/s on Oct 26 Day and Night and Oct 22 Day. Most humid 97 on Oct 23 Day and Oct 25 Night; driest 41 on Oct 22 Day.
+    const P_OM = week(5, "open-meteo", [3, 8.1, 2, 2, 2, 8.1, 4], [1, 1, 1, null, 1, 8.1, 1], [60, 41, 97, 60, 60, 60, 60], [70, 70, 70, 70, 97, 70, 70]);
+    const P_MET = [rd(5, "met-norway", "day", "2026-10-27", 6, 60)];
+    const O_OM = week(7, "open-meteo", [20, 3, 3, 3, 3, 3, 3], [1, 1, 1, 1, 1, 1, 1], [50, 50, 50, 50, 50, 50, 50], [55, 55, 55, 55, 55, 55, 55]);
+    const cityOf = chain => { const a = ops(chain, "eq").find(x => x[0] === "city_id" || x[0] === "id"); return a && a[1]; };
+    // Opens History for the signed-in user; o.rows maps a city id to its rows (or { error }), o.width the window width.
+    const open = async (hash, o) => {
+      o = o || {};
+      const rows = Object.assign({ 5: P_OM.concat(P_MET), 7: O_OM }, o.rows);
+      clock.now = Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+      sb.replies["user_cities.select"] = { data: [PARIS, OSLO].map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: c })), error: null };
+      sb.replies["cities.select"] = chain => ({ data: cityOf(chain) === 7 ? OSLO : PARIS, error: null });
+      sb.replies["readings.select"] = o.readings || (chain => { const r = rows[cityOf(chain)]; return r.error ? r : pages(r)(chain); });
+      sb.replies["city_pictures.select"] = { data: [], error: null };
+      mock.errors.length = 0;
+      await loadPage(o.width || 1280);
+      sb.calls = []; chart.made = [];
+      win.location.hash = hash; await settle();
+    };
+    const chartOf = id => liveCharts().find(c => c.canvas.id === "history-" + id + "-chart");
+    const data = (id, i) => (chartOf(id) ? JSON.stringify(chartOf(id).config.data.datasets[i].data) : null);
+    const label = id => chartOf(id) && chartOf(id).canvas.getAttribute("aria-label");
+    const tile = k => doc.querySelector("#history-stats .stat-" + k);
+    const tileText = k => tile(k) && norm(tile(k).querySelector(".stat-label").textContent) + "|" +
+      [...tile(k).querySelectorAll(".uvp-peaks > li")].map(li => [...li.children].map(e => norm(e.textContent)).join(" ")).join("|");
+    const change = sel => { const e = doc.querySelector(sel); e.checked = true; e.dispatchEvent(new win.Event("change", { bubbles: true })); };
+    const reads = () => sbCalls("readings.select").length;
+
+    // 1. No extras
+    ok("1 no colour token for wind or humidity", !/--[a-z-]*(wind|humidity)[a-z-]*\s*:/.test(css));
+    const cardsHtml = html.slice(html.indexOf('id="history-wind-card"'), html.indexOf('id="history-air-card"'));
+    ok("1 the new cards hold no script or external URL", !!cardsHtml && !/<script|https?:/.test(cardsHtml));
+
+    // 2. Placement and order
+    await open("#history/5/7d/avg");
+    const wc = $("history-wind-card"), hc = $("history-humidity-card");
+    ok("2 Wind follows Sea temperature, Humidity follows Wind and comes before Air quality", $("history-sea-card").nextElementSibling === wc &&
+      wc.nextElementSibling === hc && hc.nextElementSibling === $("history-air-card"));
+    ok("2 titles and visible cards", visible(wc) && visible(hc) && $("history-wind-title").textContent === "Wind" && $("history-humidity-title").textContent === "Humidity");
+    ok("2 canvases are images with no tabindex", ["wind", "humidity"].every(k => $("history-" + k + "-chart").getAttribute("role") === "img" && !$("history-" + k + "-chart").hasAttribute("tabindex")));
+    ok("2 legends are aria-hidden", ["wind", "humidity"].every(k => $("history-" + k + "-legend").getAttribute("aria-hidden") === "true"));
+
+    // 3. Chart data
+    eq("3 seven labels oldest first", chartOf("wind") && chartOf("wind").config.data.labels.join(), "Oct 21,Oct 22,Oct 23,Oct 24,Oct 25,Oct 26,Oct 27");
+    eq("3 wind Day in km/h, 1 decimal, Average of the sources", data("wind", 0), "[10.8,29.2,7.2,7.2,7.2,29.2,18]");
+    eq("3 wind Night with a null gap", data("wind", 1), "[3.6,3.6,3.6,null,3.6,29.2,3.6]");
+    eq("3 humidity Day", data("humidity", 0), "[60,41,97,60,60,60,60]");
+    ok("3 humidity y-axis 0 to 100 in steps of 20", !!chartOf("humidity") && chartOf("humidity").config.options.scales.y.min === 0 &&
+      chartOf("humidity").config.options.scales.y.max === 100 && chartOf("humidity").config.options.scales.y.ticks.stepSize === 20 &&
+      chartOf("humidity").config.options.scales.y.ticks.callback(40) === "40%");
+    ok("3 wind y-axis starts at 0", !!chartOf("wind") && chartOf("wind").config.options.scales.y.beginAtZero === true);
+    ok("3 lines in the day and night tokens, with dashes", !!chartOf("wind") && chartOf("wind").config.data.datasets[1].borderDash.join() === "6,4" &&
+      chartOf("wind").config.data.datasets[0].pointStyle === "circle" && chartOf("wind").config.data.datasets[1].pointStyle === "rect");
+
+    // 5 and 6. Tiles
+    eq("5 windiest: on the same date Day wins over Night, the newest date over an older one", tileText("wind"), "Wind|Windiest 29 km/h Oct 26, Day (12pm)");
+    eq("6 most humid takes the newest date; driest", tileText("humidity"), "Humidity|Most humid 97% Oct 25, Night (12am)|Driest 41% Oct 22, Day (12pm)");
+    eq("6 tile order after the temperature tiles", [...doc.querySelectorAll("#history-stats > li")].slice(4, 6).map(li => li.className).join(","), "stat stat-wind,stat stat-humidity");
+    ok("6 the number and unit don't split", /29\u00a0km\/h/.test(tile("wind").querySelector(".uvp-peak").textContent));
+
+    // 7. Labels and source switch
+    eq("7 wind aria-label", label("wind"), "Wind, Oct 21 to Oct 27, Average. Day 7 to 29 km/h, night 4 to 29 km/h.");
+    ok("7 the label matches the range pattern", /Day \d+( to \d+)? km\/h, night (\d+( to \d+)? km\/h|not recorded)\./.test(label("wind")));
+    eq("7 humidity aria-label", label("humidity"), "Humidity, Oct 21 to Oct 27, Average. Day 41 to 97%, night 70 to 97%.");
+    eq("4 tooltip in km/h", chartOf("wind").config.options.plugins.tooltip.callbacks.label({ dataset: { label: "Day (12pm)" }, datasetIndex: 0, dataIndex: 6 }), "Day (12pm): 18 km/h");
+    sb.calls = [];
+    change('#history-source input[value="open-meteo"]'); await settle();
+    ok("7 Open-Meteo: 14.4 km/h and the label names it", JSON.parse(data("wind", 0))[6] === 14.4 && / Open-Meteo\. /.test(label("wind")));
+    change('#history-source input[value="met-norway"]'); await settle();
+    ok("7 MET Norway: 21.6 km/h", JSON.parse(data("wind", 0))[6] === 21.6 && / MET Norway\. /.test(label("wind")));
+    eq("7 MET Norway: one wind reading, night not recorded", label("wind"), "Wind, Oct 21 to Oct 27, MET Norway. Day 22 km/h, night not recorded.");
+    eq("6 a single humidity value is both most humid and driest", tileText("humidity"), "Humidity|Most humid 60% Oct 27, Day (12pm)|Driest 60% Oct 27, Day (12pm)");
+    change('#history-source input[value="avg"]'); await settle();
+    eq("7 no request from the source switch", reads(), 0);
+
+    // 4. Units
+    change('input[name="unit"][value="F"]'); await settle();
+    eq("4 °F: the tile in mph", tileText("wind"), "Wind|Windiest 18 mph Oct 26, Day (12pm)");
+    ok("4 °F: the chart point is 11.2 mph", JSON.parse(data("wind", 0))[6] === 11.2);
+    eq("4 °F: tooltip 11 mph", chartOf("wind").config.options.plugins.tooltip.callbacks.label({ dataset: { label: "Day (12pm)" }, datasetIndex: 0, dataIndex: 6 }), "Day (12pm): 11 mph");
+    ok("4 °F: axis ticks end in mph", / mph$/.test(chartOf("wind").config.options.scales.y.ticks.callback(10)));
+    ok("4 °F: humidity unchanged", data("humidity", 0) === "[60,41,97,60,60,60,60]");
+    eq("4 no request from the unit change", reads(), 0);
+    change('input[name="unit"][value="C"]'); await settle();
+
+    // 12. Dark mode
+    doc.documentElement.setAttribute("data-theme", "dark"); await settle();
+    ok("12 dark: the Wind Day line is the dark --chart-day", !!chartOf("wind") &&
+      chartOf("wind").config.data.datasets[0].borderColor === win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-day").trim());
+    doc.documentElement.removeAttribute("data-theme"); await settle();
+
+    // 3. Zero is real data
+    const calm = week(5, "open-meteo", [0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0], [0, 50, 50, 50, 50, 50, 50], [50, 50, 50, 50, 50, 50, 50]);
+    await open("#history/5/7d/avg", { rows: { 5: calm } });
+    eq("3 calm: zeros are plotted, not gaps", data("wind", 0), "[0,0,0,0,0,0,0]");
+    ok("3 calm: the empty text stays hidden and the box shows", $("history-wind-empty").hidden && visible($("history-wind-box")));
+    eq("3 calm: Windiest 0 km/h on the newest Day", tileText("wind"), "Wind|Windiest 0 km/h Oct 27, Day (12pm)");
+    eq("3 0% humidity is the driest", tileText("humidity"), "Humidity|Most humid 50% Oct 27, Day (12pm)|Driest 0% Oct 21, Day (12pm)");
+
+    // 8. Missing data
+    const N = [null, null, null, null, null, null, null];
+    await open("#history/5/7d/avg", { rows: { 5: week(5, "open-meteo", N, N, P_OM.map(r => r.humidity_pct).filter((v, i) => i % 2 === 0), N) } });
+    ok("8 no wind: the card shows the message, no box or legend", visible($("history-wind-card")) && visible($("history-wind-empty")) &&
+      $("history-wind-empty").textContent === "No wind readings for this source in this period." && !visible($("history-wind-box")) && !visible($("history-wind-legend")));
+    ok("8 no wind: no tile and no chart", !tile("wind") && !chartOf("wind"));
+    ok("8 no wind: temperature and humidity still render", !!chartOf("temp") && !!chartOf("humidity") && !!tile("humidity") && $("history-humidity-empty").hidden);
+    await open("#history/5/7d/avg", { rows: { 5: week(5, "open-meteo", [1, 2, 3, 4, 5, 6, 7], N, N, N) } });
+    ok("8 no humidity: the message and no tile", visible($("history-humidity-empty")) && !visible($("history-humidity-box")) &&
+      $("history-humidity-empty").textContent === "No humidity readings for this source in this period." && !tile("humidity") && !chartOf("humidity"));
+    ok("8 no humidity: wind still renders", !!chartOf("wind") && !!tile("wind"));
+    ok("8 a source switch brings the chart back", await (async () => {
+      await open("#history/5/7d/met-norway", { rows: { 5: P_OM.concat([rd(5, "met-norway", "day", "2026-10-27", null, null)]) } });
+      const empty = visible($("history-wind-empty")) && !tile("wind");
+      change('#history-source input[value="open-meteo"]'); await settle();
+      return empty && !visible($("history-wind-empty")) && !!chartOf("wind") && !!tile("wind");
+    })());
+
+    // 9. States
+    await open("#history/5/7d/avg", { rows: { 5: [] } });
+    ok("9 empty period: both cards hidden", !visible($("history-wind-card")) && !visible($("history-humidity-card")) && visible($("history-empty")));
+    await open("#history/5/7d/avg", { readings: { data: null, error: SB_ERR.network } });
+    ok("9 readings error: both cards hidden", !visible($("history-wind-card")) && !visible($("history-humidity-card")) && visible($("history-error")));
+    await open("#history/5/7d/avg", { readings: new Promise(() => {}) });
+    ok("9 loading: both cards hidden", !visible($("history-wind-card")) && !visible($("history-humidity-card")));
+    chart.loaded = false;
+    await open("#history/5/7d/avg");
+    ok("9 no Chart.js: both cards hidden and the message shows", !visible($("history-wind-card")) && !visible($("history-humidity-card")) && visible($("history-charts-msg")));
+    ok("9 no Chart.js: both tiles still show", visible(tile("wind")) && visible(tile("humidity")));
+    chart.loaded = true;
+
+    // 10. Compare
+    const noOct21 = P_OM.filter(r => r.local_date !== "2026-10-21");
+    await open("#history/5/7d/avg/7", { rows: { 5: noOct21 } });
+    const cmpCss = win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-compare").trim();
+    for (const k of ["wind", "humidity"]) {
+      const ds = chartOf(k) ? chartOf(k).config.data.datasets : [];
+      ok("10 " + k + ": Oslo Day and Night lines in --chart-compare", ds.length === 4 && ds[2].label === "Oslo · Day (12pm)" && ds[3].label === "Oslo · Night (12am)" &&
+        ds[2].borderColor === cmpCss && ds[3].borderColor === cmpCss, ds.map(d => d.label).join("|"));
+      ok("10 " + k + ": compare lines on the main dates", ds.length === 4 && ds[2].data.length === chartOf(k).config.data.labels.length && chartOf(k).config.data.labels.length === 6);
+      ok("10 " + k + ": the label has the Oslo sentence", / Oslo: day /.test(label(k)));
+      eq("10 " + k + ": the legend lists four lines", [...$("history-" + k + "-legend").children].length, 4);
+    }
+    ok("10 Oslo's Oct 21 (no Paris row) is dropped", !JSON.parse(data("wind", 2)).includes(72) && / Oslo: day 11 km\/h, night 4 km\/h\.$/.test(label("wind")), label("wind"));
+    const tilesCmp = tileText("wind") + tileText("humidity");
+    await open("#history/5/7d/avg/7", { rows: { 5: noOct21, 7: { data: null, error: SB_ERR.network } } });
+    ok("10 Oslo fails: only the main lines", chartOf("wind").config.data.datasets.length === 2 && chartOf("humidity").config.data.datasets.length === 2);
+    eq("10 Oslo fails: tiles unchanged", tileText("wind") + tileText("humidity"), tilesCmp);
+
+    // 12. Phone and keyboard
+    await open("#history/5/12m/avg/7", { width: 400 });
+    const de = doc.documentElement;
+    ok("12 400px, 12 months with a compare city: no sideways scroll", visible($("history-wind-card")) && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+    ok("12 the new cards and tiles add no focus stop", ![wc, hc].some(c => $(c.id).querySelector("a, button, input, select, [tabindex]")) &&
+      !tile("wind").querySelector("a, button, [tabindex]") && !tile("humidity").querySelector("a, button, [tabindex]"));
+
+    // 2. Tile order with sea data and a compare city
+    sb.replies["sea_temperature.select"] = { data: [{ city_id: 5, local_date: "2026-10-27", slot: "day", sea_surface_temperature_c: 15 }], error: null };
+    await open("#history/5/7d/avg/7");
+    eq("2 tiles after the temperature tiles: Sea temperature, Wind, Humidity, Difference", [...doc.querySelectorAll("#history-stats > li")].slice(4, 8).map(li => li.className.replace("stat stat-", "")).join(),
+      "sea,wind,humidity,compare");
+    sb.replies["sea_temperature.select"] = { data: null, error: SB_ERR.noTable };
+
+    // 11. Demo
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    const dread = (date, slot, t, w, h) => ({ source: "open-meteo", slot, local_date: date, temperature_c: t, feels_like_c: t - 2, humidity_pct: h, wind_speed_ms: w, precipitation_mm: 0, weather_code: "3" });
+    const dcity = (id, name) => ({ id, name, admin1: "Region", country: "Norway", lat: 59.9, lon: 10.7, timezone: "Europe/Oslo", webcam_status: null, webcam_title: null,
+      webcam_page_url: null, webcam_player_url: null, readings: [dread("2026-12-07", "day", 10, 3, 70)], air: null, picture: null });
+    mock.fetch[DEMO] = u => (u.includes("?") ? { readings: [dread("2026-12-06", "day", 10, /city=12/.test(u) ? 6 : 4, 80), dread("2026-12-06", "night", 4, 2, 90),
+      dread("2026-12-05", "day", 9, 5, 65)], air: [], pictures: [] } : { cities: [dcity(11, "Oslo"), dcity(12, "Bergen")] });
+    clock.now = Date.UTC(2026, 11, 7, 12);
+    sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+    await loadPage(1280);
+    chart.made = [];
+    $("demo-open").click(); await settle();
+    doc.querySelector("#city-list .city-card [data-history]").click(); await settle();
+    const before = sb.calls.length;
+    { const s = $("history-compare"); s.value = "12"; s.dispatchEvent(new win.Event("change", { bubbles: true })); await settle(); }
+    ok("11 demo: both charts with Bergen lines", ["wind", "humidity"].every(k => chartOf(k) && chartOf(k).config.data.datasets.length === 4 &&
+      chartOf(k).config.data.datasets[2].label === "Bergen · Day (12pm)"), ["wind", "humidity"].map(k => chartOf(k) ? chartOf(k).config.data.datasets.map(d => d.label).join("/") : "none").join(" ; "));
+    eq("11 demo: the wind tile", tileText("wind"), "Wind|Windiest 18 km/h Dec 5, Day (12pm)");
+    eq("11 demo: the humidity tile", tileText("humidity"), "Humidity|Most humid 90% Dec 6, Night (12am)|Driest 65% Dec 5, Day (12pm)");
+    eq("11 demo: no Supabase call", sb.calls.length, before);
+  }
+
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity]];
 
   async function run() {
     const saved = {};
