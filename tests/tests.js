@@ -2887,7 +2887,7 @@
     eq("8 peak tile: value, band and caption", airTile() && [airTile().querySelector(".stat-label").textContent, norm(airTile().querySelector(".stat-value").textContent),
       airTile().querySelector(".stat-caption").textContent].join("|"), "Air quality peak|55 Moderate|Oct 27, Night (12am)");
     ok("8 the tile's swatch is aria-hidden next to the band text", !!airTile().querySelector(".stat-band .aqi-swatch.aqi-moderate[aria-hidden='true']"));
-    ok("8 the four temperature tiles come first", doc.querySelectorAll("#history-stats > li").length === 7 && doc.querySelector("#history-stats > li:last-child") === airTile());
+    ok("8 the air tile is last (four temperature tiles, Wind, Humidity, then air)", doc.querySelectorAll("#history-stats > li").length === 7 && doc.querySelector("#history-stats > li:last-child") === airTile());
 
     await openHist("#history/5/7d/avg", pages([aq("day", "2026-10-27", 33, 8), aq("night", "2026-10-27", 33, 9), aq("day", "2026-10-25", 33, 7)]));
     eq("8 equal day and night on one date give Day, and equal peaks give the newest date", airTile() && airTile().querySelector(".stat-caption").textContent, "Oct 27, Day (12pm)");
@@ -4719,6 +4719,13 @@
     ok("12 400px, 12 months with a compare city: no sideways scroll", visible($("history-wind-card")) && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
     ok("12 the new cards and tiles add no focus stop", ![wc, hc].some(c => $(c.id).querySelector("a, button, input, select, [tabindex]")) &&
       !tile("wind").querySelector("a, button, [tabindex]") && !tile("humidity").querySelector("a, button, [tabindex]"));
+
+    // 2. Tile order with sea data and a compare city
+    sb.replies["sea_temperature.select"] = { data: [{ city_id: 5, local_date: "2026-10-27", slot: "day", sea_surface_temperature_c: 15 }], error: null };
+    await open("#history/5/7d/avg/7");
+    eq("2 tiles after the temperature tiles: Sea temperature, Wind, Humidity, Difference", [...doc.querySelectorAll("#history-stats > li")].slice(4, 8).map(li => li.className.replace("stat stat-", "")).join(),
+      "sea,wind,humidity,compare");
+    sb.replies["sea_temperature.select"] = { data: null, error: SB_ERR.noTable };
 
     // 11. Demo
     const DEMO = "https://mock.supabase.co/functions/v1/demo";
