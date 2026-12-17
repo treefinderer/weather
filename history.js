@@ -4,7 +4,7 @@
 // chart and peak tile from the same air rows (spec 0016), and a second followed city drawn over the first with a
 // Difference tile (spec 0018), a Daylight chart worked out from the cities' latitudes (spec 0020), and a Source agreement
 // card of Open-Meteo minus MET Norway with links from its large-gap days to the table (spec 0021, Wx.sourceGaps), and a
-// sea temperature chart and high/low tile for coastal cities (spec 0022).
+// sea temperature chart and high/low tile for coastal cities (spec 0022), and Wind and Humidity charts and tiles (spec 0024).
 // Opened by #history/<cityId>/<period>/<source>[/<compareId>] hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
 // each period from Wx.demo.history (the demo Edge Function), never from Supabase.
 // Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen,
@@ -804,6 +804,9 @@
     });
     const seaTileLi = seaTile(g);
     if (seaTileLi) list.appendChild(seaTileLi);
+    const windLi = windTile(g), humidityLi = humidityTile(g);
+    if (windLi) list.appendChild(windLi);
+    if (humidityLi) list.appendChild(humidityLi);
     if (compareCity()) list.appendChild(compareTile(g));
     if (airStatus() === "ready") list.appendChild(airTile(g));
     if (uvpReady()) list.appendChild(uvpTile(g));
@@ -905,6 +908,47 @@
     });
     li.appendChild(list);
     return li;
+  }
+  // The highest and lowest reading of a field (spec 0024) over the table's dates for the chosen source, compared in
+  // metric before rounding: { high, low } of { v, d, slot }, or null when the period has no value. Zero is a value.
+  // On a tie the newer date wins, and on the same date Day wins.
+  function readingExtremes(g, field) {
+    let high = null, low = null;
+    // Oldest first, night before day, so a later entry is always the newer (or the Day of the same date).
+    g.dates.slice().reverse().forEach(d => {
+      ["night", "day"].forEach(slot => {
+        const v = value(g.by[d], slot, field, route.source);
+        if (v == null || !isFinite(v)) return;
+        if (!high || v >= high.v) high = { v, d, slot };
+        if (!low || v <= low.v) low = { v, d, slot };
+      });
+    });
+    return high ? { high, low } : null;
+  }
+  // A tile of named readings (spec 0024): entries are [name, formatted value, { d, slot }].
+  function readingTile(cls, label, entries) {
+    const li = el("li", "stat " + cls);
+    li.appendChild(el("p", "stat-label", label));
+    const list = el("ul", "uvp-peaks");
+    entries.forEach(([name, text, x]) => {
+      const item = el("li");
+      item.appendChild(el("p", "uvp-peak", name + "\u00a0" + text.replace(/ /g, "\u00a0")));
+      item.appendChild(el("p", "stat-caption", Wx.fmt.day(x.d) + ", " + SLOTS.find(([slot]) => slot === x.slot)[1]));
+      list.appendChild(item);
+    });
+    li.appendChild(list);
+    return li;
+  }
+  // "Wind" (spec 0024): the windiest reading of the period. Null when the period has no wind value.
+  function windTile(g) {
+    const ext = readingExtremes(g, "wind_speed_ms");
+    return ext && readingTile("stat-wind", "Wind", [["Windiest", Wx.fmt.wind(ext.high.v), ext.high]]);
+  }
+  // "Humidity" (spec 0024): the most humid and driest readings. Null when the period has no humidity value.
+  function humidityTile(g) {
+    const ext = readingExtremes(g, "humidity_pct");
+    return ext && readingTile("stat-humidity", "Humidity",
+      [["Most humid", Wx.fmt.pct(ext.high.v), ext.high], ["Driest", Wx.fmt.pct(ext.low.v), ext.low]]);
   }
   // "UV and pollen peak" (spec 0016): the highest 12pm UV and each shown pollen type's highest value. Dates are newest
   // first, so only a strictly higher value replaces one and equal values keep the newest date.
@@ -1268,6 +1312,8 @@
     setHidden($("history-sea-legend"), seaFailed);
     setHidden($("history-sea-box"), seaFailed);
     setHidden($("history-sea-msg"), !seaFailed);
+    setHidden($("history-wind-card"), !usable);
+    setHidden($("history-humidity-card"), !usable);
     if (!usable) return;
     const c = colors();
     try {
@@ -1289,6 +1335,8 @@
         summary("Day and night temperature", day, night) + (cmpTemp ? compareSentence(cmpTemp.name, cmpTemp.day, cmpTemp.night, t) : ""));
       const air = other && other.air && other.g ? { main, name: other.label, g: other.g } : null;
       if (seaSer.has) seaChart(seaSer, c);
+      readingChart(READING_CHARTS.wind, g, dates, c, other);
+      readingChart(READING_CHARTS.humidity, g, dates, c, other);
       if (airStatus() === "ready") airChart(g, dates, c, air);
       if (uvpReady()) uvpChart(g, dates, c, air);
       if (Wx.daylight(city.lat, range.to) !== null) daylightChart(c);
@@ -1319,6 +1367,8 @@
       setHidden($("history-temp-card"), true);
       setHidden($("history-avg-card"), true);
       setHidden($("history-sea-card"), true);
+      setHidden($("history-wind-card"), true);
+      setHidden($("history-humidity-card"), true);
       setHidden($("history-air-card"), true);
       setHidden($("history-uvp-card"), true);
       setHidden($("history-daylight-card"), true);
@@ -1358,6 +1408,68 @@
     };
     draw($("history-sea-chart"), config, "Sea temperature, " + Wx.fmt.day(ser.dates[0]) + " to " +
       Wx.fmt.day(ser.dates[ser.dates.length - 1]) + ". " + spread("Day", ser.day) + ", " + spread("night", ser.night) + ".");
+  }
+  // The Wind and Humidity charts (spec 0024): a field's Day and Night values over the table's dates for the chosen source,
+  // with the temperature chart's lines. chart(v) turns a metric value into the chart's unit (1 decimal), fmt is the
+  // Wx.fmt formatter and unit the text it ends in, so ranges read "Day 4 to 31 km/h" with the unit once.
+  const READING_CHARTS = {
+    wind: {
+      key: "wind", title: "Wind", field: "wind_speed_ms", fmt: v => Wx.fmt.wind(v),
+      unit: () => (Wx.unit === "F" ? " mph" : " km/h"),
+      chart: v => (v == null ? null : Math.round(v * (Wx.unit === "F" ? 2.236936 : 3.6) * 10) / 10)
+    },
+    humidity: {
+      key: "humidity", title: "Humidity", field: "humidity_pct", fmt: v => Wx.fmt.pct(v), unit: () => "%",
+      chart: v => (v == null ? null : Math.round(v * 10) / 10)
+    }
+  };
+  // other is compareShown(): the compare city's lines are drawn on the main city's dates when it has a value.
+  function readingChart(spec, g, dates, c, other) {
+    const metric = (gg, slot) => dates.map(d => value(gg.by[d], slot, spec.field, route.source));
+    const day = metric(g, "day"), night = metric(g, "night");
+    const has = day.concat(night).some(v => v != null);
+    const id = name => $("history-" + spec.key + "-" + name);
+    setHidden(id("box"), !has);
+    setHidden(id("legend"), !has);
+    setHidden(id("empty"), has);
+    let cmp = null, cDay = null, cNight = null;
+    if (other && other.g) {
+      cDay = metric(other.g, "day");
+      cNight = metric(other.g, "night");
+      if (cDay.concat(cNight).some(v => v != null)) {
+        cmp = { main: shortName(city), name: other.label, day: cDay.map(spec.chart), night: cNight.map(spec.chart) };
+      }
+    }
+    setLegend(id("legend"), slotLegend(has && cmp));
+    if (!has) return;
+    const unit = spec.unit();
+    const config = lineConfig(dates.map(Wx.fmt.day), day.map(spec.chart), night.map(spec.chart), c, false, false, cmp);
+    const y = config.options.scales.y;
+    if (spec.key === "humidity") {
+      y.min = 0;
+      y.max = 100;
+      y.ticks = Object.assign({}, y.ticks, { stepSize: 20, callback: v => v + "%" });
+      delete y.ticks.maxTicksLimit;
+    } else {
+      y.beginAtZero = true;
+      y.ticks.callback = v => Math.round(v * 10) / 10 + unit;
+    }
+    // Tooltips format the metric value as the tiles and table do: "Day (12pm): 18 km/h".
+    const sets = [day, night, cDay, cNight];
+    config.options.plugins.tooltip.callbacks = {
+      label: ctx => ctx.dataset.label + ": " + spec.fmt(sets[ctx.datasetIndex][ctx.dataIndex])
+    };
+    // "Day 4 to 31 km/h", "Day 4 km/h" or "night not recorded", rounded as the Wx.fmt formatter rounds.
+    const num = v => spec.fmt(v).slice(0, -unit.length);
+    const spread = (name, list) => {
+      const v = list.filter(x => x != null);
+      if (!v.length) return name + " not recorded";
+      const a = num(Math.min(...v)), b = num(Math.max(...v));
+      return name + " " + (a === b ? a : a + " to " + b) + unit;
+    };
+    draw(id("chart"), config, spec.title + ", " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) + ", " +
+      SOURCES[route.source] + ". " + spread("Day", day) + ", " + spread("night", night) + "." +
+      (cmp ? " " + cmp.name + ": " + spread("day", cDay) + ", " + spread("night", cNight) + "." : ""));
   }
   // The air quality chart (spec 0015): day and night European AQI over the table's dates, y from 0 with grid lines on
   // the band edges. With no AQI in the period, a short text takes the place of the canvas.
