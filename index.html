@@ -347,6 +347,22 @@
           <div class="chart-box" id="history-sea-box"><canvas id="history-sea-chart" role="img"></canvas></div>
           <p class="chart-empty" id="history-sea-msg" hidden>Sea temperature couldn't be loaded.</p>
         </section>
+        <section class="chart-card" id="history-wind-card" aria-labelledby="history-wind-title" hidden>
+          <div class="chart-head">
+            <h3 id="history-wind-title">Wind</h3>
+            <p class="chart-legend" id="history-wind-legend" aria-hidden="true"><span class="legend-item legend-day"><span class="legend-glyph"></span>Day (12pm)</span><span class="legend-item legend-night"><span class="legend-glyph"></span>Night (12am)</span></p>
+          </div>
+          <div class="chart-box" id="history-wind-box"><canvas id="history-wind-chart" role="img"></canvas></div>
+          <p class="chart-empty" id="history-wind-empty" hidden>No wind readings for this source in this period.</p>
+        </section>
+        <section class="chart-card" id="history-humidity-card" aria-labelledby="history-humidity-title" hidden>
+          <div class="chart-head">
+            <h3 id="history-humidity-title">Humidity</h3>
+            <p class="chart-legend" id="history-humidity-legend" aria-hidden="true"><span class="legend-item legend-day"><span class="legend-glyph"></span>Day (12pm)</span><span class="legend-item legend-night"><span class="legend-glyph"></span>Night (12am)</span></p>
+          </div>
+          <div class="chart-box" id="history-humidity-box"><canvas id="history-humidity-chart" role="img"></canvas></div>
+          <p class="chart-empty" id="history-humidity-empty" hidden>No humidity readings for this source in this period.</p>
+        </section>
         <section class="chart-card" id="history-air-card" aria-labelledby="history-air-title" hidden>
           <div class="chart-head">
             <h3 id="history-air-title">Air quality (European AQI)</h3>
