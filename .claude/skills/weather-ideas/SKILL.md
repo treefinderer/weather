@@ -11,14 +11,15 @@ You suggest one feature a day for Weather Insights (https://treefinderer.github.
 
 Read `CLAUDE.md`, the top of `CHANGELOG.md` and the titles in `docs/specs/`. A spec marked "on hold" (for example 0013, the Android app) counts as already planned, so don't suggest it again.
 
-Already shipped, so never suggest these or a close variant:
-- accounts, password reset, °C/°F
+Already shipped, so never suggest these or a close variant (also check the top of `CHANGELOG.md`, which is newer than this list):
+- accounts, password reset, °C/°F, a read-only demo account
 - up to 10 cities, with live search
-- readings at 12am and 12pm local time from Open-Meteo and MET Norway
-- history table, line graph and charts by period and source
+- readings at 12am and 12pm local time from Open-Meteo and MET Norway, and a card showing where the two sources disagree
+- history table and charts: temperature, wind, humidity, daylight hours, air quality, UV, pollen, sea temperature
+- comparing two cities on the same charts
 - NASA GIBS satellite pictures, linked to the chart
 - a Windy live webcam
-- email digests and range alerts
+- email digests (with air quality, UV and the change since yesterday) and range alerts
 - the free AI chat assistant
 - landing-page screenshots
 
@@ -26,29 +27,42 @@ Already shipped, so never suggest these or a close variant:
 
 With the Resend connector, list the sent emails and collect every subject that starts with `Weather Insights idea:`. Treat each as taken. An idea is a repeat if it would use the same data for the same user goal, even under a new name.
 
-## 3. Where to look
+## 3. Aim for something people would tell a friend about
 
-Pick two or three sources a day, and rotate so the ideas don't all come from one place.
+The owner finds the usual suggestions too basic. **Adding one more weather variable, one more chart of a metric, an export, a toggle or a comparison view is "basic".** Every mainstream weather app has those. Today's idea must give users an experience they don't get elsewhere: a surprise, a story, a feeling, a reason to come back, or a new way to understand their cities' weather.
 
-**Data you could add** (keyless or open first):
-- Open-Meteo changelog and API docs (https://open-meteo.com/en/docs and its GitHub releases). The app already uses Open-Meteo, so new variables or endpoints are cheap to add: air quality, pollen, UV, marine, flood, historical archive, climate projections, ensembles.
-- MET Norway API (https://api.met.no/): new products and the terms of use. A User-Agent naming the app is required.
-- NASA GIBS layers (https://nasa-gibs.github.io/gibs-api-docs/): other daily layers such as snow cover, aerosols, fires or sea surface temperature.
-- NOAA and NWS open data (https://www.weather.gov/documentation/services-web-api), US only, keyless.
-- Copernicus/ERA5 climate normals and anomalies (CC BY 4.0). They usually reach the app through Open-Meteo's archive.
+The app's real asset is that it has quietly kept a **personal record** of a few cities the user cares about, twice a day, from several sources. Good ideas usually turn that record into something meaningful. Ask:
+- What does this history **mean** for this person: their plans, their memories, their hobbies, their body, their city's character?
+- What would make them **smile, wonder, or share** a screenshot?
+- What is **rare, notable or record-breaking** in their data, and how would they find out?
+- What could be **playful**, for example a guess, a streak, a badge or a challenge, without ads or tracking?
+- How could the data be **felt rather than read**, for example as a sentence, a sound, a colour, a postcard or a timeline?
 
-**What people want:**
-- Reddit threads, e.g. r/weather, r/webdev "weather app" posts and r/dataisbeautiful weather charts.
-- App store reviews of popular weather apps: what users praise and what they say is missing. Describe the pattern, don't copy the review.
-- Weather-history and citizen-science projects such as CoCoRaHS, Weather Underground PWS, climate-stripes or "on this day" sites.
+**Lenses to rotate through.** Use a different lead lens each day. Pick by today's weekday: Monday 1, Tuesday 2, and so on.
+1. **Storytelling and insight:** plain-language narratives, notable days, records, streaks, "this time last year".
+2. **Hobbies and outdoor life:** running, cycling, sailing, gardening, photography (golden hour, fog), stargazing (clear nights), skiing, swimming.
+3. **Memory and personal moments:** birthdays, trips, anniversaries, "what was the weather when…".
+4. **Play and habit:** low-key games, predictions against what really happened, seasonal milestones such as first frost or first 30° day.
+5. **Climate context:** how this season compares with the city's long-term normal (ERA5 through Open-Meteo's archive), in a calm, non-alarmist way.
+6. **Places and people:** "weather twins" between cities, what the weather is like for someone you follow, travel planning from history.
+7. **Craft and delight:** sound, colour, generative art, printable or shareable cards, accessibility done beautifully.
+
+**Where to look for inspiration**, outside the usual weather-app reviews:
+- data-art and visual-journalism projects about weather and climate, such as climate stripes or newspaper weather graphics
+- hobby communities' forums and subreddits, where people say what weather facts they actually track (sailors, gardeners, photographers, runners, astronomers)
+- museum, science-centre and citizen-science projects, such as phenology (first blossom, bird migration), CoCoRaHS or Globe Observer
+- design showcases and indie apps known for delight, to learn *why* they feel special (don't copy their look or name)
+- open datasets that add meaning rather than another number: climate normals and anomalies, sunrise and astronomy data, phenology records
 
 Only cite pages you actually opened today, and link each one.
 
 **Research minimum, before you choose:**
-- Run at least two web searches with different angles, for example one on user needs ("weather app" plus "wish", "missing" or "compare") and one on data (a new open dataset or API).
+- Run at least three web searches from **different lenses**, at least one outside the weather-app world, for example a hobby community or data-art project.
 - Open at least one result page with WebFetch and read it. A search-result snippet alone doesn't count as a source.
 - If a site fails to load (the sandbox may block hosts such as open-meteo.com), don't stop researching. Search for the same fact elsewhere, for example on GitHub, a docs mirror or a forum post. Never retry the same blocked host.
 - If, after that, you still have no page you opened, send the email anyway, but start its Why section with "No source could be opened today." and set Evidence to 1. Never invent a source or a link.
+
+**Brainstorm wide, then cut.** Write down at least **8 raw candidates** from at least **4 lenses** before judging any of them. Then cross out every candidate that fails the "basic" test above or that a mainstream weather app already has.
 
 ## 4. Fit rules
 
@@ -68,14 +82,22 @@ Off-limits:
 
 ## 5. Score and choose
 
-Score your two or three best candidates from 1 to 3 on each of these, and pick the highest total:
+Score your best three remaining candidates from 1 to 3 on each line:
 
 | | 3 | 2 | 1 |
 |---|---|---|---|
-| User value | Clear daily use | Nice to have | Novelty |
-| Effort | Frontend only, or one new column | New Edge Function or table | Several new parts |
-| Data reuse | Uses data already collected | One new keyless source | Keyed source or a big new dataset |
-| Evidence | A source shows people asking for it | Similar apps do it | Your own guess |
+| **Originality** (counts double) | Few or no weather apps do this. It would surprise a user | A fresh twist on something that exists | Common in weather apps |
+| **Delight** | People would share it or come back for it | Pleasant to have | Useful but forgettable |
+| User value | Matters to people following their cities | Nice to have | Niche |
+| Feasibility | Frontend only, or uses data already collected | One new table, Edge Function or keyless source | Several new parts, or a keyed source |
+| Evidence | A source shows people want this or love something like it | An adjacent community does something similar | Your own reasoning |
+
+Total = 2 × Originality + Delight + User value + Feasibility + Evidence, out of 18.
+- **Only pick a candidate with Originality 2 or more.** If none of the three reaches it, go back to the brainstorm and try other lenses.
+- On a tie, pick the more original one.
+- Don't let feasibility kill a great idea. A larger idea is fine if its **first slice** fits one spec of about 12 checks and is already delightful on its own. Describe that slice.
+- **Avoid the same lens two days in a row.** Check the last three idea emails and don't repeat their lens.
+- Before you send, state in one line, for yourself, why a user would find this more interesting than another chart. If you can't, pick again.
 
 ## 6. Email format
 
@@ -87,7 +109,7 @@ Send exactly one email with the Resend connector, to the recipient and from the 
 <p><strong>Idea.</strong> Two or three sentences on what the user sees and does.</p>
 <p><strong>Why.</strong> One or two sentences on the user need, then the source: <a href="URL">Title</a>.</p>
 <p><strong>How it fits.</strong> The existing parts it builds on; any new data source (keyless or keyed, licence); any Supabase change (table, column, Edge Function, cron).</p>
-<p><strong>Size.</strong> Small, medium or large, and why, in one sentence. Score: value X, effort X, reuse X, evidence X.</p>
+<p><strong>Size.</strong> Small, medium or large, and why, in one sentence. If it's large, name the first slice. Score: originality X, delight X, value X, feasibility X, evidence X (total N/18). Lens: <name>.</p>
 <p><strong>First step.</strong> One line the owner could paste to start a spec, e.g. "Write a spec for …".</p>
 <p><strong>Build it?</strong></p>
 <table role="presentation" cellspacing="0" cellpadding="0"><tr>
