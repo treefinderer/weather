@@ -1,6 +1,6 @@
-# 0024 Sunshine hours history: design brief
+# 0027 Sunshine hours history: design brief
 
-Spec: `docs/specs/0024-sunshine-hours-history.md`. Precedents: `docs/design/0020-daylight-hours.md`, `0022-sea-temperature-history.md`, `0018-compare-cities.md`. One new colour token. No new SVG, font or motion.
+Spec: `docs/specs/0027-sunshine-hours-history.md`. Precedents: `docs/design/0020-daylight-hours.md`, `0022-sea-temperature-history.md`, `0018-compare-cities.md`. One new colour token. No new SVG, font or motion.
 
 ## Direction
 

@@ -1,6 +1,6 @@
 # 0023 Daily rain and snow totals
 
-Status: Draft, waiting for the owner (auto lane stopped at "Spec ready")
+Status: Approved by the owner on 2026-12-22 with the default decisions below. Built together with spec 0027 on `feature/0023-rain-snow-sunshine`.
 
 ## Request
 

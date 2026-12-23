@@ -1,6 +1,6 @@
-# 0024 Sunshine hours history
+# 0027 Sunshine hours history
 
-Status: Draft, waiting for the owner (auto lane stopped at "Spec ready")
+Status: Approved by the owner on 2026-12-22 with the default decisions below. Built together with spec 0023 on `feature/0023-rain-snow-sunshine`. Renumbered from 0024, which the wind and humidity charts already use.
 
 ## Request
 
@@ -14,7 +14,7 @@ Status: Draft, waiting for the owner (auto lane stopped at "Spec ready")
 >
 > Size: "Medium."
 
-This needs a Supabase migration and two Edge Function redeploys (`collect` and `demo`). That is the auto lane's stop condition, so the build stops after this spec. The spec goes to the owner on the branch `spec/0024-sunshine-hours-history`.
+This needs a Supabase migration and two Edge Function redeploys (`collect` and `demo`). That is the auto lane's stop condition, so the build stops after this spec. The spec goes to the owner on the branch `spec/0027-sunshine-hours-history`.
 
 It follows pending spec 0023 (daily rain and snow totals, branch `spec/0023-daily-rain-snow-totals`) wherever the two overlap: the shape of a daily value, when it is fetched, the request form, which days count, and the empty, Chart.js-missing and compare rules.
 
@@ -44,7 +44,7 @@ In:
     - `sunshineUrl(lat, lon, timezone, date)`: `https://api.open-meteo.com/v1/forecast?latitude=..&longitude=..&daily=sunshine_duration&timezone=<URL-encoded IANA zone>&start_date=<date>&end_date=<date>`.
       - The developer checks against the live docs that the forecast endpoint accepts a past `start_date`/`end_date`. If it doesn't, the URL uses `past_days=1&forecast_days=1` instead. The developer reports which form is used. If 0023 has already settled this, the same form is used.
       - This is a separate request, not part of `openMeteoUrl`. A daily value needs the city's time zone, while `openMeteoUrl` uses `timezone=UTC`, and `parseOpenMeteo` depends on that.
-      - **If both 0023 and 0024 ship:** the developer may send one `daily=` request per city and night that asks for `precipitation_sum,rain_sum,showers_sum,snowfall_sum,sunshine_duration`. Each parser then reads its own variables from the shared reply. Neither table changes, and each step keeps its own state, counts, failure source and try/catch.
+      - **If both 0023 and 0027 ship:** the developer may send one `daily=` request per city and night that asks for `precipitation_sum,rain_sum,showers_sum,snowfall_sum,sunshine_duration`. Each parser then reads its own variables from the shared reply. Neither table changes, and each step keeps its own state, counts, failure source and try/catch.
     - `parseSunshine(body, date)` returns `{ sunshine_s, raw }` from the `daily` entry whose `time` equals `date`.
       - It **throws** when there is no `daily` block, no entry for `date`, or a `sunshine_duration` that is missing, null, not finite, or outside 0 to 90000. A catch-up hour then retries. A null row is never stored.
       - `0` is a valid value and is returned as `0`.
@@ -88,10 +88,10 @@ In:
     - a `section.chart-card#history-sun-card`, placed directly after `#history-daylight-card`. It holds the title "Sunshine", a legend, a hint, a `.chart-box` with `canvas#history-sun-chart role="img"`, and a `p.chart-empty#history-sun-msg`.
     - a `p.hint#history-sun-hint` reading "Sunshine is from Open-Meteo for every source.", under the Source fieldset and added to its `aria-describedby`
   - `style.css`: one new colour token, `--chart-sunshine`, on `:root` and in both dark blocks.
-- **Design brief (stage 1b):** a short `docs/design/0024-sunshine-hours-history.md` covering the card line, the chart colour and point style, and the tiles. No new SVG.
+- **Design brief (stage 1b):** a short `docs/design/0027-sunshine-hours-history.md` covering the card line, the chart colour and point style, and the tiles. No new SVG.
 - **Docs:**
-  - `supabase/README.md` gets a "Spec 0024: sunshine" owner checklist that matches "Backend steps for the owner", with the SQL written in full.
-  - On owner approval, CLAUDE.md Architecture gets this bullet: "**Sunshine (spec 0024):** Open-Meteo daily `sunshine_duration` (keyless, CC BY 4.0, already credited), fetched only by the `collect` Edge Function at the 12am run for the city's finished previous day. Stored in `daily_sunshine`, one row per city and local date. The `demo` function returns it too. The browser never calls the API."
+  - `supabase/README.md` gets a "Spec 0027: sunshine" owner checklist that matches "Backend steps for the owner", with the SQL written in full.
+  - On owner approval, CLAUDE.md Architecture gets this bullet: "**Sunshine (spec 0027):** Open-Meteo daily `sunshine_duration` (keyless, CC BY 4.0, already credited), fetched only by the `collect` Edge Function at the 12am run for the city's finished previous day. Stored in `daily_sunshine`, one row per city and local date. The `demo` function returns it too. The browser never calls the API."
 - **Tests:**
   - Deno tests in `collect/logic_test.ts` and `demo/logic_test.ts`, run by hand.
   - A "Sunshine" group in `tests/tests.js`, with Supabase and the demo function mocked.
@@ -193,7 +193,7 @@ Out:
 
 Since 2026-12-10, Claude deploys Edge Functions after the release that changed them, and migrations stay with the owner. The released frontend hides all sunshine parts while the table is missing. `collect` and `demo` must not be deployed before the migration has run.
 
-0. **Resume the build (owner):** in a Claude Code session, paste `Approve spec 0024 from branch spec/0024-sunshine-hours-history and build it`. Claude then builds, reviews, tests and releases the frontend, together with the new `collect` and `demo` code and the migration file, but deploys no function yet.
+0. **Resume the build (owner):** in a Claude Code session, paste `Approve spec 0027 from branch spec/0027-sunshine-hours-history and build it`. Claude then builds, reviews, tests and releases the frontend, together with the new `collect` and `demo` code and the migration file, but deploys no function yet.
 1. **Run the migration (owner):** run `supabase/migrations/0011_daily_sunshine.sql` in the SQL Editor.
    - It creates `daily_sunshine` (`sunshine_s real not null`, 0 to 90000, `unique (city_id, local_date)`).
    - It creates the view `latest_sunshine` with `security_invoker = true`.
