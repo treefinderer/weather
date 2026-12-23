@@ -1,6 +1,6 @@
-# 0025 Week in a story: design brief
+# 0026 Week in a story: design brief
 
-Spec: `docs/specs/0025-week-story.md`. Precedents: `docs/design/0007-history-redesign.md`, `0021-source-agreement.md`. No new colour token, font, image or SVG.
+Spec: `docs/specs/0026-week-story.md`. Precedents: `docs/design/0007-history-redesign.md`, `0021-source-agreement.md`. No new colour token, font, image or SVG.
 
 ## Direction
 

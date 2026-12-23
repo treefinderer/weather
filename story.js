@@ -1,5 +1,6 @@
-// Week in a story (spec 0025): a few rule-based sentences about one week of the city on show in History, from the
-// readings History has already loaded. No requests of its own; it reads Wx.history.snapshot() after every History render.
+// Week in a story (spec 0026): a few rule-based sentences about one week of the city on show in History, from the
+// readings History has already loaded. No requests of its own; it reads Wx.historyView() after every
+// History render (wx-history-render) and shows a fact's day with Wx.historyShowDay (history.js).
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -17,7 +18,9 @@
   const weekday = s => DAYS[new Date(toMs(s)).getUTCDay()];
 
   // --- Values ---
-  const r1 = v => Math.round(v * 10) / 10;
+  // Rounded to 1 decimal. Floating-point error is dropped first, so a mean of 4.95 held as 4.949999… still rounds up.
+  const r1 = v => Math.round(Math.round(v * 1e6) / 1e5) / 10;
+  const r2 = v => Math.round(v * 100) / 100;
   const num = v => (v == null || v === "" || !isFinite(v) ? null : Number(v));
   // One field of one slot for the chosen source, as in the History table: Average is the mean of the sources with a
   // value; conditions use Open-Meteo's code, or MET Norway's when Open-Meteo has none. Numbers stay unrounded for display;
@@ -125,8 +128,9 @@
       if (long && !backFrost) highlights.push([lead, " brought the first frost since " + Wx.fmt.day(back[0]) + " (" + fmtTemp(t, unit) + ")."]);
       else if (!long) highlights.push([lead, " dropped below freezing (" + fmtTemp(t, unit) + ")."]);
     }
-    // A date's swing, unrounded for display; compared as the difference of the 1-decimal values.
-    const swingOf = d => { const a = temp(d, "day"), b = temp(d, "night"); return a != null && b != null ? Math.abs(a - b) : null; };
+    // A date's swing for display, to 2 decimals so that 16.4 − 7.9 is 8.5 and not 8.499999…, which would round down;
+    // compared as the difference of the 1-decimal values.
+    const swingOf = d => { const a = temp(d, "day"), b = temp(d, "night"); return a != null && b != null ? r2(Math.abs(a - b)) : null; };
     const swingCmp = d => { const a = temp(d, "day"), b = temp(d, "night"); return a != null && b != null ? r1(Math.abs(r1(a) - r1(b))) : null; };
     let big = null;
     week.forEach(d => { const c = swingCmp(d); if (c != null && (!big || c > big.c)) big = { date: d, c, s: swingOf(d) }; });
@@ -149,7 +153,7 @@
     // 3. Sources, whatever the Source choice
     const pairs = Wx.sourceGaps(rows).filter(p => p.date >= start && p.date <= weekEnd);
     if (pairs.length >= 4) {
-      const m = pairs.reduce((s, p) => s + Math.abs(p.gap), 0) / pairs.length, mc = Math.round(m * 100) / 100;
+      const m = pairs.reduce((s, p) => s + Math.abs(p.gap), 0) / pairs.length, mc = r2(m);
       sentences.push([mc <= CLOSE ? "The two sources agreed closely." : mc <= MOSTLY ? "The two sources mostly agreed." :
         "The two sources often disagreed, by " + fmtGap(m, unit) + " on average."]);
     }
@@ -171,13 +175,18 @@
   }
 
   function render() {
-    const snap = Wx.history && Wx.history.snapshot();
-    // Between loads (another period, city or account) the next period starts again from its newest week.
-    if (!snap) { forget(); return; }
-    if ($("history-content").hidden) return;
-    const key = snap.city.id + "|" + snap.from + "|" + snap.to;
+    const view = Wx.historyView();
+    if (!view) {
+      // While History is on screen, no content means a load, an error or an empty period: the next story starts from the
+      // newest week. While another screen covers it (a °C/°F switch in Settings) the shown week is kept; the render on
+      // return rewrites the card, and the key below still catches another city or period.
+      if (!$("screen-history").hidden) forget();
+      return;
+    }
+    const { city, range: { from, to }, source, rows } = view;
+    const key = city.id + "|" + from + "|" + to;
     if (key !== card.key) { card.key = key; card.week = 0; }
-    const end0 = anchor(snap.rows);
+    const end0 = anchor(rows);
     // A period with pictures or air rows but no temperature has no story: the card is hidden, not left as it was.
     const box = $("history-story");
     if (!end0) {
@@ -187,24 +196,24 @@
     }
     if (box.hidden) box.hidden = false;
     // The oldest week is the first that starts on or before the period's start.
-    const last = Math.max(0, Math.ceil(daysBetween(snap.from, addDays(end0, -6)) / 7));
+    const last = Math.max(0, Math.ceil(daysBetween(from, addDays(end0, -6)) / 7));
     card.week = Math.min(card.week, last);
     const weekEnd = addDays(end0, -7 * card.week), start = addDays(weekEnd, -6);
     const range = Wx.fmt.day(start) + " – " + Wx.fmt.day(weekEnd);
-    const story = weekStory({ rows: snap.rows, source: snap.source, cityName: snap.city.name, from: snap.from, weekEnd, unit: Wx.unit });
+    const story = weekStory({ rows, source, cityName: city.name, from, weekEnd, unit: Wx.unit });
     const sig = JSON.stringify(story);
     if (range !== card.range) { card.range = range; $("history-story-range").textContent = range; }
     if (sig !== card.sig) { card.sig = sig; write(story); }
 
     const prev = $("history-story-prev"), next = $("history-story-next");
     const focused = document.activeElement;
-    const noPrev = start <= snap.from, noNext = card.week === 0;
+    const noPrev = start <= from, noNext = card.week === 0;
     if (prev.disabled !== noPrev) prev.disabled = noPrev;
     if (next.disabled !== noNext) next.disabled = noNext;
     // A week button that became disabled hands focus to the other one.
     if (focused === prev && noPrev && !noNext) next.focus();
     else if (focused === next && noNext && !noPrev) prev.focus();
-    const hint = noPrev && daysBetween(snap.from, snap.to) + 1 < YEAR ? "Choose a longer period to read older weeks." : "";
+    const hint = noPrev && daysBetween(from, to) + 1 < YEAR ? "Choose a longer period to read older weeks." : "";
     const hintEl = $("history-story-hint");
     if (hintEl.textContent !== hint) hintEl.textContent = hint;
   }
@@ -238,10 +247,7 @@
   $("history-story-next").addEventListener("click", () => { card.week = Math.max(0, card.week - 1); render(); });
   $("history-story-text").addEventListener("click", e => {
     const b = e.target.closest && e.target.closest("button.story-fact");
-    if (b && Wx.history) Wx.history.showDay(b.dataset.date);
+    if (b) Wx.historyShowDay(b.dataset.date);
   });
   document.addEventListener("wx-history-render", render);
-  // Leaving History forgets the shown week, so reopening it starts from the newest week.
-  new MutationObserver(() => { if ($("screen-history").hidden) forget(); })
-    .observe($("screen-history"), { attributes: true, attributeFilter: ["hidden"] });
 })();

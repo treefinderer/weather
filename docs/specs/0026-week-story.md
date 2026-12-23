@@ -1,4 +1,4 @@
-# 0025 Week in a story
+# 0026 Week in a story
 
 ## Request
 
@@ -20,9 +20,9 @@ At the top of a city's History, a "Week in a story" card describes the newest we
 
 In:
 - **New file `story.js`**: an IIFE loaded after `history.js` (a local `<script src="story.js?v=…">`). It holds the sentence engine and renders the card. It shares only through `window.Wx`. The pure engine is published as `Wx.weekStory(input)` so the tests can call it (see *Engine*).
-- **A small hook in `history.js`** (about 15 lines; the new file can't reach History's private state any other way):
-  - `Wx.history.snapshot()` returns `{ city: { id, name }, from, to, source, rows }` for the period on show, or `null` unless the view is `ready`. `rows` are the raw readings rows as loaded (signed in or demo).
-  - `Wx.history.showDay(date)` does what a Source agreement day button does today (spec 0021, `showAgreeDay`): it turns the table to the page that holds the date, puts `is-agree-target` on that row, scrolls to it and focuses its date cell. The highlight clears under the same rules as in spec 0021.
+- **The `history.js` hooks that spec 0025 added for Good days**, reused here:
+  - `Wx.historyView()` returns the city `{ id, name }`, the `range` `{ from, to }` and the `source` on show, or `null` when History shows no content. This spec adds `rows` to it: the raw readings rows as loaded (signed in or demo). `name` is the short name Good days uses, with the country or region added when two followed cities share a name.
+  - `Wx.historyShowDay(date)` does what a Source agreement day button does today (spec 0021, `showAgreeDay`): it turns the table to the page that holds the date, puts `is-agree-target` on that row, scrolls to it and focuses its date cell. The highlight clears under the same rules as in spec 0021.
   - At the end of every `render()`, including the empty and hidden cases, `history.js` fires a `wx-history-render` event on `document`.
 - **Markup** in `index.html`: `section.story-card#history-story` with `aria-labelledby="history-story-title"`, as the first child of `#history-content`, before `#history-stats`. It contains:
   - `h3#history-story-title` "Week in a story"
@@ -32,7 +32,7 @@ In:
   - `button#history-story-prev` "Previous week" and `button#history-story-next` "Next week"
   - `p#history-story-hint`
   - a hidden `p#history-story-desc` "Shows this day in the table"
-- **Styles** in `style.css`, using existing tokens only. The fact buttons look like inline links. The designer adds a short brief, `docs/design/0025-week-story.md`.
+- **Styles** in `style.css`, using existing tokens only. The fact buttons look like inline links. The designer adds a short brief, `docs/design/0026-week-story.md`.
 - **Tests:** a "Week in a story" group in `tests/tests.js`.
 
 Out:
@@ -45,8 +45,8 @@ Out:
 ## Behavior
 
 **Input**
-- The card uses `Wx.history.snapshot()` each time `wx-history-render` fires.
-- When the snapshot is `null`, or `#history-content` is hidden, nothing is rendered. The card is inside `#history-content`, so it is hidden while loading, on error, when the city is gone, and in the "No readings in this period" state.
+- The card uses `Wx.historyView()` each time `wx-history-render` fires.
+- When it returns `null`, nothing is rendered. The card is inside `#history-content`, so it is hidden while loading, on error, when the city is gone, and in the "No readings in this period" state.
 
 **Values per date and slot** (the same rules as the History table)
 - **Source:** the values follow the Source radios. For Average, temperature and wind are the mean of the sources that have a value. For conditions, Open-Meteo's code is used, or MET Norway's when Open-Meteo has none.
@@ -60,7 +60,7 @@ Out:
 - **Previous week:** disabled when the shown week's first date is on or before the period's `from`.
 - **Next week:** disabled on week 0.
 - **Hint:** when Previous is disabled and the period is shorter than 12 months, the hint reads "Choose a longer period to read older weeks." Otherwise the hint is empty.
-- **Keeping the week:** a °C/°F switch, a Source change, a compare city change, a colour scheme change or a late air or picture load keeps the shown week. A change of city or period goes back to week 0.
+- **Keeping the week:** a °C/°F switch (also through Settings), a Source change, a compare city change, a colour scheme change or a late air or picture load keeps the shown week. A change of city or period goes back to week 0.
 - **Focus:** if a button becomes disabled while it has focus, focus moves to the other week button.
 
 **Lookback**
@@ -118,7 +118,7 @@ Out:
 - **Weekday:** the English weekday of the ISO date, worked out in UTC.
 - **{temp}:** `String(Math.round(v))` followed by "°C". In °F, `v` is first converted with `c × 9/5 + 32` and "°F" is used. This is the same text `Wx.fmt.temp` gives, so −2°C reads "-2°C".
 - **{wind}:** `String(Math.round(ms × 3.6))` followed by " km/h". In °F, `ms × 2.236936` and " mph" are used. This is the same text `Wx.fmt.wind` gives.
-- **{swing}:** the °C swing rounded to a whole number, followed by "°C". In °F, the swing is × 9/5 rounded to a whole number, followed by "°F", with no +32 offset.
+- **{swing}:** the °C swing, first rounded to 2 decimals to drop floating-point error (16.4 − 7.9 is 8.5, shown as 9), then rounded to a whole number, followed by "°C". In °F, the swing is × 9/5 rounded to a whole number, followed by "°F", with no +32 offset.
 - **Dates:** `Wx.fmt.day`.
 
 **Empty week**
@@ -135,7 +135,7 @@ Out:
 - The card joins the sentences with spaces, so the text content reads as plain prose.
 
 **Link to the table**
-- Activating a fact button calls `Wx.history.showDay(date)`.
+- Activating a fact button calls `Wx.historyShowDay(date)`.
 - The table turns to the page that holds the date, only that `tr[data-date]` gets `is-agree-target`, and focus moves to its date cell. The hash, period, charts and viewer don't change.
 - Paging, a period, city, Source or unit change, and choosing a compare city clear the highlight, as in spec 0021.
 
@@ -144,7 +144,7 @@ Out:
 - So Previous and Next announce the new range and story once through `#history-story-live`, and unrelated renders (an air load, for example) announce nothing.
 - If a fact button had focus and the text was rewritten, focus returns to the button with the same `data-date` and `data-fact`. That pair is unique even when two facts fall on the same date, as in check 11's fixture, where frost and the biggest swing are both on Oct 21. When no such button remains, focus goes to `#history-story-title`, which has `tabindex="-1"`.
 
-**Demo mode:** the snapshot holds the demo rows already loaded. Nothing calls Supabase or the demo function, and the demo unit toggle updates the numbers.
+**Demo mode:** `rows` holds the demo rows already loaded. Nothing calls Supabase or the demo function, and the demo unit toggle updates the numbers.
 
 **Network:** there are no new requests. Slow, failed or empty replies behave as History does today. A reply with one source only has no Sources sentence.
 
