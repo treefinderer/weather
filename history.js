@@ -755,6 +755,7 @@
     if (!g.dates.length) {
       shown = null;
       destroyCharts();
+      rendered();
       return;
     }
     const list = steps(g);
@@ -767,7 +768,10 @@
     renderCharts(g);
     renderAgree(g);
     renderPicture();
+    rendered();
   }
+  // Week in a story (spec 0025, story.js) re-reads the period after every render.
+  const rendered = () => document.dispatchEvent(new Event("wx-history-render"));
 
   // Period summary tiles over the whole loaded period for the chosen source, from memory (spec 0007).
   // Highs and lows take the newest date on a tie; dates are newest first, so only a strictly better value replaces one.
@@ -1815,6 +1819,16 @@
     const smooth = !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
     tr.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
   }
+
+  // For Week in a story (spec 0025): the period on show while the view is ready, and a fact's day shown in the table as
+  // a Source agreement day button does.
+  Wx.history = {
+    snapshot() {
+      if (view !== "ready" || !route || !city || !range || !rows) return null;
+      return { city: { id: city.id, name: city.name }, from: range.from, to: range.to, source: route.source, rows };
+    },
+    showDay: showAgreeDay
+  };
 
   // The UV and pollen chart (spec 0016): the 12pm UV on the left axis and each shown pollen type's daily higher value on
   // a right axis in grains/m³, over the table's dates. The lines differ by dash and marker as well as colour, and the HTML

@@ -316,6 +316,19 @@
     <p class="msg" id="history-gone" hidden>This city is no longer in your list.</p>
     <p class="lede" id="history-empty" hidden>No readings in this period. Readings are recorded at 12am and 12pm local time.</p>
     <div class="history-content" id="history-content" hidden>
+      <section class="story-card" id="history-story" aria-labelledby="history-story-title">
+        <h3 id="history-story-title" tabindex="-1">Week in a story</h3>
+        <div id="history-story-live" aria-live="polite">
+          <p class="story-range" id="history-story-range"></p>
+          <p class="story-text" id="history-story-text"></p>
+        </div>
+        <div class="story-nav">
+          <button type="button" class="btn-secondary" id="history-story-prev">Previous week</button>
+          <button type="button" class="btn-secondary" id="history-story-next">Next week</button>
+        </div>
+        <p class="hint" id="history-story-hint"></p>
+        <p class="visually-hidden" id="history-story-desc">Shows this day in the table</p>
+      </section>
       <ul class="history-stats" id="history-stats" aria-label="Period summary"></ul>
       <div class="history-charts">
         <p class="msg" id="history-charts-msg" hidden>Charts are unavailable right now.</p>
@@ -609,6 +622,7 @@
 <script src="cities.js?v=2026121701"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
 <script src="history.js?v=2026121701"></script>
+<script src="story.js?v=2026121701"></script>
 <script src="notifications.js?v=2026121701"></script>
 <script src="chat.js?v=2026121701"></script>
 <script src="demo.js?v=2026121701"></script>
