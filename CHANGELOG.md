@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23
+
+- Good days in History: pick Run, Cycle, Washing line or Starry night and a new card counts the good days for that hobby in the chosen period ("Oslo gave you 9 good running days in this period, Lisbon 22"), with a strip of days whose good ones jump to their table row and a "How we count" note with the fixed rules. Follows the Source switch, works with Compare and in demo mode, by keyboard and at 400px. Frontend only. From the daily idea email ([issue #13](https://github.com/treefinderer/weather/issues/13), [spec 0025](docs/specs/0025-good-days-hobbies.md))
+
 ## 2026-12-17
 
 - Wind and humidity in History: a Wind chart (Day and Night, in km/h or mph by your unit setting) and a Humidity chart for the chosen period, plus Windiest and Most humid / Driest tiles with their date and slot. Follows the Source switch, works with Compare and in demo mode, by keyboard and at 400px. Frontend only. From the daily idea email ([issue #10](https://github.com/treefinderer/weather/issues/10), [spec 0024](docs/specs/0024-wind-humidity-charts.md))
