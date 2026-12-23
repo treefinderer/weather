@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
-<link rel="stylesheet" href="style.css?v=2026121701">
+<link rel="stylesheet" href="style.css?v=2026122301">
 </head>
 <body>
 <header class="topbar">
@@ -363,6 +363,31 @@
           <div class="chart-box" id="history-humidity-box"><canvas id="history-humidity-chart" role="img"></canvas></div>
           <p class="chart-empty" id="history-humidity-empty" hidden>No humidity readings for this source in this period.</p>
         </section>
+        <section class="chart-card" id="history-good-card" aria-labelledby="history-good-title">
+          <div class="chart-head">
+            <h3 id="history-good-title">Good days</h3>
+            <p class="chart-legend" id="history-good-legend" aria-hidden="true"><span class="legend-item"><span class="good-glyph is-good"></span>Good</span><span class="legend-item"><span class="good-glyph is-bad"></span>Not good</span><span class="legend-item"><span class="good-glyph is-none"></span>No reading</span></p>
+          </div>
+          <fieldset class="good-activity" id="history-good-activity">
+            <legend>Activity</legend>
+            <div class="good-chips">
+              <label><input type="radio" name="history-good-activity" value="run" checked> Run</label>
+              <label><input type="radio" name="history-good-activity" value="cycle"> Cycle</label>
+              <label><input type="radio" name="history-good-activity" value="laundry"> Washing line</label>
+              <label><input type="radio" name="history-good-activity" value="stars"> Starry night</label>
+            </div>
+          </fieldset>
+          <p id="history-good-summary" aria-live="polite"></p>
+          <div class="good-strip" id="history-good-strip"></div>
+          <p class="good-strip-ends" id="history-good-ends" aria-hidden="true"><span></span><span></span></p>
+          <p class="chart-empty" id="history-good-empty" aria-live="polite" hidden></p>
+          <details id="history-good-how">
+            <summary>How we count</summary>
+            <ul id="history-good-rules"></ul>
+            <p class="hint">Each check uses the 12pm reading (12am for Starry night) for the chosen source. Days with a missing value are not counted.</p>
+            <p class="hint">Starry night looks at the sky at 12am only: it ignores the moon, and in summer far north or south midnight may not be dark.</p>
+          </details>
+        </section>
         <section class="chart-card" id="history-air-card" aria-labelledby="history-air-title" hidden>
           <div class="chart-head">
             <h3 id="history-air-title">Air quality (European AQI)</h3>
@@ -602,15 +627,16 @@
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=2026121701"></script>
-<script src="common.js?v=2026121701"></script>
-<script src="auth.js?v=2026121701"></script>
-<script src="webcam.js?v=2026121701"></script>
-<script src="cities.js?v=2026121701"></script>
+<script src="config.js?v=2026122301"></script>
+<script src="common.js?v=2026122301"></script>
+<script src="auth.js?v=2026122301"></script>
+<script src="webcam.js?v=2026122301"></script>
+<script src="cities.js?v=2026122301"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
-<script src="history.js?v=2026121701"></script>
-<script src="notifications.js?v=2026121701"></script>
-<script src="chat.js?v=2026121701"></script>
-<script src="demo.js?v=2026121701"></script>
+<script src="history.js?v=2026122301"></script>
+<script src="goodday.js?v=2026122301"></script>
+<script src="notifications.js?v=2026122301"></script>
+<script src="chat.js?v=2026122301"></script>
+<script src="demo.js?v=2026122301"></script>
 </body>
 </html>
