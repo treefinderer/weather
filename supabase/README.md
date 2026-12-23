@@ -961,3 +961,296 @@ with that city's weather and air requests, with the same 10-second timeout.
 cd supabase/functions/collect && NO_COLOR=1 deno check index.ts && deno test --allow-read logic_test.ts
 cd supabase/functions/demo && NO_COLOR=1 deno check index.ts && deno test --allow-read logic_test.ts
 ```
+
+## Spec 0023: daily rain and snow (owner checklist)
+
+History adds a "Rain and snow" chart and three tiles from each finished day's totals. The data comes from the keyless
+Open-Meteo forecast API, called only by `collect` at the 12am run, and is stored in `daily_precip` (one row per city and
+local date). Built together with spec 0027 (sunshine, below); the two migrations are independent and can run in either
+order. No new secret and no new cron job.
+
+**You only run the migration and the SQL checks (steps 1, 2, 5 and 6). Claude deploys `collect` and `demo` with the CLI
+(step 3).** The order matters:
+
+1. The frontend is released first. Before the migration every rain and snow element stays hidden.
+2. You run migration 0010 (and 0011, spec 0027) and the RLS checks, then tell Claude.
+3. Claude deploys `collect`, then `demo`, once for both specs. Neither is deployed before the migrations. If one ran
+   early anyway, it would only skip the missing table quietly.
+
+### 1. Run the migration
+
+SQL Editor → New query. Paste this (the whole contents of `supabase/migrations/0010_daily_precip.sql`) and click Run:
+
+```sql
+-- 0023 daily rain and snow totals: one Open-Meteo daily total per city and finished local date, shared by every
+-- follower of the city. Run after 0009_sea_temperature.sql and before deploying the new collect function. The collect
+-- Edge Function writes the rows with the service role at the 12am run, for the previous local date; signed-in users
+-- can read only the rows of the cities they follow. A missing row means "not recorded".
+
+-- --- Table ---
+
+-- local_date is a calendar day in the city's own time zone. precip_mm is all precipitation (rain, showers and melted
+-- snow), rain_mm is rain plus showers (stored only) and snow_cm is snowfall. raw keeps only that day's precipitation
+-- entries from the reply's daily block, their units and the time zone. There is no slot: one row per city and day.
+create table public.daily_precip (
+  id bigint generated always as identity primary key,
+  city_id bigint not null references public.cities (id),
+  local_date date not null,
+  fetched_at timestamptz not null default now(),
+  precip_mm real not null check (precip_mm >= 0),
+  rain_mm real check (rain_mm is null or rain_mm >= 0),
+  snow_cm real check (snow_cm is null or snow_cm >= 0),
+  raw jsonb,
+  unique (city_id, local_date)
+);
+
+-- --- Row Level Security ---
+-- Read-only for followers. No write policies: only the collector writes, with the service role.
+
+alter table public.daily_precip enable row level security;
+
+revoke all on public.daily_precip from anon;
+revoke insert, update, delete, truncate on public.daily_precip from authenticated;
+
+create policy "daily_precip_select_followed" on public.daily_precip
+  for select to authenticated using (exists (
+    select 1 from public.user_cities uc where uc.city_id = daily_precip.city_id and uc.user_id = (select auth.uid())
+  ));
+```
+
+### 2. RLS checks
+
+SQL Editor. Run each block on its own. Replace `<uid>` with your user id (Authentication → Users) and `<city>` with one
+of your followed city ids.
+
+```sql
+-- a) anon can't read: this must fail with "permission denied"
+begin; set local role anon; select count(*) from public.daily_precip; rollback;
+-- b) writes are rejected: each block must fail with "permission denied"
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+insert into public.daily_precip (city_id, local_date, precip_mm) values (<city>, current_date, 0);
+rollback;
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+update public.daily_precip set precip_mm = 1;
+rollback;
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+delete from public.daily_precip;
+rollback;
+```
+
+Then tell Claude the migration has run.
+
+### 3. Claude deploys collect and demo
+
+From the owner's Mac, after step 1 (and after spec 0027's migration, so one deploy covers both):
+
+```sh
+supabase functions deploy collect --use-api --remote=fwgrmuchypcbhjzrifml --yes
+curl -s -o /dev/null -w "%{http_code}" -X POST "<project URL>/functions/v1/collect"
+supabase functions deploy demo --use-api --remote=fwgrmuchypcbhjzrifml --yes
+curl -s "<project URL>/functions/v1/demo?city=<id>&from=<date>&to=<date>" -H "apikey: <anon key>"
+```
+
+JWT verification stays off (`supabase/config.toml`). The first curl sends no secret and must print `401`, which shows the
+new code boots; on a 500 or a boot error, roll back by redeploying `collect` from the previous `main` commit. The second
+must have a `precip` key (the reply may be cached for up to 10 minutes). After the next hourly run (minute 5 UTC) the
+collect reply has `precip_due`, `precip_inserted` and `precip_skipped`, and the logs show no new error.
+
+### 4. Secrets and cron
+
+None. The API is keyless, and the existing hourly `collect` job does the work at each city's 12am window.
+
+### 5. Check collection
+
+After each city's next 12am local run (up to 24 hours away):
+
+```sql
+select c.name, p.local_date, p.precip_mm, p.rain_mm, p.snow_cm
+from daily_precip p join cities c on c.id = p.city_id
+order by p.fetched_at desc limit 10;
+```
+
+It shows one row per city, for its previous date. `precip_due = precip_inserted + precip_skipped +` precip failures, and a
+failure is in `failed` with `"source":"precip"`. It is retried at 1am and 2am local time; after that the day stays
+missing, because nothing backfills it.
+
+### 6. Check that a user sees only followed cities
+
+Once step 5 shows rows:
+
+```sql
+-- a) positive: your followed cities' rows are visible. Must be more than 0.
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+select count(*) from public.daily_precip;
+rollback;
+-- b) negative: rows of cities you don't follow are hidden. Must return 0.
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+select count(*) from public.daily_precip t
+  where not exists (select 1 from public.user_cities uc where uc.city_id = t.city_id and uc.user_id = '<uid>');
+rollback;
+```
+
+If you follow every city that has rows, block b) can't fail and proves nothing. Run this instead, as a user who follows
+no city (an id that isn't in Authentication → Users). It must return 0 although rows exist:
+
+```sql
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000000","role":"authenticated"}', true);
+select count(*) from public.daily_precip;
+rollback;
+```
+
+### Request form and budget
+
+`collect` asks `https://api.open-meteo.com/v1/forecast` with `start_date` and `end_date` both set to the finished date and
+`timezone` set to the city's zone. A live check on 2026-12-23 (Oslo, New York and Tokyo) confirmed that it accepts past
+dates. When a city needs both the rain and the sunshine row, one request carries both specs' variables, so it is 1 extra
+request per city per day. When only one row is missing, the request asks only for that one. Each step parses and stores
+its own part, so bad data in one never blocks the other; a failed shared request is listed once per step.
+
+### Unit tests (run by hand)
+
+```sh
+cd supabase/functions/collect && NO_COLOR=1 deno check index.ts && deno test --allow-read logic_test.ts
+cd supabase/functions/demo && NO_COLOR=1 deno check index.ts && deno test --allow-read logic_test.ts
+```
+
+## Spec 0027: sunshine (owner checklist)
+
+City cards show yesterday's sunshine, and History adds a "Sunshine" chart and tiles. The data is Open-Meteo's daily
+`sunshine_duration`, called only by `collect` at the 12am run, and is stored in `daily_sunshine` (one row per city and
+local date, in seconds; 0 is a real value). No new secret and no new cron job. The order of work is the same as for spec
+0023 above: frontend first, then your migration, then Claude's deploy.
+
+### 1. Run the migration
+
+SQL Editor → New query. Paste this (the whole contents of `supabase/migrations/0011_daily_sunshine.sql`) and click Run.
+It doesn't depend on 0010.
+
+```sql
+-- 0027 sunshine hours history: one Open-Meteo sunshine total per city and finished local date, shared by every follower
+-- of the city. Independent of 0010_daily_precip.sql: the two can run in either order. Run it before deploying the new
+-- collect function. The collect Edge Function writes the rows with the service role at the 12am run, for the previous
+-- local date; signed-in users can read only the rows of the cities they follow. A missing row means "not recorded".
+
+-- --- Table ---
+
+-- local_date is a calendar day in the city's own time zone. sunshine_s is in seconds, 0 on an overcast or polar-night
+-- day; the upper limit is a 25-hour day (the clocks go back). raw keeps only that day's sunshine entry from the
+-- reply's daily block, its unit and the time zone. There is no slot: one row per city and day.
+create table public.daily_sunshine (
+  id bigint generated always as identity primary key,
+  city_id bigint not null references public.cities (id),
+  local_date date not null,
+  fetched_at timestamptz not null default now(),
+  sunshine_s real not null check (sunshine_s between 0 and 90000),
+  raw jsonb,
+  unique (city_id, local_date)
+);
+
+-- The newest row per city, for the city card. security_invoker applies the caller's RLS on daily_sunshine.
+create view public.latest_sunshine with (security_invoker = true) as
+  select distinct on (city_id) *
+  from public.daily_sunshine
+  order by city_id, local_date desc;
+
+-- --- Row Level Security ---
+-- Read-only for followers. No write policies: only the collector writes, with the service role.
+
+alter table public.daily_sunshine enable row level security;
+
+revoke all on public.daily_sunshine, public.latest_sunshine from anon;
+revoke insert, update, delete, truncate on public.daily_sunshine from authenticated;
+
+create policy "daily_sunshine_select_followed" on public.daily_sunshine
+  for select to authenticated using (exists (
+    select 1 from public.user_cities uc where uc.city_id = daily_sunshine.city_id and uc.user_id = (select auth.uid())
+  ));
+```
+
+### 2. RLS checks
+
+SQL Editor. Run each block on its own. Replace `<uid>` with your user id (Authentication → Users) and `<city>` with one
+of your followed city ids.
+
+```sql
+-- a) anon can't read: each select must fail with "permission denied"
+begin; set local role anon; select count(*) from public.daily_sunshine; rollback;
+begin; set local role anon; select count(*) from public.latest_sunshine; rollback;
+-- b) writes are rejected: each block must fail with "permission denied"
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+insert into public.daily_sunshine (city_id, local_date, sunshine_s) values (<city>, current_date, 0);
+rollback;
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+update public.daily_sunshine set sunshine_s = 1;
+rollback;
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+delete from public.daily_sunshine;
+rollback;
+```
+
+Then tell Claude the migration has run.
+
+### 3. Claude deploys collect and demo
+
+The same deploy and checks as spec 0023 step 3. For sunshine, also check that
+`curl -s "<project URL>/functions/v1/demo" -H "apikey: <anon key>"` (public values from `common.js`) returns a `sunshine`
+key for every city, `null` until it has a row, and that the history query has a `sunshine` key. After the next hourly run
+the collect reply has `sun_due`, `sun_inserted` and `sun_skipped`.
+
+### 4. Secrets and cron
+
+None. The API is keyless, and the existing hourly `collect` job does the work at each city's 12am window.
+
+### 5. Check collection
+
+After each city's next 12am local run (up to 24 hours away):
+
+```sql
+select c.name, s.local_date, s.sunshine_s / 3600.0 as hours
+from daily_sunshine s join cities c on c.id = s.city_id
+order by s.fetched_at desc limit 10;
+```
+
+It shows one row per city, for its previous date. `sun_due = sun_inserted + sun_skipped +` sunshine failures, and a
+failure is in `failed` with `"source":"sunshine"`, retried at 1am and 2am local time.
+
+### 6. Check that a user sees only followed cities
+
+Once step 5 shows rows:
+
+```sql
+-- a) positive: your followed cities' rows are visible. Must be more than 0.
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+select count(*) from public.daily_sunshine;
+rollback;
+-- b) negative: rows of cities you don't follow are hidden. Must return 0.
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<uid>","role":"authenticated"}', true);
+select count(*) from public.daily_sunshine t
+  where not exists (select 1 from public.user_cities uc where uc.city_id = t.city_id and uc.user_id = '<uid>');
+rollback;
+```
+
+If you follow every city that has rows, block b) can't fail and proves nothing. Run this instead, as a user who follows
+no city (an id that isn't in Authentication → Users). It must return 0 although rows exist:
+
+```sql
+begin; set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000000","role":"authenticated"}', true);
+select count(*) from public.daily_sunshine;
+rollback;
+```
+
+### Unit tests (run by hand)
+
+The same two commands as spec 0023.

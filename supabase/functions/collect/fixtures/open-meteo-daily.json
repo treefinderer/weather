@@ -1,0 +1,33 @@
+{
+  "latitude": 40.710335,
+  "longitude": -73.99308,
+  "generationtime_ms": 0.09,
+  "utc_offset_seconds": -18000,
+  "timezone": "America/New_York",
+  "timezone_abbreviation": "GMT-5",
+  "elevation": 9.0,
+  "daily_units": {
+    "time": "iso8601",
+    "precipitation_sum": "mm",
+    "rain_sum": "mm",
+    "showers_sum": "mm",
+    "snowfall_sum": "cm"
+  },
+  "daily": {
+    "time": [
+      "2026-12-14"
+    ],
+    "precipitation_sum": [
+      18.2
+    ],
+    "rain_sum": [
+      11.4
+    ],
+    "showers_sum": [
+      1.1
+    ],
+    "snowfall_sum": [
+      4.0
+    ]
+  }
+}
