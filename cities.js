@@ -1,11 +1,12 @@
 // Your cities: search (Open-Meteo geocoding), follow up to 10 cities, remove them, and show each city's
 // latest day and night reading per source in the user's unit (spec 0002), its newest satellite picture (spec 0009)
 // and its Live view webcam block (spec 0010, built by webcam.js), plus its latest air quality line (spec 0015) with a
-// UV and pollen chip (spec 0016), and above it the latest sea temperature for coastal cities (spec 0022).
+// UV and pollen chip (spec 0016), and above it the latest sea temperature for coastal cities (spec 0022)
+// and yesterday's sunshine (spec 0027).
 // In demo mode (spec 0017) it shows Wx.demo.cities from demo.js instead, read-only: no search, no Remove, no Supabase call.
 // Shares the followed list for History's Compare with picker (spec 0018): Wx.followed, Wx.followedFailed and a
 // "wx-followed" event on document whenever either changes.
-// Uses Wx.supabase, Wx.user, Wx.unit, Wx.fmt, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen, Wx.webcam and Wx.demo.
+// Uses Wx.supabase, Wx.user, Wx.unit, Wx.fmt, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen, Wx.sunshine, Wx.yesterdayIn, Wx.webcam and Wx.demo.
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -50,6 +51,7 @@
   let picUrls = {};          // storage path -> signed URL
   let air = {};              // city id -> its latest_air_quality row, or null when none yet; no key while unknown or failed
   let sea = {};              // city id -> its latest_sea_temperature row, or null when none; no key while unknown or failed
+  let sun = {};              // city id -> its latest_sunshine row, or null when none; no key while unknown or failed
   const media = new Map();   // city id -> its picture block, kept across re-renders so a unit change reloads no picture
   let results = [];          // the current suggestions, shaped like cities
   const adding = new Set();  // result ids with a follow_city call running
@@ -303,6 +305,19 @@
     }
     return out;
   }
+  // "Sunshine yesterday: 3.4 h" (spec 0027), or "Sunshine Dec 14: 3.4 h" for an older row, with yesterday in the city's own
+  // time zone. No nodes for a city with no row or a failed query; 0.0 h is a real value and shows.
+  function sunLine(c) {
+    const row = sun[c.id];
+    const text = row ? Wx.sunshine.fmt(row.sunshine_s) : null;
+    if (text === null || !day(row.local_date)) return [];
+    const p = el("p", "city-air city-sun");
+    const when = row.local_date === Wx.yesterdayIn(c.timezone) ? "yesterday" : day(row.local_date);
+    p.appendChild(el("span", "city-air-label", "Sunshine " + when + ":"));
+    p.appendChild(document.createTextNode(" "));
+    p.appendChild(el("span", "city-sun-num", text.replace(" ", "\u00a0")));
+    return [p];
+  }
   // "UV 6 · High · Pollen: High (Birch)" (spec 0016), from the same row as the air line, or null when the row has no UV
   // and no pollen to show (including rows from before the 0008 migration). The pollen part names every type at the
   // highest band reached, highest value first.
@@ -397,6 +412,7 @@
     if (!rows.length) {
       li.appendChild(el("p", "lede", MSG.noReadings));
       seaLine(c, null).forEach(n => li.appendChild(n));
+      sunLine(c).forEach(n => li.appendChild(n));
       airLine(c, null).forEach(n => li.appendChild(n));
       li.appendChild(mediaFor(c));
       return withWebcam(li, c);
@@ -404,10 +420,12 @@
     const sum = summary(rows);
     if (sum) {
       seaLine(c, sum.dataset).forEach(n => sum.appendChild(n));
+      sunLine(c).forEach(n => sum.appendChild(n));
       airLine(c, sum.dataset).forEach(n => sum.appendChild(n));
       li.appendChild(sum);
     } else {
       seaLine(c, null).forEach(n => li.appendChild(n));
+      sunLine(c).forEach(n => li.appendChild(n));
       airLine(c, null).forEach(n => li.appendChild(n));
     }
     li.appendChild(mediaFor(c));
@@ -467,6 +485,7 @@
   const PICTURE_COLS = "city_id, local_date, slot, layer, bbox, storage_path";
   const AIR_COLS = "city_id, local_date, slot, european_aqi, pm2_5_ugm3";
   const SEA_COLS = "city_id, local_date, slot, sea_surface_temperature_c";
+  const SUN_COLS = "city_id, local_date, sunshine_s";
   const WEBCAM_COLS = ["webcam_id", "webcam_title", "webcam_page_url", "webcam_player_url", "webcam_status"];
 
   function reset(user) {
@@ -481,6 +500,7 @@
     picUrls = {};
     air = {};
     sea = {};
+    sun = {};
     media.clear();
     if (Wx.webcam) Wx.webcam.clear();
     results = [];
@@ -500,11 +520,12 @@
     state = "loading";
     renderAll();
     if (Wx.followedFailed) publish(null, false);
-    // Pictures, air quality and sea temperature are optional: their queries run alongside, and their failure never
+    // Pictures, air quality, sea temperature and sunshine are optional: their queries run alongside, and their failure never
     // blocks the list.
     const pics = request(() => sb.from("latest_pictures").select(PICTURE_COLS));
     const airQ = Wx.aqi.select(cols => request(() => sb.from("latest_air_quality").select(cols)), AIR_COLS);
     const seaQ = request(() => sb.from("latest_sea_temperature").select(SEA_COLS));
+    const sunQ = request(() => sb.from("latest_sunshine").select(SUN_COLS));
     const userCities = cols => request(() => sb.from("user_cities").select("city_id, added_at, cities(id, name, admin1, country, lat, lon, timezone" + cols + ")")
       .eq("user_id", uid).order("added_at", { ascending: true }));
     let [uc, lr] = await Promise.all([
@@ -539,7 +560,8 @@
     publish(cities, false);
     const ids = cities.map(c => c.id);
     airQ.then(res => applyAir(g, ids, res));
-    seaQ.then(res => applySea(g, ids, res));
+    seaQ.then(res => applyLatest(sea, g, ids, res));
+    sunQ.then(res => applyLatest(sun, g, ids, res));
     applyPictures(g, ids, await pics);
   }
 
@@ -559,16 +581,17 @@
     if (changed) renderCards();
   }
 
-  // Stores a latest_sea_temperature reply for these cities and re-renders the cards (spec 0022). A failed reply
-  // (including a missing table before the 0009 migration) changes nothing, so those cards show no sea line.
-  function applySea(g, ids, res) {
+  // Stores a latest_sea_temperature (spec 0022) or latest_sunshine (spec 0027) reply for these cities in its store (sea or
+  // sun) and re-renders the cards. A failed reply (including a missing table before the 0009 or 0011 migration) changes
+  // nothing, so those cards show no such line.
+  function applyLatest(store, g, ids, res) {
     if (g !== gen || !res || res.error) return;
     const got = {};
     (Array.isArray(res.data) ? res.data : []).forEach(r => { if (r) got[Number(r.city_id)] = r; });
     let changed = false;
     ids.forEach(id => {
       if (!follows(id)) return;
-      sea[id] = got[id] || null;
+      store[id] = got[id] || null;
       changed = true;
     });
     if (changed) renderCards();
@@ -749,13 +772,21 @@
     loadPicture(r.id);
     loadAir(r.id);
     loadSea(r.id);
+    loadSunshine(r.id);
   }
 
   // A newly added city's latest sea temperature, which exists when someone else already follows the city.
   async function loadSea(id) {
     const g = gen;
     const res = await request(() => Wx.supabase.from("latest_sea_temperature").select(SEA_COLS).eq("city_id", id));
-    applySea(g, [id], res);
+    applyLatest(sea, g, [id], res);
+  }
+
+  // A newly added city's latest sunshine total, which exists when someone else already follows the city.
+  async function loadSunshine(id) {
+    const g = gen;
+    const res = await request(() => Wx.supabase.from("latest_sunshine").select(SUN_COLS).eq("city_id", id));
+    applyLatest(sun, g, [id], res);
   }
 
   // A newly added city's latest air quality row, which exists when someone else already follows the city.
@@ -810,6 +841,7 @@
     delete picStatus[c.id];
     delete air[c.id];
     delete sea[c.id];
+    delete sun[c.id];
     renderAll();
     publish(cities, false);
     setMsg("cities-msg", "Removed " + c.name + ".", "ok");
@@ -848,6 +880,7 @@
       // No "air" key: its read failed on the server, so no air line (as when the query fails for a signed-in user).
       if ("air" in d) air[id] = d.air && typeof d.air === "object" ? d.air : null;
       if ("sea" in d) sea[id] = d.sea && typeof d.sea === "object" ? d.sea : null;
+      if ("sunshine" in d) sun[id] = d.sunshine && typeof d.sunshine === "object" ? d.sunshine : null;
       const p = d.picture;
       if (p && typeof p === "object") {
         const path = "demo:" + id;

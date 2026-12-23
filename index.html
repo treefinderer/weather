@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
-<link rel="stylesheet" href="style.css?v=2026122301">
+<link rel="stylesheet" href="style.css?v=2026122302">
 </head>
 <body>
 <header class="topbar">
@@ -275,7 +275,7 @@
         </select>
       </div>
       <div class="history-source-field">
-        <fieldset class="history-source" id="history-source" aria-describedby="history-source-hint history-air-hint history-sea-hint">
+        <fieldset class="history-source" id="history-source" aria-describedby="history-source-hint history-air-hint history-sea-hint history-sun-hint">
           <legend>Source</legend>
           <div class="segmented segmented-3">
             <label><input type="radio" name="history-source" value="avg" checked> Average</label>
@@ -286,6 +286,7 @@
         <p class="hint" id="history-source-hint">Average of the sources available for each reading.</p>
         <p class="hint" id="history-air-hint" hidden>Air quality is from Open-Meteo for every source.</p>
         <p class="hint" id="history-sea-hint" hidden>Sea temperature is from Open-Meteo Marine for every source.</p>
+        <p class="hint" id="history-sun-hint" hidden>Sunshine is from Open-Meteo for every source.</p>
       </div>
       <div class="history-field" id="history-compare-field" hidden>
         <label for="history-compare">Compare with</label>
@@ -388,6 +389,15 @@
             <p class="hint">Starry night looks at the sky at 12am only: it ignores the moon, and in summer far north or south midnight may not be dark.</p>
           </details>
         </section>
+        <section class="chart-card" id="history-precip-card" aria-labelledby="history-precip-title" hidden>
+          <div class="chart-head">
+            <h3 id="history-precip-title">Rain and snow</h3>
+            <p class="chart-legend" id="history-precip-legend" aria-hidden="true"></p>
+          </div>
+          <p class="hint" id="history-precip-hint">Daily totals from Open-Meteo, for every source. A day's total is added just after midnight in the city.</p>
+          <div class="chart-box" id="history-precip-box"><canvas id="history-precip-chart" role="img"></canvas></div>
+          <p class="chart-empty" id="history-precip-msg" hidden></p>
+        </section>
         <section class="chart-card" id="history-air-card" aria-labelledby="history-air-title" hidden>
           <div class="chart-head">
             <h3 id="history-air-title">Air quality (European AQI)</h3>
@@ -430,6 +440,15 @@
           </div>
           <p id="history-daylight-summary"></p>
           <div class="chart-box"><canvas id="history-daylight-chart" role="img"></canvas></div>
+        </section>
+        <section class="chart-card" id="history-sun-card" aria-labelledby="history-sun-title" hidden>
+          <div class="chart-head">
+            <h3 id="history-sun-title">Sunshine</h3>
+            <p class="chart-legend" id="history-sun-legend" aria-hidden="true"></p>
+          </div>
+          <p class="hint" id="history-sun-note">Hours of bright sun each day, estimated by Open-Meteo. Not the same as daylight. A day's total is added just after midnight in the city.</p>
+          <div class="chart-box" id="history-sun-box"><canvas id="history-sun-chart" role="img"></canvas></div>
+          <p class="chart-empty" id="history-sun-msg" hidden></p>
         </section>
       </div>
       <div class="history-table-card">
@@ -627,16 +646,16 @@
   </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=2026122301"></script>
-<script src="common.js?v=2026122301"></script>
-<script src="auth.js?v=2026122301"></script>
-<script src="webcam.js?v=2026122301"></script>
-<script src="cities.js?v=2026122301"></script>
+<script src="config.js?v=2026122302"></script>
+<script src="common.js?v=2026122302"></script>
+<script src="auth.js?v=2026122302"></script>
+<script src="webcam.js?v=2026122302"></script>
+<script src="cities.js?v=2026122302"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
-<script src="history.js?v=2026122301"></script>
-<script src="goodday.js?v=2026122301"></script>
-<script src="notifications.js?v=2026122301"></script>
-<script src="chat.js?v=2026122301"></script>
-<script src="demo.js?v=2026122301"></script>
+<script src="history.js?v=2026122302"></script>
+<script src="goodday.js?v=2026122302"></script>
+<script src="notifications.js?v=2026122302"></script>
+<script src="chat.js?v=2026122302"></script>
+<script src="demo.js?v=2026122302"></script>
 </body>
 </html>

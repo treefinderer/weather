@@ -6,10 +6,13 @@
 // Spec 0015: at the same runs it also stores one Open-Meteo air quality row per city and slot (collectCity in logic.ts).
 // Before the 0007 migration has run, the air step is skipped quietly.
 // Spec 0022: the same for sea surface temperature from Open-Meteo Marine, skipped quietly before migration 0009.
+// Specs 0023 and 0027: at the 12am run it also stores the finished day's precipitation and sunshine totals, one row per
+// city and date in each table. Each is skipped quietly before its migration (0010, 0011).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
   type AirState, type City, collectCity, dueSlot, type Failure, type InsertResult, isMissingTable, MET_USER_AGENT,
-  PICTURE_BUCKET, PICTURE_OVERLAY, pictureProblem, picturePlan, pictureUrl, readingKey, type Due, type PicturePlan
+  PICTURE_BUCKET, PICTURE_OVERLAY, pictureProblem, picturePlan, pictureUrl, precipDate, readingKey,
+  sunshineDate, type Due, type PicturePlan
 } from "./logic.ts";
 
 const FETCH_TIMEOUT_MS = 10000;
@@ -128,6 +131,30 @@ Deno.serve(async (req) => {
   }
   const [airState, seaState] = await Promise.all([slotStates("air_quality"), slotStates("sea_temperature")]);
 
+  // Daily totals (specs 0023 and 0027) that already exist for the night-due cities' finished dates, read the same way.
+  async function dailyStates(table: string, dateOf: (due: Due) => string | null): Promise<(city: City, slot: Due) => AirState> {
+    const have = new Set<string>();
+    let read: "ok" | "no-table" | "failed" = "ok";
+    const nights = due.filter(d => dateOf(d.slot));
+    if (nights.length) {
+      const ids = nights.map(d => d.city.id);
+      const dates = [...new Set(nights.map(d => dateOf(d.slot)!))];
+      const res = await db.from(table).select("city_id, local_date").in("city_id", ids).in("local_date", dates);
+      if (res.error) {
+        read = isMissingTable(res.error) ? "no-table" : "failed";
+        if (read === "failed") console.error("collect: can't read existing " + table, res.error);
+      }
+      for (const r of res.data || []) have.add(r.city_id + "|" + r.local_date);
+    }
+    return (city, slot) =>
+      read === "no-table" ? "no-table"
+        : have.has(city.id + "|" + dateOf(slot)) ? "present"
+        : read === "failed" ? "unknown" : "absent";
+  }
+  const [precipState, sunshineState] = await Promise.all([
+    dailyStates("daily_precip", precipDate), dailyStates("daily_sunshine", sunshineDate)
+  ]);
+
   // Pictures that already exist for the night-window cities, read the same way (a failed read means fetch anyway).
   const plans = new Map<number, PicturePlan[]>();
   for (const d of due) plans.set(d.city.id, picturePlan(d.city.id, d.city.lat, d.city.lon, d.slot));
@@ -143,10 +170,13 @@ Deno.serve(async (req) => {
 
   // due, inserted and skipped count (city, source) pairs: due = inserted + skipped + source failures.
   // The picture counts are separate: pictures_due = pictures_inserted + pictures_skipped + picture failures.
-  // So are the air counts: air_due = air_inserted + air_skipped + air failures, and the sea counts likewise.
+  // So are the air counts: air_due = air_inserted + air_skipped + air failures, and the sea, precip
+  // and sun counts likewise.
   let pairs = 0, inserted = 0, skipped = 0;
   let airDue = 0, airInserted = 0, airSkipped = 0;
   let seaDue = 0, seaInserted = 0, seaSkipped = 0;
+  let precipDue = 0, precipInserted = 0, precipSkipped = 0;
+  let sunDue = 0, sunInserted = 0, sunSkipped = 0;
   let picsDue = 0, picsInserted = 0, picsSkipped = 0;
 
   // Uploads first, then the row. An object left by an earlier run whose row insert failed counts as already there,
@@ -182,14 +212,19 @@ Deno.serve(async (req) => {
 
   async function runCity({ city, slot }: { city: City; slot: Due }) {
     const r = await collectCity(city, slot, {
-      now, existing, air: airState(city, slot), sea: seaState(city, slot), getJson,
+      now, existing, air: airState(city, slot), sea: seaState(city, slot),
+      precip: precipState(city, slot), sunshine: sunshineState(city, slot), getJson,
       insertReading: row => insertRow("readings", "city_id,source,local_date,slot", row),
       insertAir: row => insertRow("air_quality", "city_id,local_date,slot", row),
-      insertSea: row => insertRow("sea_temperature", "city_id,local_date,slot", row)
+      insertSea: row => insertRow("sea_temperature", "city_id,local_date,slot", row),
+      insertPrecip: row => insertRow("daily_precip", "city_id,local_date", row),
+      insertSunshine: row => insertRow("daily_sunshine", "city_id,local_date", row)
     });
     pairs += r.pairs; inserted += r.inserted; skipped += r.skipped;
     airDue += r.air_due; airInserted += r.air_inserted; airSkipped += r.air_skipped;
     seaDue += r.sea_due; seaInserted += r.sea_inserted; seaSkipped += r.sea_skipped;
+    precipDue += r.precip_due; precipInserted += r.precip_inserted; precipSkipped += r.precip_skipped;
+    sunDue += r.sun_due; sunInserted += r.sun_inserted; sunSkipped += r.sun_skipped;
     for (const f of r.failed) {
       console.error("collect: city " + city.id + " " + f.source + " failed:", f.error);
       failed.push(f);
@@ -205,6 +240,8 @@ Deno.serve(async (req) => {
   return json({
     due: pairs, inserted, skipped, pictures_due: picsDue, pictures_inserted: picsInserted, pictures_skipped: picsSkipped,
     air_due: airDue, air_inserted: airInserted, air_skipped: airSkipped,
-    sea_due: seaDue, sea_inserted: seaInserted, sea_skipped: seaSkipped, failed
+    sea_due: seaDue, sea_inserted: seaInserted, sea_skipped: seaSkipped,
+    precip_due: precipDue, precip_inserted: precipInserted, precip_skipped: precipSkipped,
+    sun_due: sunDue, sun_inserted: sunInserted, sun_skipped: sunSkipped, failed
   });
 });

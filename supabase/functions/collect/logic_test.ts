@@ -1,9 +1,10 @@
-// Deno unit tests for logic.ts (spec 0002, checks 8 and 9; spec 0009, checks 2 to 5; spec 0015, checks 2 and 3; spec 0016, checks 2 and 3; spec 0022, checks 2 and 3). Run by hand (Deno isn't part of tests/run.sh):
+// Deno unit tests for logic.ts (spec 0002, checks 8 and 9; spec 0009, checks 2 to 5; spec 0015, checks 2 and 3; spec 0016, checks 2 and 3; spec 0022, checks 2 and 3; specs 0023 and 0027, checks 2 and 3). Run by hand (Deno isn't part of tests/run.sh):
 //   deno test --allow-read supabase/functions/collect/logic_test.ts
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
-  airQualityUrl, type CityDeps, collectCity, distanceKm, dueSlot, isMissingTable, marineUrl, metUrl, parseAirQuality,
-  parseMarine, parseMet, parseOpenMeteo, passDate, PICTURE_LAYERS, pictureBox, picturePlan, pictureProblem, pictureUrl, readingKey
+  airQualityUrl, type CityDeps, collectCity, dailyPrecipUrl, distanceKm, dueSlot, isMissingTable, marineUrl, metUrl, parseAirQuality,
+  parseDailyPrecip, parseMarine, parseMet, parseOpenMeteo, parseSunshine, passDate, PICTURE_LAYERS, pictureBox, picturePlan,
+  pictureProblem, pictureUrl, precipDate, readingKey, sunshineDate, sunshineUrl
 } from "./logic.ts";
 
 const fixture = (name: string) =>
@@ -241,30 +242,46 @@ const DUE = { slot: "day" as const, localDate: "2026-10-25", catchUp: false };
 const NOW = at("2026-10-25T12:05:00Z");
 const isAirUrl = (url: string) => url.startsWith("https://air-quality-api.open-meteo.com/");
 const isMarineUrl = (url: string) => url.startsWith("https://marine-api.open-meteo.com/");
+const isDailyUrl = (url: string) => url.startsWith("https://api.open-meteo.com/") && url.includes("&daily=");
+
+// One daily reply with both steps' variables, as the shared request gets it.
+function dailyBody() {
+  const body = fixture("open-meteo-daily.json"), sun = fixture("open-meteo-sunshine.json");
+  Object.assign(body.daily, { sunshine_duration: sun.daily.sunshine_duration });
+  Object.assign(body.daily_units, { sunshine_duration: "s" });
+  return body;
+}
 
 function fakeDeps(over: Partial<CityDeps> = {}) {
   const urls: string[] = [];
   const readings: Record<string, unknown>[] = [];
   const airs: Record<string, unknown>[] = [];
   const seas: Record<string, unknown>[] = [];
+  const precips: Record<string, unknown>[] = [];
+  const suns: Record<string, unknown>[] = [];
   const deps: CityDeps = {
     now: NOW,
     existing: new Set<string>(),
     air: "absent",
     sea: "absent",
+    precip: "absent",
+    sunshine: "absent",
     getJson: (url: string) => {
       urls.push(url);
       if (isAirUrl(url)) return Promise.resolve(fixture("open-meteo-air.json"));
       if (isMarineUrl(url)) return Promise.resolve(fixture("open-meteo-marine.json"));
       if (url.startsWith("https://api.met.no/")) return Promise.resolve(fixture("met-norway.json"));
+      if (isDailyUrl(url)) return Promise.resolve(dailyBody());
       return Promise.resolve(fixture("open-meteo.json"));
     },
     insertReading: (row) => { readings.push(row); return Promise.resolve("inserted" as const); },
     insertAir: (row) => { airs.push(row); return Promise.resolve("inserted" as const); },
     insertSea: (row) => { seas.push(row); return Promise.resolve("inserted" as const); },
+    insertPrecip: (row) => { precips.push(row); return Promise.resolve("inserted" as const); },
+    insertSunshine: (row) => { suns.push(row); return Promise.resolve("inserted" as const); },
     ...over
   };
-  return { deps, urls, readings, airs, seas };
+  return { deps, urls, readings, airs, seas, precips, suns };
 }
 
 Deno.test("collectCity: an air failure still stores both readings and lists one air-quality failure", async () => {
@@ -503,4 +520,185 @@ Deno.test("collectCity: an unknown sea state fetches anyway and a duplicate inse
   const g = fakeDeps({ sea: "unknown", insertSea: () => Promise.resolve("duplicate" as const) });
   const s = await collectCity(CITY, DUE, g.deps);
   assertEquals([s.sea_due, s.sea_inserted, s.sea_skipped], [1, 0, 1]);
+});
+
+// --- Specs 0023 and 0027: daily precipitation and sunshine totals ---
+
+const NIGHT = { slot: "night" as const, localDate: "2026-12-15", catchUp: false };
+const PRECIP_DAILY = "&daily=precipitation_sum,rain_sum,showers_sum,snowfall_sum";
+
+Deno.test("precipDate and sunshineDate: the day before for night (across a month and a year), nothing for day", () => {
+  for (const dateOf of [precipDate, sunshineDate]) {
+    assertEquals(dateOf(NIGHT), "2026-12-14");
+    assertEquals(dateOf({ ...NIGHT, catchUp: true }), "2026-12-14");
+    assertEquals(dateOf({ ...NIGHT, localDate: "2027-01-01" }), "2026-12-31");
+    assertEquals(dateOf({ ...NIGHT, localDate: "2028-03-01" }), "2028-02-29");
+    assertEquals(dateOf({ ...NIGHT, slot: "day" }), null);
+  }
+});
+
+Deno.test("dailyPrecipUrl and sunshineUrl ask for their variables, the encoded time zone and one date, with no key", () => {
+  assertEquals(dailyPrecipUrl(40.71, -74.01, "America/New_York", "2026-12-14"),
+    "https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01" + PRECIP_DAILY +
+    "&timezone=America%2FNew_York&start_date=2026-12-14&end_date=2026-12-14");
+  assertEquals(sunshineUrl(59.91, 10.75, "Europe/Oslo", "2026-12-14"),
+    "https://api.open-meteo.com/v1/forecast?latitude=59.91&longitude=10.75&daily=sunshine_duration" +
+    "&timezone=Europe%2FOslo&start_date=2026-12-14&end_date=2026-12-14");
+});
+
+Deno.test("parseDailyPrecip maps the total, rain plus showers and snow, and keeps only its own entries as raw", () => {
+  assertEquals(parseDailyPrecip(dailyBody(), "2026-12-14"), {
+    precip_mm: 18.2, rain_mm: 12.5, snow_cm: 4,
+    raw: {
+      timezone: "America/New_York",
+      daily_units: { precipitation_sum: "mm", rain_sum: "mm", showers_sum: "mm", snowfall_sum: "cm" },
+      daily: { time: "2026-12-14", precipitation_sum: 18.2, rain_sum: 11.4, showers_sum: 1.1, snowfall_sum: 4 }
+    }
+  });
+  const dry = parseDailyPrecip(fixture("open-meteo-daily-dry.json"), "2026-12-14");
+  assertEquals([dry.precip_mm, dry.rain_mm, dry.snow_cm], [0, 0, 0]);
+});
+
+Deno.test("parseDailyPrecip reads the entry of the asked date, not the first one", () => {
+  const body = fixture("open-meteo-daily.json");
+  body.daily = { time: ["2026-12-13", "2026-12-14"], precipitation_sum: [9, 2.5], rain_sum: [9, 2.5], showers_sum: [0, 0], snowfall_sum: [0, 0] };
+  assertEquals(parseDailyPrecip(body, "2026-12-14").precip_mm, 2.5);
+});
+
+Deno.test("parseDailyPrecip throws without a daily block, the date, or a usable total", () => {
+  assertThrows(() => parseDailyPrecip(fixture("open-meteo-daily-null.json"), "2026-12-14"));
+  assertThrows(() => parseDailyPrecip(fixture("open-meteo-daily.json"), "2026-12-13"));
+  assertThrows(() => parseDailyPrecip(fixture("open-meteo.json"), "2026-12-14"));
+  assertThrows(() => parseDailyPrecip(null, "2026-12-14"));
+  const body = fixture("open-meteo-daily.json");
+  body.daily.precipitation_sum = [-1];
+  assertThrows(() => parseDailyPrecip(body, "2026-12-14"));
+  delete body.daily.precipitation_sum;
+  assertThrows(() => parseDailyPrecip(body, "2026-12-14"));
+});
+
+Deno.test("parseDailyPrecip: missing or negative rain and snow are null, and one rain part alone is kept", () => {
+  const body = fixture("open-meteo-daily.json");
+  delete body.daily.showers_sum;
+  body.daily.snowfall_sum = [-0.1];
+  const one = parseDailyPrecip(body, "2026-12-14");
+  assertEquals([one.precip_mm, one.rain_mm, one.snow_cm], [18.2, 11.4, null]);
+  body.daily.rain_sum = [-2];
+  assertEquals(parseDailyPrecip(body, "2026-12-14").rain_mm, null);
+});
+
+Deno.test("parseSunshine returns the seconds of the asked date, 0 included, and keeps only its own entry as raw", () => {
+  assertEquals(parseSunshine(fixture("open-meteo-sunshine.json"), "2026-12-14"), {
+    sunshine_s: 12345.67,
+    raw: { timezone: "Europe/Oslo", daily_units: { sunshine_duration: "s" }, daily: { time: "2026-12-14", sunshine_duration: 12345.67 } }
+  });
+  assertEquals(parseSunshine(fixture("open-meteo-sunshine-zero.json"), "2026-12-14").sunshine_s, 0);
+});
+
+Deno.test("parseSunshine throws without a daily block, the date, or a value from 0 to 90000", () => {
+  assertThrows(() => parseSunshine(fixture("open-meteo-sunshine-null.json"), "2026-12-14"));
+  assertThrows(() => parseSunshine(fixture("open-meteo-sunshine.json"), "2026-12-13"));
+  assertThrows(() => parseSunshine(fixture("open-meteo-daily.json"), "2026-12-14"));
+  assertThrows(() => parseSunshine({}, "2026-12-14"));
+  const body = fixture("open-meteo-sunshine.json");
+  for (const bad of [-1, 90001, "3600", NaN]) {
+    body.daily.sunshine_duration = [bad];
+    assertThrows(() => parseSunshine(body, "2026-12-14"));
+  }
+  body.daily.sunshine_duration = [90000];
+  assertEquals(parseSunshine(body, "2026-12-14").sunshine_s, 90000);
+});
+
+Deno.test("collectCity: a night run stores both daily totals for the previous date from one shared request", async () => {
+  const f = fakeDeps();
+  const r = await collectCity(CITY, NIGHT, f.deps);
+  assertEquals(f.urls.filter(isDailyUrl), ["https://api.open-meteo.com/v1/forecast?latitude=48.8566&longitude=2.3522" +
+    PRECIP_DAILY + ",sunshine_duration&timezone=Europe%2FParis&start_date=2026-12-14&end_date=2026-12-14"]);
+  assertEquals(f.precips.length, 1);
+  assertEquals(f.suns.length, 1);
+  const { raw: _p, ...precip } = f.precips[0], { raw: _s, ...sun } = f.suns[0];
+  assertEquals(precip, { city_id: CITY.id, local_date: "2026-12-14", precip_mm: 18.2, rain_mm: 12.5, snow_cm: 4 });
+  assertEquals(sun, { city_id: CITY.id, local_date: "2026-12-14", sunshine_s: 12345.67 });
+  assertEquals([r.precip_due, r.precip_inserted, r.precip_skipped], [1, 1, 0]);
+  assertEquals([r.sun_due, r.sun_inserted, r.sun_skipped], [1, 1, 0]);
+  assertEquals([r.inserted, r.air_inserted, r.sea_inserted], [2, 1, 1]);
+  assertEquals(r.failed, []);
+});
+
+Deno.test("collectCity: a day run makes no daily request and counts nothing for it", async () => {
+  const f = fakeDeps();
+  const r = await collectCity(CITY, DUE, f.deps);
+  assertEquals(f.urls.some(isDailyUrl), false);
+  assertEquals([r.precip_due, r.precip_inserted, r.precip_skipped, r.sun_due, r.sun_inserted, r.sun_skipped], [0, 0, 0, 0, 0, 0]);
+  assertEquals([f.precips.length, f.suns.length], [0, 0]);
+});
+
+// Each step alone (the other one's row is present or its table is missing) sends its own smaller request.
+for (const other of ["present", "no-table"] as const) {
+  Deno.test("collectCity: with the other daily table " + other + ", a failed request lists only the step that made it", async () => {
+    for (const step of ["precip", "sunshine"] as const) {
+      const f = fakeDeps(step === "precip" ? { sunshine: other } : { precip: other });
+      const own = step === "precip" ? dailyPrecipUrl : sunshineUrl;
+      const url = own(CITY.lat, CITY.lon, CITY.timezone, "2026-12-14");
+      const inner = f.deps.getJson;
+      const asked: string[] = [];
+      f.deps.getJson = (u, h) => { if (!isDailyUrl(u)) return inner(u, h); asked.push(u); return Promise.reject(new Error("HTTP 503")); };
+      const r = await collectCity(CITY, NIGHT, f.deps);
+      assertEquals(asked, [url]);
+      assertEquals(r.failed, [{ city_id: CITY.id, source: step, slot: "night", error: "HTTP 503" }]);
+      assertEquals([f.readings.length, f.airs.length, f.seas.length], [2, 1, 1]);
+    }
+  });
+}
+
+Deno.test("collectCity: a failed shared request lists one failure per daily step and still stores everything else", async () => {
+  const f = fakeDeps();
+  const inner = f.deps.getJson;
+  f.deps.getJson = (url, h) => isDailyUrl(url) ? Promise.reject(new Error("HTTP 503")) : inner(url, h);
+  const r = await collectCity(CITY, NIGHT, f.deps);
+  assertEquals(r.failed.map(x => x.source).sort(), ["precip", "sunshine"]);
+  assertEquals([f.readings.length, f.airs.length, f.seas.length], [2, 1, 1]);
+  assertEquals([r.precip_due, r.precip_inserted, r.precip_skipped, r.sun_due, r.sun_inserted, r.sun_skipped], [1, 0, 0, 1, 0, 0]);
+});
+
+Deno.test("collectCity: bad data or a failed insert in one daily step doesn't stop the other", async () => {
+  const withBody = (change: (daily: Record<string, unknown>) => void, over: Partial<CityDeps> = {}) => {
+    const f = fakeDeps(over);
+    const inner = f.deps.getJson;
+    const body = dailyBody();
+    change(body.daily);
+    f.deps.getJson = (url, h) => isDailyUrl(url) ? Promise.resolve(body) : inner(url, h);
+    return f;
+  };
+  const noSun = withBody(d => { d.sunshine_duration = [null]; });
+  assertEquals((await collectCity(CITY, NIGHT, noSun.deps)).failed.map(x => x.source), ["sunshine"]);
+  assertEquals([noSun.precips.length, noSun.suns.length], [1, 0]);
+  const noRain = withBody(d => { d.precipitation_sum = [null]; });
+  assertEquals((await collectCity(CITY, NIGHT, noRain.deps)).failed.map(x => x.source), ["precip"]);
+  assertEquals([noRain.precips.length, noRain.suns.length], [0, 1]);
+  const noInsert = withBody(() => {}, { insertPrecip: () => Promise.reject(new Error("insert: boom")) });
+  assertEquals((await collectCity(CITY, NIGHT, noInsert.deps)).failed.map(x => x.source), ["precip"]);
+  assertEquals(noInsert.suns.length, 1);
+});
+
+Deno.test("collectCity: with no daily tables nothing is requested or counted; with both rows present both are skipped", async () => {
+  const f = fakeDeps({ precip: "no-table", sunshine: "no-table" });
+  const r = await collectCity(CITY, NIGHT, f.deps);
+  assertEquals(f.urls.some(isDailyUrl), false);
+  assertEquals([r.precip_due, r.precip_inserted, r.precip_skipped, r.sun_due, r.sun_inserted, r.sun_skipped], [0, 0, 0, 0, 0, 0]);
+  assertEquals(r.failed, []);
+  assertEquals([r.inserted, r.air_inserted, r.sea_inserted], [2, 1, 1]);
+
+  const g = fakeDeps({ precip: "present", sunshine: "present" });
+  const s = await collectCity(CITY, NIGHT, g.deps);
+  assertEquals(g.urls.some(isDailyUrl), false);
+  assertEquals([s.precip_due, s.precip_inserted, s.precip_skipped, s.sun_due, s.sun_inserted, s.sun_skipped], [1, 0, 1, 1, 0, 1]);
+});
+
+Deno.test("collectCity: unknown daily states fetch anyway and duplicate inserts count as skipped", async () => {
+  const duplicate = () => Promise.resolve("duplicate" as const);
+  const f = fakeDeps({ precip: "unknown", sunshine: "unknown", insertPrecip: duplicate, insertSunshine: duplicate });
+  const r = await collectCity(CITY, NIGHT, f.deps);
+  assertEquals(f.urls.filter(isDailyUrl).length, 1);
+  assertEquals([r.precip_due, r.precip_inserted, r.precip_skipped, r.sun_due, r.sun_inserted, r.sun_skipped], [1, 0, 1, 1, 0, 1]);
 });
