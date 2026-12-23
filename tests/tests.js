@@ -5130,8 +5130,512 @@
     eq("the tooltip lists Precipitation before Snowfall", sets.map((d, i) => ({ datasetIndex: i, label: d.label })).reverse().sort(tip.itemSort).map(x => x.label).join(), "Precipitation,Snowfall");
   }
 
+  // Shared setup for the two daily-total groups: signed-in History (or Your cities) for city 5, with city 7 to compare.
+  function dailyKit() {
+    const CITY = (id, name, timezone) => ({ id, name, admin1: "Region", country: "Country", lat: 59.9, lon: 10.7, timezone: timezone || "Europe/Paris" });
+    const PARIS = CITY(5, "Paris"), OSLO = CITY(7, "Oslo"), ROME = CITY(9, "Rome");
+    const settle = () => wait(150);
+    const norm = t => t.replace(/\s+/g, " ").trim();
+    const visible = e => !!e && e.getClientRects().length > 0;
+    const cityOf = chain => (ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id") || [])[1];
+    // Serves a city's rows between the asked dates, paged; a city with an { error } entry gets that reply.
+    const serve = byCity => chain => {
+      const r = byCity[cityOf(chain)] || [];
+      if (r.error) return r;
+      const from = ops(chain, "gte")[0][1], to = ops(chain, "lte")[0][1];
+      return pages(r.filter(x => x.local_date >= from && x.local_date <= to))(chain);
+    };
+    const session = now => {
+      clock.now = now;
+      sb.replies["auth.getSession"] = { data: { session: { user: { id: "u1", email: "ann@example.com" } } }, error: null };
+    };
+    // o: now, table and data (a reply, or city id -> rows), cities, width, noChart.
+    const open = async (hash, o) => {
+      const cities = o.cities || [PARIS, OSLO, ROME];
+      session(o.now);
+      const today = new Date(o.now).toISOString().slice(0, 10);
+      const read = source => ({ source, slot: "day", local_date: today, temperature_c: 12, feels_like_c: null, humidity_pct: 60, wind_speed_ms: 3, precipitation_mm: 0, weather_code: "3" });
+      sb.replies["user_cities.select"] = { data: cities.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: c })), error: null };
+      sb.replies["latest_readings.select"] = sb.replies["city_pictures.select"] = { data: [], error: null };
+      sb.replies["cities.select"] = chain => ({ data: cities.find(c => c.id === cityOf(chain)) || null, error: null });
+      // Readings on the period's last date, and on the day before (a later clock can put "today" past the UTC date).
+      sb.replies["readings.select"] = chain => {
+        const to = ops(chain, "lte")[0][1], before = new Date(Date.parse(to) - 864e5).toISOString().slice(0, 10);
+        return pages([read("open-meteo"), read("met-norway")].reduce((a, r) => a.concat([to, before, today].filter((d, i, l) => l.indexOf(d) === i && d <= to).map(d => Object.assign({}, r, { local_date: d }))), []))(chain);
+      };
+      sb.replies[o.table] = typeof o.data === "function" || (o.data && "error" in o.data) ? o.data : serve(o.data || {});
+      chart.loaded = !o.noChart;
+      await loadPage(o.width || 1280);
+      sb.calls = []; chart.made = [];
+      if (hash) { win.location.hash = hash; await settle(); }
+    };
+    const chartOf = id => liveCharts().find(c => c.canvas.id === id);
+    const tiles = sel => [...doc.querySelectorAll("#history-stats " + sel)].map(li => [...li.children].map(e => norm(e.textContent)).join(" | ")).join(" / ");
+    const fire = (el, type) => el.dispatchEvent(new win.Event(type, { bubbles: true }));
+    const change = async sel => { const e = doc.querySelector(sel); e.checked = true; fire(e, "change"); await settle(); };
+    const pick = async v => { const s = $("history-compare"); s.value = v; fire(s, "change"); await settle(); };
+    const reopen = async hash => { $("history-back").click(); await settle(); win.location.hash = hash; await settle(); };
+    const noScroll = () => doc.documentElement.scrollWidth <= doc.documentElement.clientWidth;
+    const focusables = () => [...doc.querySelectorAll("#screen-history a[href], #screen-history button, #screen-history select, #screen-history input, #screen-history summary, #screen-history [tabindex]")]
+      .filter(e => !e.disabled && e.tabIndex >= 0 && visible(e)).map(e => e.id || e.name || e.textContent).join();
+    return { CITY, PARIS, OSLO, ROME, settle, norm, visible, cityOf, serve, session, open, chartOf, tiles, change, pick, reopen, noScroll, focusables };
+  }
+
+  // Daily rain and snow totals (spec 0023). Supabase and the demo function are mocked; today is Oct 7.
+  async function rainSnow() {
+    const K = dailyKit();
+    const { PARIS, OSLO, ROME, settle, norm, visible, cityOf, open, chartOf, change, pick, reopen } = K;
+    const T = "daily_precip.select", ID = "history-precip-chart", H = "#history/5/7d/avg", NOW = Date.UTC(2026, 9, 7, 10);
+    const row = (d, mm, cm) => ({ local_date: d, precip_mm: mm, snow_cm: cm === undefined ? 0 : cm });
+    const BASE = [row("2026-10-01", 0), row("2026-10-02", 3.2), row("2026-10-03", 18.2, 4), row("2026-10-04", 0), row("2026-10-05", 0.04), row("2026-10-06", 2)];
+    const OTHER = [row("2026-10-01", 5), row("2026-10-02", 7, 1)];
+    const go = (data, o) => open(o && o.hash !== undefined ? o.hash : H, Object.assign({ now: NOW, table: T, data }, o));
+    const card = () => $("history-precip-card"), msg = () => $("history-precip-msg").textContent;
+    const chartNow = () => chartOf(ID), sets = () => chartNow().config.data.datasets;
+    const labels = () => sets().map(d => d.label).join("|");
+    const total = () => K.tiles(".stat-precip-total"), wet = () => K.tiles(".stat-precip-wet"), dry = () => K.tiles(".stat-precip-dry");
+    const aria = () => $(ID).getAttribute("aria-label");
+    const tipLabel = (d, i) => chartNow().config.options.plugins.tooltip.callbacks.label({ dataset: sets()[d], datasetIndex: d, dataIndex: i, raw: sets()[d].data[i] });
+    const EMPTY = "No daily totals yet for this period. Each day's total is added just after midnight in the city.";
+
+    // 1. Migration text (the SQL itself is run by the owner)
+    const sql = await (await fetch("../supabase/migrations/0010_daily_precip.sql", { cache: "no-store" })).text();
+    ok("1 migration: unique per city and date, RLS, followed-city select policy, writes revoked", /unique \(city_id, local_date\)/.test(sql) &&
+      /alter table public\.daily_precip enable row level security/.test(sql) && /uc\.user_id = \(select auth\.uid\(\)\)/.test(sql) &&
+      /revoke all on public\.daily_precip from anon/.test(sql) && !/for\s+(insert|update|delete|all)/i.test(sql));
+
+    // 5. Chart
+    await go({ 5: BASE });
+    ok("5 the card is directly before Air quality", visible(card()) && card().nextElementSibling === $("history-air-card"));
+    eq("5 7 dates on the x-axis", chartNow().config.data.labels.join(), "Oct 1,Oct 2,Oct 3,Oct 4,Oct 5,Oct 6,Oct 7");
+    eq("5 Oct 7 is a gap", sets()[0].data[6], null);
+    eq("5 Precipitation bars and a Snowfall line", sets().map(d => d.label + ":" + d.type).join(), "Precipitation:bar,Snowfall:line");
+    eq("5 tooltip lines on a snow day", tipLabel(0, 2) + ", " + tipLabel(1, 2), "Precipitation: 18.2 mm, Snowfall: 4 cm");
+    eq("5 tooltip on a date without a row", tipLabel(0, 6), "Precipitation: Not recorded");
+    eq("5 aria-label", aria(), "Rain and snow, Oct 1 to Oct 7. Total 23.4 mm over 6 recorded days, wettest Oct 3 with 18.2 mm, snowfall 4 cm, 3 dry days.");
+    ok("5 the canvas is not focusable", !$(ID).hasAttribute("tabindex"));
+    await go({ 5: BASE.map(r => Object.assign({}, r, { snow_cm: r.snow_cm ? 0.04 : null })) });
+    eq("5 snow under 0.1 cm or unknown: no Snowfall dataset or axis", labels() + " " + !!chartNow().config.options.scales.y1, "Precipitation false");
+    // The date-based tooltip mode, which the Chart stand-in otherwise leaves unused.
+    await go({ 5: BASE }, { hash: "" });
+    win.Chart.Interaction = { modes: {} };
+    win.location.hash = H; await settle();
+    const fake = { data: { labels: chartNow().config.data.labels }, chartArea: { top: 0, bottom: 100 },
+      scales: { x: { getValueForPixel: px => px, getPixelForValue: i => i } },
+      getSortedVisibleDatasetMetas: () => [{ index: 0, data: chartNow().config.data.labels.map((l, i) => ({ skip: i === 6 })) }] };
+    const mode = win.Chart.Interaction.modes.wxDate;
+    const items = mode ? mode(fake, { x: 6 }) : [];
+    ok("5 hovering a gap picks that date, not its neighbour", chartNow().config.options.plugins.tooltip.mode === "wxDate" && items.length === 1 && items[0].index === 6 && items[0].element.hasValue());
+
+    // 6. Tiles
+    await go({ 5: BASE });
+    eq("6 Total", total(), "Total precipitation | 23.4 mm | Snow 4 cm | 6 of 6 days recorded");
+    eq("6 Wettest day", wet(), "Wettest day | 18.2 mm | Oct 3");
+    eq("6 Dry days", dry(), "Dry days | 3 of 6 | Days with no rain or snow");
+    await go({ 5: BASE.filter(r => r.local_date !== "2026-10-04") });
+    eq("6 a removed row: 5 of 6 recorded", total(), "Total precipitation | 23.4 mm | Snow 4 cm | 5 of 6 days recorded");
+    eq("6 a removed row: 2 of 5 dry", dry(), "Dry days | 2 of 5 | Days with no rain or snow");
+    eq("6 a removed row is a gap", sets()[0].data[3], null);
+    await go({ 5: [row("2026-10-02", 18.2), row("2026-10-05", 18.2), row("2026-10-03", 1)] });
+    eq("6 a tie: the newer date wins", wet(), "Wettest day | 18.2 mm | Oct 5");
+    await go({ 5: [row("2026-10-05", 0.04), row("2026-10-06", 0, 0.2)] });
+    eq("6 every day under 0.1 mm", wet(), "Wettest day | – | No rain or snow");
+    eq("6 a snow day without rain is not dry", dry(), "Dry days | 1 of 2 | Days with no rain or snow");
+    await go({ 5: [row("2026-10-06", 2)] });
+    eq("6 one recorded day", total() + " / " + wet() + " / " + dry(),
+      "Total precipitation | 2 mm | 1 of 6 days recorded / Wettest day | 2 mm | Oct 6 / Dry days | 0 of 1 | Days with no rain or snow");
+    eq("6 one recorded day: singular aria-label", aria(), "Rain and snow, Oct 1 to Oct 7. Total 2 mm over 1 recorded day, wettest Oct 6 with 2 mm, 0 dry days.");
+    await go({ 5: [row("2026-10-01", 0), row("2026-10-06", 2)] });
+    eq("6 two recorded days", total() + " / " + dry(), "Total precipitation | 2 mm | 2 of 6 days recorded / Dry days | 1 of 2 | Days with no rain or snow");
+
+    // 7. Units, and Source
+    await go({ 5: BASE });
+    let n = sbCalls(T).length;
+    await change('input[name="unit"][value="F"]');
+    eq("7 °F: Total", total(), "Total precipitation | 0.92 in | Snow 1.6 in | 6 of 6 days recorded");
+    eq("7 °F: Wettest day", wet(), "Wettest day | 0.72 in | Oct 3");
+    eq("7 °F: Dry days unchanged", dry(), "Dry days | 3 of 6 | Days with no rain or snow");
+    const tick = (axis, v) => chartNow().config.options.scales[axis].ticks.callback(v);
+    eq("7 °F: both axes in inches", tick("y", 0.5) + ", " + tick("y1", 1), "0.5 in, 1 in");
+    ok("7 °F: data and aria-label converted", Math.abs(sets()[0].data[2] - 18.2 / 25.4) < 1e-9 && /Total 0\.92 in .*snowfall 1\.6 in/.test(aria()), aria());
+    await change('input[name="unit"][value="C"]');
+    eq("7 back to °C", total(), "Total precipitation | 23.4 mm | Snow 4 cm | 6 of 6 days recorded");
+    eq("7 switching units makes no request", sbCalls(T).length, n);
+    const snap = () => [total(), wet(), dry(), aria(), msg(), JSON.stringify(sets().map(d => d.data))].join("#");
+    const before = snap();
+    for (const src of ["open-meteo", "met-norway"]) {
+      await change('#history-source input[value="' + src + '"]');
+      eq("7 Source " + src + " changes nothing", snap(), before);
+    }
+    eq("7 switching Source makes no request", sbCalls(T).length, n);
+
+    // 8. Compare. 00:30 on Oct 7 in Paris is still Oct 6 in London, which city 7 uses here.
+    const LATE = Date.UTC(2026, 9, 6, 22, 30), LONDON = K.CITY(7, "Oslo", "Europe/London");
+    const two = { 5: BASE, 7: OTHER };
+    await go(two, { now: LATE, cities: [PARIS, LONDON], hash: "#history/5/7d/avg/7" });
+    const calls = sbCalls(T), span = c => ops(c.args[0], "gte")[0][1] + ".." + ops(c.args[0], "lte")[0][1];
+    eq("8 one request per city with city 5's dates", calls.map(c => cityOf(c.args[0]) + " " + span(c)).sort().join(), "5 2026-10-01..2026-10-07,7 2026-10-01..2026-10-07");
+    eq("8 datasets, main first", labels(), "Paris · Precipitation|Oslo · Precipitation|Paris · Snowfall|Oslo · Snowfall");
+    const cmpColor = () => win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-compare").trim();
+    ok("8 7d: Oslo is a hollow bar in --chart-compare", sets()[1].type === "bar" && sets()[1].borderColor === cmpColor() && sets()[1].backgroundColor === "transparent");
+    ok("8 the two snow lines differ in dash and marker", String(sets()[2].borderDash) !== String(sets()[3].borderDash) && sets()[2].pointStyle !== sets()[3].pointStyle);
+    eq("8 each city counts days in its own time zone", total(), "Total precipitation | 23.4 mm | Snow 4 cm | 6 of 6 days recorded | Oslo 12 mm · 2 of 5 days");
+    ok("8 the aria-label has an Oslo sentence", / Oslo: total 12 mm over 2 recorded days, wettest Oct 2 with 7 mm, snowfall 1 cm, 0 dry days\.$/.test(aria()), aria());
+    eq("8 the other tiles stay main city only", wet() + " / " + dry(), "Wettest day | 18.2 mm | Oct 3 / Dry days | 3 of 6 | Days with no rain or snow");
+    for (const p of ["90d", "12m"]) {
+      await go(two, { hash: "#history/5/" + p + "/avg/7" });
+      const d = sets()[1];
+      ok("8 " + p + ": Oslo is a dotted line, Paris a filled bar", d.label === "Oslo · Precipitation" && d.type === "line" && String(d.borderDash) === "2,3" &&
+        d.borderColor === cmpColor() && d.pointRadius === 0 && sets()[0].type === "bar" && sets()[0].backgroundColor !== "transparent");
+    }
+    ok("8 12m draws one point per date", chartNow().config.data.labels.length >= 365);
+    for (const [name, reply] of [["a failed request", { error: SB_ERR.network, data: null }], ["no rows", []], ["a missing table", { error: SB_ERR.noTable, data: null }]]) {
+      await go({ 5: BASE, 7: reply }, { hash: "#history/5/7d/avg/7" });
+      eq("8 " + name + ": only city 5, plain labels", labels(), "Precipitation|Snowfall");
+      ok("8 " + name + ": no Oslo tile line or message", !/Oslo/.test(total() + aria()) && msg() === "" && $("history-compare-msg").textContent === "");
+    }
+    // A newer compare choice supersedes a slow one.
+    let release = null;
+    const served = K.serve({ 5: BASE, 7: OTHER, 9: [row("2026-10-02", 1)] });
+    await go(chain => (cityOf(chain) === 7 ? new Promise(r => { release = () => r(served(chain)); }) : served(chain)));
+    await pick("7");
+    await pick("9");
+    release(); await settle();
+    eq("8 superseded: only the newer city is drawn", labels(), "Paris · Precipitation|Rome · Precipitation|Paris · Snowfall");
+    ok("8 superseded: no Oslo tile line or sentence", /Rome 1 mm/.test(total()) && !/Oslo/.test(total() + aria()), total());
+    await go(chain => (cityOf(chain) === 7 ? new Promise(r => { release = () => r(served(chain)); }) : served(chain)));
+    await pick("7");
+    await pick("");
+    release(); await settle();
+    ok("8 superseded by None: city 5 alone", labels() === "Precipitation|Snowfall" && !/Oslo/.test(total() + aria()), labels());
+
+    // 9. Missing table, empty, failed
+    await go({ error: SB_ERR.noTable, data: null });
+    ok("9 missing table: no card or tiles", card().hidden && !doc.querySelector('#history-stats [class*="stat-precip"]') && !chartNow());
+    ok("9 missing table: the rest renders, with no error text", !!chartOf("history-temp-chart") && $("history-error").hidden && !/Rain and snow|daily totals/i.test([...doc.querySelectorAll("#screen-history *")].filter(visible).map(e => e.childElementCount ? "" : e.textContent).join(" ")));
+    await go({ 5: [] });
+    eq("9 empty: the message", visible(card()) && msg(), EMPTY);
+    ok("9 empty: no canvas or tiles", !visible($(ID)) && !chartNow() && !total() && !wet() && !dry());
+    await go({ 5: BASE }, { hash: "#history/5/2026-10-07..2026-10-07/avg" });
+    eq("9 a period that is only today: the empty message", msg(), EMPTY);
+    await go({ error: SB_ERR.network, data: null });
+    eq("9 failed: the message", visible(card()) && msg(), "Rain and snow totals couldn't be loaded.");
+    ok("9 failed: no tiles; the table and other charts render", !total() && !chartNow() && !!chartOf("history-temp-chart") && doc.querySelectorAll("#history-table tbody tr").length > 0);
+    n = sbCalls(T).length;
+    sb.replies[T] = K.serve({ 5: BASE });
+    await reopen(H);
+    eq("9 reopening after a failure asks again", sbCalls(T).length, n + 1);
+    ok("9 and the retry shows the totals", !!chartNow() && /23\.4 mm/.test(total()) && msg() === "");
+
+    // 12. Dark tokens: bars and lines are rebuilt from them
+    await go(two, { hash: "#history/5/7d/avg/7" });
+    const bars = [];
+    for (const theme of ["light", "dark"]) {
+      doc.documentElement.setAttribute("data-theme", theme); await settle();
+      const v = name => win.getComputedStyle(doc.documentElement).getPropertyValue(name).trim();
+      bars.push(sets()[0].backgroundColor);
+      eq("12 " + theme + ": bar, compare bar and snow line colours", [0, 1, 2, 3].map(i => sets()[i].borderColor).join(), [v("--chart-night"), v("--chart-compare"), v("--text"), v("--chart-compare")].join());
+    }
+    ok("12 the dark bar colour differs from the light one", bars[0] !== bars[1], bars.join(" / "));
+    doc.documentElement.removeAttribute("data-theme");
+
+    // Slow reply: nothing else waits for it, and there is no spinner or message.
+    await go(() => new Promise(() => {}));
+    ok("9 a slow reply: no card yet; the table and temperature chart show", card().hidden && !total() && !!chartOf("history-temp-chart") && visible($("history-content")));
+
+    // 5. Chart.js missing
+    await go({ 5: BASE }, { noChart: true });
+    ok("5 no Chart.js: canvas and legend hidden, hint and tiles shown", visible(card()) && !visible($("history-precip-box")) && !visible($("history-precip-legend")) &&
+      visible($("history-precip-hint")) && /23\.4 mm/.test(total()) && !!wet() && !!dry());
+    await go({ 5: [] }, { noChart: true });
+    eq("5 no Chart.js: the empty message", visible($("history-precip-msg")) && msg(), EMPTY);
+    await go({ error: SB_ERR.network, data: null }, { noChart: true });
+    eq("5 no Chart.js: the error message", visible($("history-precip-msg")) && msg(), "Rain and snow totals couldn't be loaded.");
+
+    // 10. Demo mode
+    await dailyDemo(K, "precip", [{ local_date: "2026-10-05", precip_mm: 3, snow_cm: 0 }, { local_date: "2026-10-06", precip_mm: 1, snow_cm: 0 }], {
+      full: () => eq("10 demo: tiles from the reply", total(), "Total precipitation | 4 mm | 2 of 6 days recorded"),
+      shown: () => !card().hidden && visible(card()), nothing: () => card().hidden && !total(), chart: ID, empty: EMPTY, msg
+    });
+
+    // 11. Nothing extra
+    const src = (await Promise.all(["index.html", "common.js", "cities.js", "history.js", "demo.js"].map(f => fetch("../" + f, { cache: "no-store" }).then(r => r.text())))).join("\n");
+    ok("11 no frontend file names the forecast API", !/\/\/api\.open-meteo\.com/.test(src));
+    ok("11 no cron job or secret in the migration", !/cron\.schedule|vault\.|eyJ/i.test(sql.replace(/-- .*/g, "")));
+
+    // 12. 400px and keyboard
+    await go({ error: SB_ERR.noTable, data: null }, { width: 400, hash: "#history/5/12m/avg/7" });
+    const plain = K.focusables();
+    await go(two, { width: 400, hash: "#history/5/12m/avg/7" });
+    ok("12 12 months with a compare city at 400px: no sideways scroll", visible(card()) && K.noScroll(), doc.documentElement.scrollWidth + " > " + doc.documentElement.clientWidth);
+    eq("12 no new focus stop", K.focusables(), plain);
+  }
+
+  // Demo mode for one daily total: a full list, [], null and a missing key. expect holds the group's own checks.
+  async function dailyDemo(K, key, list, expect) {
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    const today = new Date(Date.parse(list[list.length - 1].local_date) + 864e5).toISOString().slice(0, 10);
+    const READ = { source: "open-meteo", slot: "day", local_date: today, temperature_c: 5, feels_like_c: 3, humidity_pct: 70, wind_speed_ms: 3, precipitation_mm: 0, weather_code: "3" };
+    const city = { id: 11, name: "Bergen", admin1: "Vestland", country: "Norway", lat: 60.39, lon: 5.32, timezone: "Europe/Oslo",
+      webcam_status: null, webcam_title: null, webcam_page_url: null, webcam_player_url: null, readings: [READ], air: null, picture: null };
+    for (const [name, value] of [["full", list], ["empty", []], ["null", null], ["absent", undefined]]) {
+      const hist = { readings: [READ], air: [], pictures: [] };
+      if (value !== undefined) hist[key] = value;
+      mock.fetch[DEMO] = u => (u.includes("?") ? hist : { cities: [city] });
+      clock.now = Date.parse(today + "T12:00:00Z");
+      sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+      chart.loaded = true;
+      await loadPage(1280);
+      sb.calls = [];
+      $("demo-open").click(); await K.settle();
+      chart.made = [];
+      win.location.hash = "#history/11/7d/avg"; await K.settle();
+      if (name === "full") {
+        ok("10 demo: the card and chart show", expect.shown() && !!K.chartOf(expect.chart));
+        expect.full();
+      } else if (name === "empty") {
+        eq("10 demo with []: the empty message", expect.shown() && expect.msg(), expect.empty);
+      } else {
+        ok("10 demo with " + key + " " + name + ": nothing shows", expect.nothing() && !K.chartOf(expect.chart) && !$("history-content").hidden);
+      }
+      eq("10 demo " + name + ": no Supabase call", sb.calls.filter(c => c.method !== "createClient" && !c.method.startsWith("auth.")).length, 0);
+    }
+    // Compare in demo mode: the second city's list comes from its own history reply.
+    const hist = { readings: [READ], air: [], pictures: [], [key]: list };
+    mock.fetch[DEMO] = u => (u.includes("?") ? hist : { cities: [city, Object.assign({}, city, { id: 12, name: "Tromso" })] });
+    sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+    await loadPage(1280);
+    sb.calls = [];
+    $("demo-open").click(); await K.settle();
+    win.location.hash = "#history/11/7d/avg/12"; await K.settle();
+    const drawn = K.chartOf(expect.chart) ? K.chartOf(expect.chart).config.data.datasets.map(d => d.label).join("|") : "";
+    ok("8 demo compare: both cities are drawn", /^Bergen · [^|]+\|Tromso · /.test(drawn) && /Tromso/.test($("history-stats").textContent), drawn);
+    eq("8 demo compare: no Supabase call", sb.calls.filter(c => c.method !== "createClient" && !c.method.startsWith("auth.")).length, 0);
+  }
+
+  // Sunshine hours (spec 0027). Supabase and the demo function are mocked; today is Dec 21 in History.
+  async function sunshine() {
+    const K = dailyKit();
+    const { PARIS, ROME, settle, norm, visible, cityOf, open, chartOf, change, pick, reopen } = K;
+    const T = "daily_sunshine.select", ID = "history-sun-chart", H = "#history/5/7d/avg", NOW = Date.UTC(2026, 11, 21, 12);
+    const row = (d, s) => ({ local_date: "2026-12-" + d, sunshine_s: s });
+    const BASE = [row("15", 18720), row("16", 0), row("18", 18720), row("20", 3600)];
+    const OTHER = [row("15", 7200), row("16", 7200), row("17", 7200), row("18", 10800), row("19", 10800)];
+    const go = (data, o) => open(o && o.hash !== undefined ? o.hash : H, Object.assign({ now: NOW, table: T, data }, o));
+    const card = () => $("history-sun-card"), msg = () => $("history-sun-msg").textContent;
+    const chartNow = () => chartOf(ID), sets = () => chartNow().config.data.datasets;
+    const labels = () => sets().map(d => d.label).join("|");
+    const tiles = () => K.tiles(".stat-sun");
+    const aria = () => $(ID).getAttribute("aria-label");
+    const token = name => win.getComputedStyle(doc.documentElement).getPropertyValue(name).trim();
+    const EMPTY = "No sunshine totals yet for this period. Each day's total is added just after midnight in the city.";
+
+    // 1. Migration text
+    const sql = await (await fetch("../supabase/migrations/0011_daily_sunshine.sql", { cache: "no-store" })).text();
+    ok("1 migration: range check, unique per city and date, security_invoker view, RLS policy, revokes", /sunshine_s real not null check \(sunshine_s between 0 and 90000\)/.test(sql) &&
+      /unique \(city_id, local_date\)/.test(sql) && /create view public\.latest_sunshine with \(security_invoker = true\)/.test(sql) &&
+      /alter table public\.daily_sunshine enable row level security/.test(sql) && /uc\.user_id = \(select auth\.uid\(\)\)/.test(sql) &&
+      /revoke all on public\.daily_sunshine, public\.latest_sunshine from anon/.test(sql) && !/for\s+(insert|update|delete|all)/i.test(sql));
+
+    // 5. Formatting
+    await loadPage(1280);
+    const fmt = win.Wx.sunshine.fmt;
+    eq("5 fmt", [fmt(12345), fmt(0), fmt(86400), fmt(null), fmt(undefined)].map(String).join(), "3.4 h,0.0 h,24.0 h,null,null");
+
+    // 6. City card
+    const cards = async (reply, o) => {
+      o = o || {};
+      K.session(Date.UTC(2026, 11, 11, 12));
+      sb.replies["user_cities.select"] = { data: (o.ids || [5]).map(id => ({ city_id: id, added_at: "2026-10-01T00:00:00Z", cities: K.CITY(id, "Paris") })), error: null };
+      sb.replies["latest_readings.select"] = { data: o.noReadings ? [] : [{ city_id: 5, source: "open-meteo", slot: "day", local_date: "2026-12-11", temperature_c: 5, feels_like_c: null, humidity_pct: 60, wind_speed_ms: 5, precipitation_mm: 0 }], error: null };
+      sb.replies["latest_pictures.select"] = { data: [], error: null };
+      sb.replies["latest_sea_temperature.select"] = { data: [{ city_id: 5, local_date: "2026-12-11", slot: "day", sea_surface_temperature_c: 9 }], error: null };
+      sb.replies["latest_air_quality.select"] = { data: [{ city_id: 5, local_date: "2026-12-11", slot: "day", european_aqi: 32, pm2_5_ugm3: 8 }], error: null };
+      sb.replies["latest_sunshine.select"] = reply;
+      mock.errors.length = 0;
+      await loadPage(o.width || 1280);
+      await settle();
+    };
+    const latest = (d, s) => ({ data: [{ city_id: 5, local_date: "2026-12-" + d, sunshine_s: s }], error: null });
+    const card5 = () => doc.querySelector('#city-list > li[data-id="5"]');
+    const line = id => { const e = doc.querySelector('#city-list > li[data-id="' + (id || 5) + '"] .city-sun'); return e ? norm(e.textContent) : ""; };
+    await cards(latest("10", 12345));
+    eq("6 yesterday's row", line(), "Sunshine yesterday: 3.4 h");
+    ok("6 under the sea line and above the air line", !!card5().querySelector(".city-sea + .city-sun + .city-air"));
+    ok("6 the line is not focusable", !card5().querySelector(".city-sun").matches("[tabindex]") && !card5().querySelector(".city-sun [tabindex], .city-sun a, .city-sun button"));
+    await change('input[name="unit"][value="F"]');
+    eq("6 °F changes no sunshine value", line(), "Sunshine yesterday: 3.4 h");
+    await change('input[name="unit"][value="C"]');
+    await cards(latest("10", 12345), { noReadings: true });
+    eq("6 a city without readings still shows the line", line(), "Sunshine yesterday: 3.4 h");
+    await cards(latest("08", 12345));
+    eq("6 an older row shows its date", line(), "Sunshine Dec 8: 3.4 h");
+    await cards(latest("10", 0));
+    eq("6 zero is shown", line(), "Sunshine yesterday: 0.0 h");
+    await cards(latest("10", 86400));
+    eq("6 a full day", line(), "Sunshine yesterday: 24.0 h");
+    for (const [name, reply] of [["a null value", latest("10", null)], ["no row", { data: [], error: null }], ["a failed query", { data: null, error: SB_ERR.network }], ["a missing table", { data: null, error: SB_ERR.noTable }]]) {
+      await cards(reply);
+      ok("6 " + name + ": no Sunshine text, the card renders", !!card5().querySelector(".city-summary") && !/Sunshine/.test(card5().textContent));
+      eq("6 " + name + ": nothing logged", mock.errors.join("|"), "");
+    }
+    await cards(new Promise(() => {}));
+    ok("6 a slow query never blocks the list", !!card5() && !!card5().querySelector(".city-summary") && !line());
+    await cards({ data: [], error: null }, { ids: [] });
+    sb.replies["latest_sunshine.select"] = chain => ({ data: ops(chain, "eq").some(a => a[1] === 2988507) ? [{ city_id: 2988507, local_date: "2026-12-10", sunshine_s: 7200 }] : [], error: null });
+    sb.replies["rpc.follow_city"] = { data: null, error: null };
+    sb.replies["latest_readings.select"] = { data: [], error: null };
+    mock.fetch[GEO_URL] = GEO.par;
+    type($("city-query"), "Par"); await wait(400);
+    doc.querySelector('#city-results li[data-id="2988507"]').click(); await settle();
+    eq("6 a newly added city shows its line without a reload", line(2988507), "Sunshine yesterday: 2.0 h");
+    await cards(latest("10", 12345), { width: 400 });
+    ok("12 Your cities at 400px: no sideways scroll", !!line() && K.noScroll());
+
+    // 7. Chart
+    await go({ 5: BASE });
+    ok("7 the card comes directly after Daylight", visible(card()) && $("history-daylight-card").nextElementSibling === card());
+    eq("7 7 points oldest first, gaps null, 0 kept", JSON.stringify(sets()[0].data), JSON.stringify([5.2, 0, null, 5.2, null, 1, null]));
+    eq("7 x labels", chartNow().config.data.labels.join(), "Dec 15,Dec 16,Dec 17,Dec 18,Dec 19,Dec 20,Dec 21");
+    const y = () => chartNow().config.options.scales.y;
+    ok("7 y starts at 0 with no max, ticks in h", y().min === 0 && y().max === undefined && y().ticks.callback(4) === "4h");
+    ok("7 one Sunshine line with gaps and small points", labels() === "Sunshine" && sets()[0].spanGaps === false && sets()[0].pointRadius === 3);
+    eq("7 aria-label", aria(), "Sunshine, Dec 15 to Dec 21. Total 11.4 h, 4 of 6 days recorded. Sunniest Dec 18, 5.2 h. Greyest Dec 16, 0.0 h.");
+    const tip = i => chartNow().config.options.plugins.tooltip.callbacks.label({ dataset: sets()[0], datasetIndex: 0, dataIndex: i });
+    eq("7 tooltip: a value, a zero and a gap", [tip(0), tip(1), tip(2)].join(), "5.2 h,0.0 h,Not recorded");
+    ok("7 the canvas is not focusable", !$(ID).hasAttribute("tabindex"));
+    ok("7 the Source hint shows and describes the fieldset", visible($("history-sun-hint")) && $("history-source").getAttribute("aria-describedby").split(" ").includes("history-sun-hint"));
+    await go({ 5: BASE }, { hash: "#history/5/90d/avg" });
+    const radius = i => sets()[0].pointRadius({ dataIndex: i }), at = d => chartNow().config.data.labels.indexOf("Dec " + d);
+    eq("7 90d: only a day between two gaps keeps its point", [radius(at(15)), radius(at(18)), radius(at(20))].join(), "0,3,3");
+
+    // 8. Tiles
+    await go({ 5: BASE });
+    eq("8 tiles", tiles(), "Sunshine total | 11.4 h | 4 of 6 days recorded / Sunniest day | 5.2 h | Dec 18 / Greyest day | 0.0 h | Dec 16");
+    await go({ 5: [row("15", 0), row("16", 0), row("17", 0)] });
+    eq("8 all zero: one Every day tile", tiles(), "Sunshine total | 0.0 h | 3 of 6 days recorded / Every day | 0.0 h | Same every recorded day");
+    ok("8 all zero: the chart keeps its zeros", sets()[0].data.slice(0, 3).join() === "0,0,0" && /Every recorded day 0\.0 h\.$/.test(aria()), aria());
+    await go({ 5: [row("20", 86400)] });
+    eq("8 one recorded day", tiles(), "Sunshine total | 24.0 h | 1 of 6 days recorded / Every day | 24.0 h | Same every recorded day");
+    await go({ 5: [row("19", 3600), row("20", 7200)] });
+    eq("8 two recorded days", tiles(), "Sunshine total | 3.0 h | 2 of 6 days recorded / Sunniest day | 2.0 h | Dec 20 / Greyest day | 1.0 h | Dec 19");
+    await go({ 5: [row("19", null), row("20", 7200)] });
+    eq("8 a null value counts as not recorded", tiles(), "Sunshine total | 2.0 h | 1 of 6 days recorded / Every day | 2.0 h | Same every recorded day");
+
+    // 10. Units and Source change nothing
+    await go({ 5: BASE });
+    let n = sbCalls(T).length;
+    const snap = () => [tiles(), aria(), msg(), JSON.stringify(sets().map(d => d.data))].join("#");
+    const before = snap();
+    await change('input[name="unit"][value="F"]');
+    eq("10 °F changes no sunshine value", snap(), before);
+    await change('input[name="unit"][value="C"]');
+    for (const src of ["open-meteo", "met-norway"]) {
+      await change('#history-source input[value="' + src + '"]');
+      eq("10 Source " + src + " changes no sunshine value", snap(), before);
+    }
+    eq("10 units and Source make no request", sbCalls(T).length, n);
+
+    // 9. Compare. 00:30 on Dec 21 in Paris is still Dec 20 in London, which city 7 uses here.
+    const LONDON = K.CITY(7, "Oslo", "Europe/London"), two = { 5: BASE, 7: OTHER };
+    await go(two, { now: Date.UTC(2026, 11, 20, 23, 30), cities: [PARIS, LONDON], hash: "#history/5/7d/avg/7" });
+    const span = c => ops(c.args[0], "gte")[0][1] + ".." + ops(c.args[0], "lte")[0][1];
+    eq("9 one request per city with city 5's dates", sbCalls(T).map(c => cityOf(c.args[0]) + " " + span(c)).sort().join(), "5 2026-12-15..2026-12-21,7 2026-12-15..2026-12-21");
+    eq("9 datasets, main first", labels(), "Paris · Sunshine|Oslo · Sunshine");
+    ok("9 Oslo: --chart-compare, dotted, no points", sets()[1].borderColor === token("--chart-compare") && String(sets()[1].borderDash) === "2,3" && sets()[1].pointRadius === 0);
+    eq("9 each city counts days in its own time zone", tiles().split(" / ")[0], "Sunshine total | 11.4 h | 4 of 6 days recorded | Oslo 12.0 h · 5 of 5 days");
+    ok("9 the aria-label has an Oslo sentence", aria().endsWith(" Oslo: total 12.0 h, 5 of 5 days recorded."), aria());
+    for (const [name, reply] of [["a failed request", { error: SB_ERR.network, data: null }], ["no rows", []], ["a missing table", { error: SB_ERR.noTable, data: null }]]) {
+      await go({ 5: BASE, 7: reply }, { hash: "#history/5/7d/avg/7" });
+      ok("9 " + name + ": city 5 only, no Oslo line, sentence or message", labels() === "Sunshine" && !/Oslo/.test(tiles() + aria()) && msg() === "" && $("history-compare-msg").textContent === "", labels());
+    }
+    let release = null;
+    const served = K.serve({ 5: BASE, 7: OTHER, 9: [row("18", 3600)] });
+    await go(chain => (cityOf(chain) === 7 ? new Promise(r => { release = () => r(served(chain)); }) : served(chain)));
+    await pick("7");
+    await pick("9");
+    release(); await settle();
+    eq("9 superseded: only the newer city is drawn", labels(), "Paris · Sunshine|Rome · Sunshine");
+    ok("9 superseded: no Oslo line or sentence", /Rome 1\.0 h/.test(tiles()) && !/Oslo/.test(tiles() + aria()), tiles());
+
+    // 10. Missing table, empty, failed
+    await go({ error: SB_ERR.noTable, data: null });
+    ok("10 missing table: no card, tiles or hint", card().hidden && !tiles() && $("history-sun-hint").hidden && !chartNow());
+    ok("10 missing table: the rest renders, with no error text", !!chartOf("history-temp-chart") && $("history-error").hidden && !/Sunshine/.test([...doc.querySelectorAll("#screen-history *")].filter(visible).map(e => e.childElementCount ? "" : e.textContent).join(" ")));
+    await go({ 5: [] });
+    eq("10 empty: the message", visible(card()) && msg(), EMPTY);
+    ok("10 empty: no canvas, tiles or hint", !visible($(ID)) && !chartNow() && !tiles() && $("history-sun-hint").hidden);
+    await go({ error: SB_ERR.network, data: null });
+    eq("10 failed: the message", visible(card()) && msg(), "Sunshine couldn't be loaded.");
+    ok("10 failed: no tiles; the table and other charts render", !tiles() && !chartNow() && !!chartOf("history-temp-chart") && doc.querySelectorAll("#history-table tbody tr").length > 0);
+    n = sbCalls(T).length;
+    sb.replies[T] = K.serve({ 5: BASE });
+    await reopen(H);
+    eq("10 reopening after a failure asks again", sbCalls(T).length, n + 1);
+    ok("10 and the retry shows the tiles", !!chartNow() && /11\.4 h/.test(tiles()) && msg() === "");
+
+    await go(() => new Promise(() => {}));
+    ok("10 a slow reply: no card or tiles yet; the rest shows", card().hidden && !tiles() && !!chartOf("history-temp-chart"));
+
+    // 7. Chart.js missing
+    await go({ 5: BASE }, { noChart: true });
+    ok("7 no Chart.js: canvas and legend hidden, title and tiles shown", visible($("history-sun-title")) && !visible($("history-sun-box")) && !visible($("history-sun-legend")) && /11\.4 h/.test(tiles()));
+
+    // 10. Demo mode
+    await dailyDemo(K, "sunshine", [{ local_date: "2026-12-19", sunshine_s: 3600 }, { local_date: "2026-12-20", sunshine_s: 7200 }], {
+      full: () => eq("10 demo: tiles from the reply", tiles().split(" / ")[0], "Sunshine total | 3.0 h | 2 of 6 days recorded"),
+      shown: () => !card().hidden && visible(card()), nothing: () => card().hidden && !tiles() && $("history-sun-hint").hidden, chart: ID, empty: EMPTY, msg
+    });
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    for (const [name, value] of [["a row", { local_date: "2026-12-20", sunshine_s: 12345 }], ["null", null], ["no field", undefined]]) {
+      const c = { id: 11, name: "Bergen", admin1: "Vestland", country: "Norway", lat: 60.39, lon: 5.32, timezone: "Europe/Oslo", webcam_status: null, webcam_title: null,
+        webcam_page_url: null, webcam_player_url: null, readings: [], air: null, picture: null };
+      if (value !== undefined) c.sunshine = value;
+      mock.fetch[DEMO] = () => ({ cities: [c] });
+      clock.now = Date.UTC(2026, 11, 21, 12);
+      sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+      await loadPage(1280);
+      sb.calls = [];
+      $("demo-open").click(); await settle();
+      eq("10 demo card with " + name, line(11), value ? "Sunshine yesterday: 3.4 h" : "");
+      eq("10 demo card with " + name + ": no Supabase sunshine query", sbCalls("latest_sunshine.select").length, 0);
+    }
+
+    // 11. Nothing extra, and the new colour token
+    const src = (await Promise.all(["index.html", "common.js", "cities.js", "history.js", "demo.js"].map(f => fetch("../" + f, { cache: "no-store" }).then(r => r.text())))).join("\n");
+    ok("11 no frontend file names sunshine_duration or the forecast API", !/sunshine_duration|\/\/api\.open-meteo\.com/.test(src));
+    ok("11 no cron job or secret in the migration", !/cron\.schedule|vault\.|eyJ/i.test(sql.replace(/-- .*/g, "")));
+    const css = await (await fetch("../style.css", { cache: "no-store" })).text();
+    const block = sel => { const i = css.indexOf(sel), a = css.indexOf("{", i); return css.slice(a + 1, css.indexOf("}", a)); };
+    const defined = sel => (block(sel).match(/--chart-sunshine\s*:\s*([^;]+);/) || [])[1];
+    ok("11 --chart-sunshine is on :root and in both dark blocks, which agree", !!defined(":root {") && !!defined(':root[data-theme="dark"]') &&
+      defined(':root:not([data-theme="light"])') === defined(':root[data-theme="dark"]'));
+    const lum = hex => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    await go(two, { hash: "#history/5/7d/avg/7" });
+    const seen = [];
+    for (const theme of ["light", "dark"]) {
+      doc.documentElement.setAttribute("data-theme", theme); await settle();
+      const sun = token("--chart-sunshine"), surface = token("--surface");
+      seen.push(sun);
+      ok("11 " + theme + ": contrast with --surface is at least 3:1", contrast(sun, surface) >= 3, sun + " on " + surface);
+      eq("11 " + theme + ": the main line uses the token", sets()[0].borderColor, sun);
+      ok("11 " + theme + ": unlike --chart-daylight and --chart-compare", sun !== token("--chart-daylight") && sun !== token("--chart-compare"));
+      eq("11 " + theme + ": the compare line uses --chart-compare", sets()[1].borderColor, token("--chart-compare"));
+    }
+    ok("11 the dark value differs from the light one", seen[0] !== seen[1], seen.join(" / "));
+    doc.documentElement.removeAttribute("data-theme");
+
+    // 12. 400px and keyboard
+    await go({ error: SB_ERR.noTable, data: null }, { width: 400, hash: "#history/5/12m/avg/7" });
+    const plain = K.focusables();
+    await go(two, { width: 400, hash: "#history/5/12m/avg/7" });
+    ok("12 12 months with a compare city at 400px: no sideways scroll", visible(card()) && K.noScroll(), doc.documentElement.scrollWidth + " > " + doc.documentElement.clientWidth);
+    eq("12 no new focus stop", K.focusables(), plain);
+  }
+
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine]];
 
   async function run() {
     const saved = {};
