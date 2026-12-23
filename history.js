@@ -400,6 +400,7 @@
     fetchDaily(sb, spec, cityId, rg.from, rg.to).then(res => {
       if (n !== spec.seq) return;
       if (!res.error) spec.cache[key] = res.data;
+      if (spec.key !== key) return;
       spec.now = res.error ? { status: missingTable(res.error) ? "no-table" : "failed", rows: [] } : { status: "ready", rows: res.data };
       if (view === "ready") render();
     });
@@ -1873,7 +1874,9 @@
       const row = ctx.dataset.wxRows[dates[ctx.dataIndex]];
       return ctx.dataset.label + ": " + (!row ? "Not recorded" : ctx.dataset.wxSnow ? Wx.fmt.snow(row.snow) : Wx.fmt.rain(row.v));
     };
-    const options = dailyOptions(c, { filter: item => !(item.dataset.wxSnow && item.raw === null), callbacks: { label } }, scales);
+    // The lines are listed in the datasets' order (precipitation first), not the drawing order.
+    const options = dailyOptions(c, { filter: item => !(item.dataset.wxSnow && item.raw === null),
+      itemSort: (a, b) => a.datasetIndex - b.datasetIndex, callbacks: { label } }, scales);
     // "Rain and snow, Oct 1 to Oct 7. Total 23.4 mm over 6 recorded days, wettest Oct 3 with 18.2 mm, snowfall 4 cm, 3 dry days."
     const days = (k, word) => k + " " + word + (k === 1 ? " day" : " days");
     const total = (word, s, l) => " " + word + " " + Wx.fmt.rain(s.total) + " over " + days(l.length, "recorded") +

@@ -5080,8 +5080,58 @@
     eq("10 demo: no Supabase call", sb.calls.length, calls);
   }
 
+  // Daily totals (specs 0023 and 0027): a late reply never replaces the period or city on show.
+  async function dailyTotals() {
+    const CITY = (id, name) => ({ id, name, admin1: "Region", country: "Country", lat: 48.85, lon: 2.35, timezone: "Europe/Paris" });
+    const CITIES = { 5: CITY(5, "Paris"), 7: CITY(7, "Oslo") };
+    const settle = () => wait(150);
+    const cityOf = chain => (ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id") || [])[1];
+    const isWeek = chain => ops(chain, "gte")[0][1] === "2026-10-21";
+    // The total tells the city and the period apart: Paris 90d is 10 mm / 1 h, everything else 20 mm / 2 h.
+    const rowsFor = chain => { const x = cityOf(chain) === 5 && !isWeek(chain) ? 1 : 2; return [{ local_date: "2026-10-26", precip_mm: 10 * x, snow_cm: 1, sunshine_s: 3600 * x }]; };
+    let held = [], hold = () => false;
+    const reply = chain => (hold(chain) ? new Promise(resolve => held.push(answer => resolve(answer || { data: rowsFor(chain), error: null }))) : { data: rowsFor(chain), error: null });
+    const go = async hash => { win.location.hash = hash; await settle(); };
+    const totals = () => [".stat-precip-total", ".stat-sun-total"].map(s => { const v = doc.querySelector("#history-stats " + s + " .stat-value"); return v ? v.textContent.replace(/\s+/g, " ") : "none"; }).join(", ");
+    const precip = () => liveCharts().find(c => c.canvas.id === "history-precip-chart");
+    const messages = () => $("history-precip-msg").textContent + $("history-sun-msg").textContent;
+    const open = async () => {
+      held = []; hold = () => false;
+      clock.now = Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: { id: "u1", email: "ann@example.com" } } }, error: null };
+      sb.replies["user_cities.select"] = { data: [5, 7].map(id => ({ city_id: id, added_at: "2026-10-01T00:00:00Z", cities: CITIES[id] })), error: null };
+      sb.replies["latest_readings.select"] = sb.replies["city_pictures.select"] = { data: [], error: null };
+      sb.replies["cities.select"] = chain => ({ data: CITIES[cityOf(chain)], error: null });
+      sb.replies["readings.select"] = pages([{ source: "open-meteo", slot: "day", local_date: "2026-10-27", temperature_c: 12 }]);
+      sb.replies["daily_precip.select"] = sb.replies["daily_sunshine.select"] = reply;
+      await loadPage(1280);
+      await go("#history/5/90d/avg");
+    };
+
+    for (const [name, slow, isSlow] of [["a slow period", "#history/5/7d/avg", isWeek], ["a slow city", "#history/7/90d/avg", chain => cityOf(chain) === 7]]) {
+      for (const [kind, answer] of [["rows", null], ["error", { data: null, error: SB_ERR.network }], ["missing table", { data: null, error: SB_ERR.noTable }]]) {
+        await open();
+        const id = name + ", late " + kind + ": ";
+        eq(id + "the first view's totals", totals(), "10 mm, 1.0 h");
+        hold = isSlow;
+        await go(slow);
+        ok(id + "both loads are held and show nothing", held.length === 2 && totals() === "none, none", held.length + " " + totals());
+        await go("#history/5/90d/avg");
+        eq(id + "back on the cached view", totals(), "10 mm, 1.0 h");
+        held.forEach(release => release(answer)); await settle();
+        change("F"); await settle(); change("C"); await settle();
+        eq(id + "the late reply changes nothing", totals() + messages(), "10 mm, 1.0 h");
+        ok(id + "the cards still show", !$("history-precip-card").hidden && !$("history-sun-card").hidden);
+      }
+    }
+    function change(unit) { const r = doc.querySelector('input[name="unit"][value="' + unit + '"]'); r.checked = true; r.dispatchEvent(new win.Event("change", { bubbles: true })); }
+
+    const tip = precip().config.options.plugins.tooltip, sets = precip().config.data.datasets;
+    eq("the tooltip lists Precipitation before Snowfall", sets.map((d, i) => ({ datasetIndex: i, label: d.label })).reverse().sort(tip.itemSort).map(x => x.label).join(), "Precipitation,Snowfall");
+  }
+
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals]];
 
   async function run() {
     const saved = {};
