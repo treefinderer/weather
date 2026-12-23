@@ -27,6 +27,8 @@ alter table public.daily_precip enable row level security;
 
 revoke all on public.daily_precip from anon;
 revoke insert, update, delete, truncate on public.daily_precip from authenticated;
+grant select on public.daily_precip to authenticated;
+grant select, insert on public.daily_precip to service_role;
 
 create policy "daily_precip_select_followed" on public.daily_precip
   for select to authenticated using (exists (

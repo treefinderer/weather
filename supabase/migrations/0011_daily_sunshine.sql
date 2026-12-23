@@ -31,6 +31,9 @@ alter table public.daily_sunshine enable row level security;
 
 revoke all on public.daily_sunshine, public.latest_sunshine from anon;
 revoke insert, update, delete, truncate on public.daily_sunshine from authenticated;
+grant select on public.daily_sunshine, public.latest_sunshine to authenticated;
+grant select, insert on public.daily_sunshine to service_role;
+grant select on public.latest_sunshine to service_role;
 
 create policy "daily_sunshine_select_followed" on public.daily_sunshine
   for select to authenticated using (exists (

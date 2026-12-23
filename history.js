@@ -4,12 +4,13 @@
 // chart and peak tile from the same air rows (spec 0016), and a second followed city drawn over the first with a
 // Difference tile (spec 0018), a Daylight chart worked out from the cities' latitudes (spec 0020), and a Source agreement
 // card of Open-Meteo minus MET Norway with links from its large-gap days to the table (spec 0021, Wx.sourceGaps), and a
-// sea temperature chart and high/low tile for coastal cities (spec 0022), and Wind and Humidity charts and tiles (spec 0024).
+// sea temperature chart and high/low tile for coastal cities (spec 0022), and Wind and Humidity charts and tiles (spec 0024),
+// and a Rain and snow chart with its tiles (spec 0023) and a Sunshine chart with its tiles (spec 0027) from daily totals.
 // Publishes Wx.historyView, Wx.historyValue, Wx.historyShowDay and a wx-history-render event for goodday.js (spec 0025).
 // Opened by #history/<cityId>/<period>/<source>[/<compareId>] hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
 // each period from Wx.demo.history (the demo Edge Function), never from Supabase.
 // Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen,
-// Wx.daylight, Wx.fmtDaylight and Wx.followed (cities.js), plus the global Chart (Chart.js 4).
+// Wx.daylight, Wx.fmtDaylight, Wx.todayIn, Wx.daysCounted, Wx.sunshine and Wx.followed (cities.js), plus the global Chart (Chart.js 4).
 (function () {
   "use strict";
   const Wx = window.Wx;
@@ -43,7 +44,11 @@
     picFailed: "Picture unavailable",
     cmpLoading: name => "Loading " + name + "…",
     cmpEmpty: name => "No readings for " + name + " in this period.",
-    cmpFailed: name => "Couldn't load " + name + "'s readings."
+    cmpFailed: name => "Couldn't load " + name + "'s readings.",
+    precipEmpty: "No daily totals yet for this period. Each day's total is added just after midnight in the city.",
+    precipFailed: "Rain and snow totals couldn't be loaded.",
+    sunEmpty: "No sunshine totals yet for this period. Each day's total is added just after midnight in the city.",
+    sunFailed: "Sunshine couldn't be loaded."
   };
 
   // --- State, reset whenever the signed-in user changes ---
@@ -77,9 +82,17 @@
   let sea = null;            // the period on show: { status: "loading" | "ready" | "no-table" | "failed", rows }
   let seaKey = "";           // the period sea belongs to
   let seaSeq = 0;            // bumped by every sea load and reset, so an older reply is dropped
+  // The daily totals (specs 0023 and 0027), one row per date. For each: demo is the demo reply's list, cache holds
+  // "cityId|from|to" -> rows (successful loads only), now is the period on show { status, rows } as for sea, key its period
+  // and seq is bumped by every load and reset, so an older reply is dropped.
+  const DAILY = {
+    precip: { table: "daily_precip", cols: "local_date, precip_mm, snow_cm", field: "precip_mm", demo: "precip", cache: {}, now: null, key: "", seq: 0 },
+    sun: { table: "daily_sunshine", cols: "local_date, sunshine_s", field: "sunshine_s", demo: "sunshine", cache: {}, now: null, key: "", seq: 0 }
+  };
+  const DAILY_KEYS = Object.keys(DAILY);
   let rowsKey = "";          // the period of rows, "cityId|from|to"
   let demoOn = false;        // showing a demo city (spec 0017)
-  let cmp = null;            // the compare city's load (spec 0018): { id, key, status, air }, each "loading" | "ready" | "failed"
+  let cmp = null;            // the compare city's load (spec 0018): { id, key, status, air, precip, sun }, each "loading" | "ready" | "failed"
   let cmpSeq = 0;            // bumped by every compare load and reset, so an older reply is dropped
   let cmpEnded = "";         // the message left when a demo compare city was not found and the comparison ended
   let agreeTarget = null;    // the Source agreement day shown in the table (spec 0021): { date, unit }, or null
@@ -112,17 +125,7 @@
     return d.toISOString().slice(0, 10);
   }
   const span = (from, to) => Math.round((parseIso(to) - parseIso(from)) / 864e5) + 1;
-  // The current date in an IANA time zone.
-  function todayIn(tz) {
-    let parts;
-    try {
-      parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
-    } catch (e) {
-      return new Date().toISOString().slice(0, 10);
-    }
-    const get = t => (parts.find(p => p.type === t) || {}).value;
-    return get("year") + "-" + get("month") + "-" + get("day");
-  }
+  const todayIn = Wx.todayIn;
   // "2026-10" -> "Oct 2026"
   const monthLabel = ym => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1))
     .toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -371,6 +374,54 @@
     return { dates, day, night, has: day.concat(night).some(v => v != null) };
   }
 
+  // The period's daily totals (specs 0023 and 0027), paged like the sea rows. Errors come back as { error }.
+  async function fetchDaily(sb, spec, cityId, from, to) {
+    const seen = new Set();
+    const all = [];
+    for (let p = 0; p < MAX_PAGES; p++) {
+      const start = p * PAGE_SIZE;
+      const res = await request(() => sb.from(spec.table).select(spec.cols).eq("city_id", cityId)
+        .gte("local_date", from).lte("local_date", to)
+        .order("local_date", { ascending: false }).range(start, start + PAGE_SIZE - 1));
+      if (res.error) return { error: res.error };
+      const got = Array.isArray(res.data) ? res.data : [];
+      got.forEach(r => { if (r && !seen.has(r.local_date)) { seen.add(r.local_date); all.push(r); } });
+      if (got.length < PAGE_SIZE) break;
+    }
+    return { data: all };
+  }
+  // Starts one daily load like startSea; a missing table (before the 0010 or 0011 migration) shows nothing.
+  function startDaily(sb, spec, cityId, rg, key) {
+    if (spec.cache[key]) { spec.now = { status: "ready", rows: spec.cache[key] }; spec.key = key; return; }
+    if (spec.key === key && spec.now && (spec.now.status === "loading" || spec.now.status === "no-table")) return;
+    const n = ++spec.seq;
+    spec.now = { status: "loading", rows: [] };
+    spec.key = key;
+    fetchDaily(sb, spec, cityId, rg.from, rg.to).then(res => {
+      if (n !== spec.seq) return;
+      if (!res.error) spec.cache[key] = res.data;
+      spec.now = res.error ? { status: missingTable(res.error) ? "no-table" : "failed", rows: [] } : { status: "ready", rows: res.data };
+      if (view === "ready") render();
+    });
+  }
+  const dailyStatus = spec => (spec.now && spec.key === rowsKey ? spec.now.status : "loading");
+  // Rows of one daily table within the period, newest first, with numbers for values: { d, v, snow }. A row without a
+  // valid main value counts as missing; snow is null when unknown.
+  function dailyList(spec, list) {
+    const num = v => (v == null || v === "" || !isFinite(v) ? null : Number(v));
+    return (list || []).filter(r => r && parseIso(r.local_date) && r.local_date >= range.from && r.local_date <= range.to)
+      .map(r => ({ d: r.local_date, v: num(r[spec.field]), snow: num(r.snow_cm) }))
+      .filter(x => x.v !== null).sort((a, b) => (a.d < b.d ? 1 : -1));
+  }
+  // The main city's rows for the period on show, [] while there are none to show.
+  const dailyMain = spec => (dailyStatus(spec) === "ready" ? dailyList(spec, spec.now.rows) : []);
+  // The compare city's { name, list, counted }, or null while it has no rows; counted uses its own time zone.
+  function dailyCompare(key) {
+    const c = compareShown();
+    const list = c && cmp[key] === "ready" ? dailyList(DAILY[key], DAILY[key].cache[cmp.key]) : [];
+    return list.length ? { name: c.label, list, counted: Wx.daysCounted(range.from, range.to, c.city.timezone) } : null;
+  }
+
   // The period's pictures and one batch of signed URLs. A failure leaves the history as it is: the viewer then shows
   // "Picture unavailable" for the pictures it knows of (all of them when the list itself failed).
   async function fetchPictures(sb, cityId, from, to) {
@@ -424,6 +475,7 @@
     const key = r.cityId + "|" + rg.from + "|" + rg.to;
     startAir(sb, r.cityId, rg, key);
     startSea(sb, r.cityId, rg, key);
+    DAILY_KEYS.forEach(k => startDaily(sb, DAILY[k], r.cityId, rg, key));
     const freshPics = picCache[key] && Date.now() - picCache[key].at < PIC_MAX_AGE_MS;
     if (!cache[key]) {
       setView("loading");
@@ -484,6 +536,7 @@
       seaSeq++;
       sea = { status: "loading", rows: [] };
       seaKey = key;
+      DAILY_KEYS.forEach(k => { DAILY[k].seq++; DAILY[k].now = { status: "loading", rows: [] }; DAILY[k].key = key; });
       const res = await Wx.demo.history(r.cityId, rg.from, rg.to);
       if (stale()) return;
       if (res.status === 404) return setView("gone");
@@ -495,6 +548,12 @@
     // A demo reply without a sea list (missing or null) shows nothing sea-related.
     sea = seaCache[key] ? { status: "ready", rows: seaCache[key] } : { status: "no-table", rows: [] };
     seaKey = key;
+    // The same for the daily totals; an empty list shows their empty messages.
+    DAILY_KEYS.forEach(k => {
+      const spec = DAILY[k];
+      spec.now = spec.cache[key] ? { status: "ready", rows: spec.cache[key] } : { status: "no-table", rows: [] };
+      spec.key = key;
+    });
     showPeriod(key, r);
   }
   // Keeps one demo function reply in the caches a signed-in load uses.
@@ -503,6 +562,7 @@
     cache[key] = list(d.readings);
     if (Array.isArray(d.air)) airCache[key] = list(d.air);
     if (Array.isArray(d.sea)) seaCache[key] = list(d.sea);
+    DAILY_KEYS.forEach(k => { if (Array.isArray(d[DAILY[k].demo])) DAILY[k].cache[key] = list(d[DAILY[k].demo]); });
     const out = { rows: [], urls: {}, failed: false, at: Date.now() };
     list(d.pictures).forEach(p => {
       if (!parseIso(p.local_date) || (p.slot !== "day" && p.slot !== "night")) return;
@@ -527,11 +587,16 @@
     if (cmp && cmp.key === key) return;
     const n = ++cmpSeq;
     const done = () => n === cmpSeq && cmp && cmp.key === key;
-    const current = { id: c.id, key, status: cache[key] ? "ready" : "loading", air: airCache[key] ? "ready" : "loading" };
+    const known = store => (store[key] ? "ready" : "loading");
+    const current = { id: c.id, key, status: known(cache), air: known(airCache), precip: known(DAILY.precip.cache), sun: known(DAILY.sun.cache) };
+    const extras = ["air"].concat(DAILY_KEYS);
     cmp = current;
     const finish = () => { if (!done()) return; renderCompareMsg(); if (view === "ready") render(); };
-    if (current.status === "ready" && current.air === "ready") return renderCompareMsg();
-    if (demoOn && current.status === "ready") { current.air = "failed"; return renderCompareMsg(); }
+    if (current.status === "ready" && extras.every(k => current[k] === "ready")) return renderCompareMsg();
+    if (demoOn && current.status === "ready") {
+      extras.forEach(k => { if (current[k] === "loading") current[k] = "failed"; });
+      return renderCompareMsg();
+    }
     if (demoOn) {
       // One demo function request per city and period. A city the demo account doesn't have ends the comparison.
       Promise.resolve().then(() => Wx.demo.history(c.id, range.from, range.to)).catch(() => ({ status: 0 })).then(res => {
@@ -548,17 +613,21 @@
         if (res && res.data) storeDemo(key, res.data);
         current.status = cache[key] ? "ready" : "failed";
         current.air = airCache[key] ? "ready" : "failed";
+        DAILY_KEYS.forEach(k => { current[k] = DAILY[k].cache[key] ? "ready" : "failed"; });
         finish();
       });
       renderCompareMsg();
       return;
     }
     const sb = Wx.supabase;
-    if (current.status === "loading") {
+    // A load that takes too long resolves to an error.
+    const timed = promise => {
       let timer = null;
       const late = new Promise(resolve => { timer = setTimeout(() => resolve({ error: { timeout: true } }), COMPARE_TIMEOUT_MS); });
-      Promise.race([fetchRows(sb, c.id, range.from, range.to), late]).catch(e => ({ error: e })).then(res => {
-        clearTimeout(timer);
+      return Promise.race([promise, late]).catch(e => ({ error: e })).then(res => { clearTimeout(timer); return res; });
+    };
+    if (current.status === "loading") {
+      timed(fetchRows(sb, c.id, range.from, range.to)).then(res => {
         if (!res.error) cache[key] = res.data;
         if (!done()) return;
         current.status = res.error ? "failed" : "ready";
@@ -573,6 +642,15 @@
         finish();
       });
     }
+    // The daily totals (specs 0023 and 0027): a failure, a timeout or a missing table just leaves the compare parts out.
+    DAILY_KEYS.filter(k => current[k] === "loading").forEach(k => {
+      timed(fetchDaily(sb, DAILY[k], c.id, range.from, range.to)).then(res => {
+        if (!res.error) DAILY[k].cache[key] = res.data;
+        if (!done()) return;
+        current[k] = res.error ? "failed" : "ready";
+        finish();
+      });
+    });
     renderCompareMsg();
   }
   // Ends any compare load, so its reply is dropped and the next start loads again.
@@ -604,6 +682,7 @@
     sea = null;
     seaKey = "";
     seaSeq++;
+    DAILY_KEYS.forEach(k => Object.assign(DAILY[k], { cache: {}, now: null, key: "", seq: DAILY[k].seq + 1 }));
     sel = null;
     selKey = "";
     rows = null;
@@ -751,6 +830,7 @@
     const ready = view === "ready" && !$("screen-history").hidden;
     const g = ready ? groupShown() : { dates: [] };
     setHidden($("history-sea-hint"), !(g.dates.length && seaSeries(g).has));
+    setHidden($("history-sun-hint"), !(g.dates.length && dailyMain(DAILY.sun).length));
     setHidden($("history-empty"), !(ready && !g.dates.length));
     setHidden($("history-content"), !g.dates.length);
     if (!g.dates.length) {
@@ -767,6 +847,7 @@
     renderStats(g);
     renderTable(g);
     renderCharts(g);
+    renderDaily();
     renderAgree(g);
     renderPicture();
     document.dispatchEvent(new Event("wx-history-render"));
@@ -807,6 +888,7 @@
     });
     const seaTileLi = seaTile(g);
     if (seaTileLi) list.appendChild(seaTileLi);
+    precipTiles().concat(sunTiles()).forEach(li => list.appendChild(li));
     const windLi = windTile(g), humidityLi = humidityTile(g);
     if (windLi) list.appendChild(windLi);
     if (humidityLi) list.appendChild(humidityLi);
@@ -911,6 +993,73 @@
     });
     li.appendChild(list);
     return li;
+  }
+  // One daily-total tile: the label, the value and the caption, with any extra nodes placed by the caller.
+  function dailyTile(cls, label, value, caption) {
+    const li = el("li", "stat " + cls);
+    li.appendChild(el("p", "stat-label", label));
+    li.appendChild(el("p", "stat-value" + (value === NONE ? " stat-none" : ""), value));
+    li.appendChild(el("p", "stat-caption", caption));
+    return li;
+  }
+  // Rain and snow over a list of daily rows (spec 0023), on the stored mm and cm: { total, snow, wettest, dry }. The list
+  // is newest first, so only a strictly wetter day replaces one; wettest is null when no day reached 0.1 mm.
+  function precipStats(list) {
+    let total = 0, snow = 0, wettest = null, dry = 0;
+    list.forEach(x => {
+      total += x.v;
+      snow += x.snow || 0;
+      if (x.v >= 0.1 && (!wettest || x.v > wettest.v)) wettest = x;
+      if (x.v < 0.1 && (x.snow === null || x.snow < 0.1)) dry++;
+    });
+    return { total, snow, wettest, dry };
+  }
+  // "Total precipitation", "Wettest day" and "Dry days" (spec 0023), or none without rows.
+  function precipTiles() {
+    const list = dailyMain(DAILY.precip);
+    if (!list.length) return [];
+    const s = precipStats(list), other = dailyCompare("precip");
+    const total = dailyTile("stat-precip-total", "Total precipitation", Wx.fmt.rain(s.total),
+      list.length + " of " + Wx.daysCounted(range.from, range.to, city.timezone) + " days recorded");
+    if (s.snow >= 0.1) total.insertBefore(el("p", "precip-snow", ("Snow " + Wx.fmt.snow(s.snow)).replace(/ /g, "\u00a0")), total.lastChild);
+    if (other) {
+      total.appendChild(el("p", "precip-compare", other.name + " " + Wx.fmt.rain(precipStats(other.list).total) + " · " +
+        other.list.length + " of " + other.counted + " days"));
+    }
+    const dry = dailyTile("stat-precip-dry", "Dry days", String(s.dry), "Days with no rain or snow");
+    dry.querySelector(".stat-value").appendChild(el("span", "stat-of", " of " + list.length));
+    return [total, s.wettest ? dailyTile("stat-precip-wet", "Wettest day", Wx.fmt.rain(s.wettest.v), Wx.fmt.day(s.wettest.d))
+      : dailyTile("stat-precip-wet", "Wettest day", NONE, "No rain or snow"), dry];
+  }
+  // Sunshine over a list of daily rows (spec 0027), on the stored seconds: { total, high, low }; the newest date on a tie.
+  function sunStats(list) {
+    let total = 0, high = null, low = null;
+    list.forEach(x => {
+      total += x.v;
+      if (!high || x.v > high.v) high = x;
+      if (!low || x.v < low.v) low = x;
+    });
+    return { total, high, low };
+  }
+  // "Sunshine total", "Sunniest day" and "Greyest day" (spec 0027), or none without rows. When every row is equal, one
+  // "Every day" tile takes the place of the two day tiles.
+  function sunTiles() {
+    const list = dailyMain(DAILY.sun);
+    if (!list.length) return [];
+    const s = sunStats(list), other = dailyCompare("sun");
+    const fmt = v => Wx.sunshine.fmt(v).replace(" ", "\u00a0");
+    const total = dailyTile("stat-sun stat-sun-total", "Sunshine total", fmt(s.total),
+      list.length + " of " + Wx.sunshine.daysCounted(range.from, range.to, city.timezone) + " days recorded");
+    if (other) {
+      const line = el("p", "stat-caption stat-sun-cmp"), text = el("span");
+      text.appendChild(el("span", "stat-sun-city", other.name));
+      text.appendChild(document.createTextNode(" " + fmt(sunStats(other.list).total) + " · " + other.list.length + " of " + other.counted + " days"));
+      line.appendChild(text);
+      total.appendChild(line);
+    }
+    if (s.high.v === s.low.v) return [total, dailyTile("stat-sun stat-sun-every", "Every day", fmt(s.high.v), "Same every recorded day")];
+    return [total, dailyTile("stat-sun", "Sunniest day", fmt(s.high.v), Wx.fmt.day(s.high.d)),
+      dailyTile("stat-sun", "Greyest day", fmt(s.low.v), Wx.fmt.day(s.low.d))];
   }
   // The highest and lowest reading of a field (spec 0024) over the table's dates for the chosen source, compared in
   // metric before rounding: { high, low } of { v, d, slot }, or null when the period has no value. Zero is a value.
@@ -1149,6 +1298,7 @@
     const css = getComputedStyle(document.documentElement);
     const v = name => css.getPropertyValue(name).trim();
     return { day: v("--chart-day"), night: v("--chart-night"), compare: v("--chart-compare"), daylight: v("--chart-daylight"), gap: v("--chart-gap"),
+      sunshine: v("--chart-sunshine"), snow: v("--text"),
       surface: v("--surface"), grid: v("--chart-grid"), text: v("--chart-text"), pick: v("--pick"),
       alder: v("--chart-night"), birch: v("--aqi-extremely-poor"), grass: v("--ok") };
   }
@@ -1597,6 +1747,182 @@
     const change = !s ? "no change" : (s < 0 ? "−" : "+") + (min ? min + " min" + (sec ? " " + sec + " s" : "") : sec + " s");
     const note = now === 24 ? " (sun doesn't set)" : now === 0 ? " (sun doesn't rise)" : "";
     return Wx.fmtDaylight(now) + note + ", " + change + " since " + Wx.fmt.day(prev);
+  }
+
+  // --- Daily totals (specs 0023 and 0027) ---
+  // The Rain and snow and Sunshine cards: hidden while loading or without their table, otherwise a chart, or the empty or
+  // error message in its place. Without Chart.js only the chart and its legend are hidden; the text and tiles still show.
+  function renderDaily() {
+    [["precip", MSG.precipEmpty, MSG.precipFailed, precipChart], ["sun", MSG.sunEmpty, MSG.sunFailed, sunChart]].forEach(([key, empty, failed, chart]) => {
+      const id = name => $("history-" + key + "-" + name);
+      const status = dailyStatus(DAILY[key]), list = dailyMain(DAILY[key]);
+      const plot = show => { setHidden(id("box"), !show); setHidden(id("legend"), !show); };
+      const usable = typeof window.Chart === "function";
+      setHidden(id("card"), status !== "ready" && status !== "failed");
+      id("msg").textContent = status === "failed" ? failed : status === "ready" && !list.length ? empty : "";
+      setHidden(id("msg"), !id("msg").textContent);
+      plot(usable && list.length > 0);
+      if (!usable || !list.length) return;
+      try {
+        chart(list, dailyCompare(key), colors());
+      } catch (e) {
+        plot(false);
+        setHidden($("history-charts-msg"), false);
+      }
+    });
+  }
+  // Every date of the period, oldest first, and one value of each daily row on those dates (null where there is no row).
+  function periodDates() {
+    const dates = [];
+    for (let d = range.from; d <= range.to; d = addDays(d, 1)) dates.push(d);
+    return dates;
+  }
+  function onDates(dates, list, field) {
+    const by = {};
+    list.forEach(x => { by[x.d] = x[field]; });
+    return dates.map(d => (by[d] === undefined ? null : by[d]));
+  }
+  // Chart.js skips a line's missing points, so its own tooltip would jump from a gap to the nearest recorded day. This
+  // tooltip mode always takes the date under the pointer and gives a missing point a place to stand, for "Not recorded".
+  function dateMode() {
+    const modes = window.Chart.Interaction && window.Chart.Interaction.modes;
+    if (!modes) return "index";
+    modes.wxDate = (chart, evt) => {
+      const x = chart.scales.x, last = chart.data.labels.length - 1;
+      const index = Math.max(0, Math.min(last, x.getValueForPixel(evt.x)));
+      const at = { x: x.getPixelForValue(index), y: (chart.chartArea.top + chart.chartArea.bottom) / 2 };
+      return chart.getSortedVisibleDatasetMetas().filter(meta => meta.data[index]).map(meta => ({ datasetIndex: meta.index, index,
+        element: meta.data[index].skip ? { x: at.x, y: at.y, hasValue: () => true, tooltipPosition: () => at } : meta.data[index] }));
+    };
+    return "wxDate";
+  }
+  // The options both daily charts share; callbacks and scales are their own.
+  function dailyOptions(c, tooltip, scales) {
+    return {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: Object.assign({ mode: dateMode(), usePointStyle: true, borderColor: c.grid, borderWidth: 1, padding: 10, boxPadding: 4 }, tooltip)
+      },
+      scales
+    };
+  }
+  // The Rain and snow chart (spec 0023): one solid bar per recorded date on the left axis, and a dashed snow line on a right
+  // axis when a date has 0.1 cm or more. The compare city (dailyCompare or null) gets hollow bars up to 31 dates and a
+  // dotted line beyond, and its own snow line. Data are in the chart's unit; the 0.1 cm rule uses the stored cm.
+  function precipChart(list, other, c) {
+    const f = Wx.unit === "F", dates = periodDates(), n = dates.length;
+    const main = other ? shortName(city) + " · " : "", name = other ? other.name + " · " : "";
+    const convert = (vals, per) => vals.map(v => (v === null ? null : f ? v / per : v));
+    const snowy = vals => vals.some(v => v !== null && v >= 0.1);
+    const pair = !!other && n <= 31;
+    // Each dataset carries its city's stored rows by date (wxRows), for the tooltip.
+    const byDate = rowsOf => { const by = {}; rowsOf.forEach(x => { by[x.d] = x; }); return by; };
+    const mainRows = byDate(list), otherRows = other ? byDate(other.list) : null;
+    // Bar widths by the number of dates and whether the bars are side by side (docs/design/0023).
+    const size = n <= 14 ? { categoryPercentage: pair ? 0.8 : 0.7, barPercentage: 0.9, maxBarThickness: pair ? 18 : 28 }
+      : n <= 31 ? { categoryPercentage: pair ? 0.9 : 0.85, barPercentage: 0.9, maxBarThickness: pair ? 12 : 20 }
+        : { categoryPercentage: n <= 100 ? 0.9 : 1, barPercentage: 1 };
+    const items = [["precip", main + "Precipitation"]];
+    const datasets = [Object.assign({ type: "bar", label: main + "Precipitation", data: convert(onDates(dates, list, "v"), 25.4), yAxisID: "y",
+      backgroundColor: c.night, borderColor: c.night, hoverBackgroundColor: c.night, hoverBorderColor: c.night, borderWidth: 0,
+      borderRadius: n <= 31 ? 2 : 0, borderSkipped: "start", pointStyle: "rect", order: 3, wxRows: mainRows }, size)];
+    if (other) {
+      const base = { label: name + "Precipitation", data: convert(onDates(dates, other.list, "v"), 25.4), yAxisID: "y", borderColor: c.compare, wxRows: otherRows };
+      items.push([pair ? "compare-bar" : "compare-precip-line", base.label]);
+      datasets.push(pair ? Object.assign(base, { type: "bar", backgroundColor: "transparent", hoverBackgroundColor: "transparent",
+        hoverBorderColor: c.compare, borderWidth: n <= 14 ? 1.5 : 1, borderSkipped: false, pointStyle: "rect", order: 3 }, size)
+        : Object.assign(base, { type: "line", backgroundColor: c.compare, borderWidth: 2, borderDash: [2, 3], fill: false, pointStyle: "line",
+          pointRadius: 0, pointHoverRadius: 3, pointHitRadius: 6, spanGaps: false, tension: 0, order: 2 }));
+    }
+    // A snow line's markers sit only on snow days, so a dry spell is a bare line on 0.
+    const snowLine = (label, cm, color, dash, style, r, order, wxRows) => {
+      const radius = ctx => (cm[ctx.dataIndex] >= 0.1 ? r : 0);
+      return { type: "line", label, data: convert(cm, 2.54), yAxisID: "y1", borderColor: color, backgroundColor: color, borderWidth: 2,
+        borderDash: dash, fill: false, pointStyle: style, pointBackgroundColor: color, pointBorderColor: c.surface, pointBorderWidth: 1.5,
+        pointHoverBackgroundColor: color, pointHoverBorderColor: c.surface, pointHoverBorderWidth: 1.5, pointRadius: radius,
+        pointHoverRadius: ctx => radius(ctx) + 1.5, pointHitRadius: 6, spanGaps: false, tension: 0, clip: 6, order, wxRows, wxSnow: true };
+    };
+    const snow = onDates(dates, list, "snow"), cSnow = other ? onDates(dates, other.list, "snow") : [];
+    if (snowy(snow)) {
+      items.push(["snow", main + "Snowfall"]);
+      datasets.push(snowLine(main + "Snowfall", snow, c.snow, [6, 4], "rectRot", n <= 45 ? 4 : 2.5, 0, mainRows));
+    }
+    if (snowy(cSnow)) {
+      items.push(["compare-snow", name + "Snowfall"]);
+      datasets.push(snowLine(name + "Snowfall", cSnow, c.compare, [12, 3, 2, 3], "triangle", n <= 45 ? 4.5 : 3, 1, otherRows));
+    }
+    setLegend($("history-precip-legend"), items);
+    const font = { family: getComputedStyle(document.body).fontFamily, size: 12 };
+    const ticks = extra => Object.assign({ color: c.text, font }, extra);
+    // "0", "5 mm" or "0.25 in", without trailing zeros.
+    const tick = unit => v => (v === 0 ? "0" : Number(v.toFixed(2)) + " " + unit);
+    const scales = {
+      x: { grid: { display: false }, border: { color: c.grid }, ticks: ticks({ autoSkip: true, autoSkipPadding: 12, maxRotation: 0 }) },
+      y: { beginAtZero: true, suggestedMax: f ? 0.2 : 5, grid: { color: c.grid }, border: { display: false },
+        ticks: ticks({ padding: 8, maxTicksLimit: 5, callback: tick(f ? "in" : "mm") }) }
+    };
+    if (snowy(snow) || snowy(cSnow)) {
+      scales.y1 = { position: "right", beginAtZero: true, suggestedMax: f ? 1 : 2, grid: { drawOnChartArea: false }, border: { display: false },
+        ticks: ticks({ padding: 8, maxTicksLimit: 5, callback: tick(f ? "in" : "cm") }) };
+    }
+    // "Precipitation: 18.2 mm", "Snowfall: 4 cm" or "Precipitation: Not recorded", from the stored values. A missing snow
+    // value has no line of its own.
+    const label = ctx => {
+      const row = ctx.dataset.wxRows[dates[ctx.dataIndex]];
+      return ctx.dataset.label + ": " + (!row ? "Not recorded" : ctx.dataset.wxSnow ? Wx.fmt.snow(row.snow) : Wx.fmt.rain(row.v));
+    };
+    const options = dailyOptions(c, { filter: item => !(item.dataset.wxSnow && item.raw === null), callbacks: { label } }, scales);
+    // "Rain and snow, Oct 1 to Oct 7. Total 23.4 mm over 6 recorded days, wettest Oct 3 with 18.2 mm, snowfall 4 cm, 3 dry days."
+    const days = (k, word) => k + " " + word + (k === 1 ? " day" : " days");
+    const total = (word, s, l) => " " + word + " " + Wx.fmt.rain(s.total) + " over " + days(l.length, "recorded") +
+      (s.wettest ? ", wettest " + Wx.fmt.day(s.wettest.d) + " with " + Wx.fmt.rain(s.wettest.v) : "") +
+      (s.snow >= 0.1 ? ", snowfall " + Wx.fmt.snow(s.snow) : "") + ", " + days(s.dry, "dry") + ".";
+    draw($("history-precip-chart"), { type: "bar", data: { labels: dates.map(Wx.fmt.day), datasets }, options },
+      "Rain and snow, " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) + "." + total("Total", precipStats(list), list) +
+      (other ? " " + other.name + ":" + total("total", precipStats(other.list), other.list) : ""));
+  }
+  // The Sunshine chart (spec 0027): hours of bright sun on every date of the period, with a light fill, and the compare
+  // city's as a dotted line. A recorded 0 is a point on the axis; a date without a row is a gap.
+  function sunChart(list, other, c) {
+    const dates = periodDates();
+    const seconds = onDates(dates, list, "v"), cSeconds = other ? onDates(dates, other.list, "v") : null;
+    const hours = seconds.map(Wx.sunshine.hours);
+    const mainName = other ? shortName(city) : "";
+    // On long periods only a day between two gaps keeps its point, so it doesn't disappear.
+    const missing = i => hours[i] === undefined || hours[i] === null;
+    const radius = dates.length <= 45 ? 3 : ctx => (missing(ctx.dataIndex - 1) && missing(ctx.dataIndex + 1) ? 3 : 0);
+    const datasets = [{ label: other ? mainName + " · Sunshine" : "Sunshine", data: hours, borderColor: c.sunshine, backgroundColor: c.sunshine + "29",
+      fill: "origin", borderWidth: 2, borderDash: [], pointStyle: "circle", pointBackgroundColor: c.sunshine, pointBorderColor: c.sunshine,
+      pointHoverBackgroundColor: c.sunshine, pointRadius: radius, pointHoverRadius: 5, pointBorderWidth: 0, pointHitRadius: 8,
+      spanGaps: false, tension: 0, clip: 4, order: 1 }];
+    const items = [["sun", other ? mainName : "Sunshine"]];
+    if (other) {
+      datasets.push({ label: other.name + " · Sunshine", data: cSeconds.map(Wx.sunshine.hours), borderColor: c.compare, backgroundColor: c.compare,
+        fill: false, borderWidth: 2, borderDash: [2, 3], pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 8, spanGaps: false, tension: 0, order: 2 });
+      items.push(["compare-sun", other.name]);
+    }
+    setLegend($("history-sun-legend"), items);
+    const font = { family: getComputedStyle(document.body).fontFamily, size: 12 };
+    const ticks = extra => Object.assign({ color: c.text, font }, extra);
+    // The date is the title; the line reads "5.2 h", "Oslo · Sunshine: 5.2 h" with a compare city, or "Not recorded".
+    const label = ctx => (other ? ctx.dataset.label + ": " : "") +
+      (Wx.sunshine.fmt((ctx.datasetIndex === 0 ? seconds : cSeconds)[ctx.dataIndex]) || "Not recorded");
+    const options = dailyOptions(c, { callbacks: { label } }, {
+      x: { grid: { display: false }, border: { color: c.grid }, ticks: ticks({ autoSkip: true, autoSkipPadding: 16, maxRotation: 0 }) },
+      y: { min: 0, suggestedMax: 4, grid: { color: c.grid }, border: { display: false },
+        ticks: ticks({ padding: 8, precision: 0, maxTicksLimit: 6, callback: v => v + "h" }) }
+    });
+    // "Sunshine, Dec 15 to Dec 21. Total 11.4 h, 4 of 6 days recorded. Sunniest Dec 18, 5.2 h. Greyest Dec 16, 0.0 h."
+    const s = sunStats(list), fmt = Wx.sunshine.fmt;
+    const total = (word, l, sum, counted) => " " + word + " " + fmt(sum) + ", " + l.length + " of " + counted + " days recorded.";
+    draw($("history-sun-chart"), { type: "line", data: { labels: dates.map(Wx.fmt.day), datasets }, options },
+      "Sunshine, " + Wx.fmt.day(range.from) + " to " + Wx.fmt.day(range.to) + "." +
+      total("Total", list, s.total, Wx.sunshine.daysCounted(range.from, range.to, city.timezone)) +
+      (s.high.v === s.low.v ? " Every recorded day " + fmt(s.high.v) + "."
+        : " Sunniest " + Wx.fmt.day(s.high.d) + ", " + fmt(s.high.v) + ". Greyest " + Wx.fmt.day(s.low.d) + ", " + fmt(s.low.v) + ".") +
+      (other ? " " + other.name + ":" + total("total", other.list, sunStats(other.list).total, other.counted) : ""));
   }
 
   // --- Source agreement (spec 0021) ---

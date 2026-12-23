@@ -52,13 +52,15 @@
   //   Air quality (spec 0015): "latest_air_quality.select" and "air_quality.select" default to a missing-table error
   //   (SB_ERR.noTable), the state before the 0007 migration, in which the page looks exactly as it did before 0015.
   //   Sea temperature (spec 0022): "latest_sea_temperature.select" and "sea_temperature.select" default the same way
-  //   (before the 0009 migration).
+  //   (before the 0009 migration), and so do the daily totals "daily_precip.select", "daily_sunshine.select" and
+  //   "latest_sunshine.select" (specs 0023 and 0027, before the 0010 and 0011 migrations).
   //   Readings are paged with range(); script them with sb.replies["readings.select"] = pages(rows), and the history
   //   view's city with sb.replies["cities.select"] = { data: cityRow or null, error } (its chain ends with maybeSingle).
   let sb = null;
   function resetSupabase() {
     sb = { calls: [], replies: { "latest_air_quality.select": { data: null, error: SB_ERR.noTable }, "air_quality.select": { data: null, error: SB_ERR.noTable },
-      "latest_sea_temperature.select": { data: null, error: SB_ERR.noTable }, "sea_temperature.select": { data: null, error: SB_ERR.noTable } },
+      "latest_sea_temperature.select": { data: null, error: SB_ERR.noTable }, "sea_temperature.select": { data: null, error: SB_ERR.noTable },
+      "daily_precip.select": { data: null, error: SB_ERR.noTable }, "daily_sunshine.select": { data: null, error: SB_ERR.noTable }, "latest_sunshine.select": { data: null, error: SB_ERR.noTable } },
       listeners: [], loaded: true,
       config: { supabaseUrl: "https://mock.supabase.co", supabaseAnonKey: "mock-anon-key" } };
   }
@@ -3598,7 +3600,8 @@
     await open("#history/5/7d/avg");
     await pick("7");
     eq("3 the hash gets the compare part", hash(), "#history/5/7d/avg/7");
-    eq("3 only readings and air_quality are requested", [...new Set(sb.calls.map(c => c.method))].sort().join(), "air_quality.select,readings.select");
+    // Specs 0023 and 0027 add the compare city's daily totals.
+    eq("3 only readings, air_quality and the daily totals are requested", [...new Set(sb.calls.map(c => c.method))].sort().join(), "air_quality.select,daily_precip.select,daily_sunshine.select,readings.select");
     ok("3 every new request is for city 7 with city 5's dates", sb.calls.length >= 2 && sb.calls.every(c => cityOf(c.args[0]) === 7 &&
       JSON.stringify(ops(c.args[0], "gte")[0]) === JSON.stringify(["local_date", S.range.from]) && JSON.stringify(ops(c.args[0], "lte")[0]) === JSON.stringify(["local_date", S.range.to])), JSON.stringify(S.range));
     eq("3 four temperature datasets, the main city first", labels(TEMP).join("|"), "Paris · Day (12pm)|Paris · Night (12am)|Oslo · Day (12pm)|Oslo · Night (12am)");
@@ -3800,6 +3803,7 @@
       ok("12 --chart-compare is defined in " + name, /--chart-compare\s*:/.test(block(sel)));
     }
     const tokenNow = () => win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-compare").trim();
+    doc.documentElement.setAttribute("data-theme", "light"); await settle();
     const light = tokenNow();
     eq("12 the compare line uses the light token", chartOf(TEMP).config.data.datasets[2].borderColor, light);
     doc.documentElement.setAttribute("data-theme", "dark"); await settle();
@@ -3882,7 +3886,9 @@
 
     // --- 4. Card and dates ---
     await open("#history/5/7d/avg");
-    ok("4 the card is visible and is the last chart card, after the averages", visible(card()) && card() === doc.querySelector(".history-charts").lastElementChild &&
+    // Spec 0027 puts the Sunshine card right after it, hidden here without its table.
+    ok("4 the card is visible and is the last visible chart card, after the averages", visible(card()) && card().nextElementSibling === $("history-sun-card") &&
+      $("history-sun-card") === doc.querySelector(".history-charts").lastElementChild && !visible($("history-sun-card")) &&
       card().previousElementSibling === $("history-avg-card"));
     eq("4 the title", $("history-daylight-title").textContent.trim(), "Daylight");
     eq("4 the canvas is an image", $(DL).getAttribute("role"), "img");
@@ -4018,6 +4024,7 @@
       ok("12 --chart-daylight is defined in " + name, /--chart-daylight\s*:/.test(block(sel)));
     }
     const token = () => win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-daylight").trim();
+    doc.documentElement.setAttribute("data-theme", "light"); await settle();
     const light = token();
     eq("12 the main line uses the light token", ds()[0].borderColor, light);
     doc.documentElement.setAttribute("data-theme", "dark"); await settle();
@@ -4113,7 +4120,7 @@
     // Open it again and look at the requests it makes.
     await open("", { rows: rowsOf([[D(27), "day", 20, 18.5]]) });
     win.location.hash = "#history/5/7d/avg"; await settle();
-    eq("1 History makes only the existing requests", [...new Set(sb.calls.map(c => c.method))].sort().join(), "air_quality.select,city_pictures.select,cities.select,readings.select,sea_temperature.select".split(",").filter(m => sbCalls(m).length).sort().join());
+    eq("1 History makes only the existing requests", [...new Set(sb.calls.map(c => c.method))].sort().join(), "air_quality.select,city_pictures.select,cities.select,daily_precip.select,daily_sunshine.select,readings.select,sea_temperature.select".split(",").filter(m => sbCalls(m).length).sort().join());
     eq("1 one readings request for city 5", sbCalls("readings.select").length, 1);
     const indexSrc = await (await fetch("../index.html", { cache: "no-store" })).text();
     const scripts = [...indexSrc.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(m => m[1]);
@@ -4300,6 +4307,7 @@
       ok("12 --chart-gap is defined in " + name, /--chart-gap\s*:/.test(block(s)));
     }
     const token = () => win.getComputedStyle(doc.documentElement).getPropertyValue("--chart-gap").trim();
+    doc.documentElement.setAttribute("data-theme", "light"); await settle();
     const light = token();
     eq("12 the mark dataset uses the light token", ds()[2].borderColor, light);
     doc.documentElement.setAttribute("data-theme", "dark"); await settle();
@@ -4601,9 +4609,9 @@
     // 2. Placement and order
     await open("#history/5/7d/avg");
     const wc = $("history-wind-card"), hc = $("history-humidity-card");
-    // Spec 0025 puts the Good days card between Humidity and Air quality.
+    // Spec 0025 puts the Good days card between Humidity and Air quality, and spec 0023 Rain and snow right before Air quality.
     ok("2 Wind follows Sea temperature, Humidity follows Wind and comes before Good days and Air quality", $("history-sea-card").nextElementSibling === wc &&
-      wc.nextElementSibling === hc && hc.nextElementSibling === $("history-good-card") && $("history-good-card").nextElementSibling === $("history-air-card"));
+      wc.nextElementSibling === hc && hc.nextElementSibling === $("history-good-card") && $("history-good-card").nextElementSibling === $("history-precip-card"));
     ok("2 titles and visible cards", visible(wc) && visible(hc) && $("history-wind-title").textContent === "Wind" && $("history-humidity-title").textContent === "Humidity");
     ok("2 canvases are images with no tabindex", ["wind", "humidity"].every(k => $("history-" + k + "-chart").getAttribute("role") === "img" && !$("history-" + k + "-chart").hasAttribute("tabindex")));
     ok("2 legends are aria-hidden", ["wind", "humidity"].every(k => $("history-" + k + "-legend").getAttribute("aria-hidden") === "true"));
@@ -4804,7 +4812,7 @@
     const W = series(week, i => [1, 4, 6].includes(i) ? "good" : "bad");
     await open("#history/7/7d/avg", { rows: { 7: W } });
     ok("2 the card sits between Humidity and Air quality and is titled", visible(card()) && card().previousElementSibling === $("history-humidity-card") &&
-      card().nextElementSibling === $("history-air-card") && $("history-good-title").textContent === "Good days");
+      card().nextElementSibling === $("history-precip-card") && $("history-precip-card").nextElementSibling === $("history-air-card") && $("history-good-title").textContent === "Good days");
     eq("2 four activity radios", [...doc.querySelectorAll("#history-good-activity label")].map(l => l.textContent.trim()).join("|"), "Run|Cycle|Washing line|Starry night");
     eq("2 Run is checked on first visit", checked(), "run");
     eq("8 sentence, one city", summary(), "Oslo gave you 3 good running days in this period, out of 7 with readings.");
