@@ -47,11 +47,9 @@
   }
   Wx.goodDay = goodDay;
 
-  // The saved activity, or Run.
-  function activity() {
-    const a = Wx.load(KEY, "run");
-    return ACTIVITIES.includes(a) ? a : "run";
-  }
+  // The chosen activity: the saved one, or Run. Kept here too, so a choice still works when storage is blocked.
+  let chosen = Wx.load(KEY, "run");
+  if (!ACTIVITIES.includes(chosen)) chosen = "run";
   const radios = () => Array.from(document.querySelectorAll('#history-good-activity input[name="history-good-activity"]'));
   const noun = (act, n) => NOUNS[act][n === 1 ? 0 : 1];
   const setHidden = (node, hide) => { if (node.hidden !== hide) node.hidden = hide; };
@@ -106,7 +104,7 @@
     const v = Wx.historyView();
     // Without content the card is hidden with the rest of #history-content.
     if (!v) return;
-    const act = activity();
+    const act = chosen;
     radios().forEach(r => { if (r.checked !== (r.value === act)) r.checked = r.value === act; });
     const dates = v.g.dates.slice().reverse();
     const marks = dates.map(d => goodDay(act, v.g.by[d], v.source));
@@ -119,8 +117,10 @@
     setHidden(strip, empty);
     setHidden(ends, empty);
     setHidden(msg, !empty);
+    // The message is a polite live region, so its text is set after it shows and only when it changes.
     if (empty) {
-      msg.textContent = "Not enough readings to count " + noun(act, 0) + " for this source in this period.";
+      const none = "Not enough readings to count " + noun(act, 0) + " for this source in this period.";
+      if (msg.textContent !== none) msg.textContent = none;
       summary.textContent = "";
       fillStrip(strip, [], [], act, false);
       return;
@@ -182,11 +182,13 @@
   // --- Events ---
   $("history-good-activity").addEventListener("change", e => {
     if (!e.target || e.target.name !== "history-good-activity" || !ACTIVITIES.includes(e.target.value)) return;
-    Wx.save(KEY, e.target.value);
+    chosen = e.target.value;
+    Wx.save(KEY, chosen);
     render();
   });
   // Left and Right move between good days, Home and End go to the first and last; Enter, Space or a click shows the day.
   $("history-good-strip").addEventListener("keydown", e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const goods = Array.from($("history-good-strip").querySelectorAll("button.good-cell"));
     const i = goods.indexOf(e.target);
     if (i < 0) return;
@@ -204,6 +206,6 @@
     Wx.historyShowDay(btn.dataset.date);
   });
   document.addEventListener("wx-history-render", render);
-  radios().forEach(r => { r.checked = r.value === activity(); });
+  radios().forEach(r => { r.checked = r.value === chosen; });
   renderRules();
 })();
