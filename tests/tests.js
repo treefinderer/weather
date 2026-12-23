@@ -5090,7 +5090,7 @@
     const cityOf = chain => { const a = ops(chain, "eq").find(x => x[0] === "city_id" || x[0] === "id"); return a && a[1]; };
     // Rows of the asked period only, as Supabase would send them.
     const inPeriod = (list, chain) => list.filter(r => r.local_date >= ops(chain, "gte")[0][1] && r.local_date <= ops(chain, "lte")[0][1]);
-    const open = async (hash, rows, air) => {
+    const open = async (hash, rows, air, width) => {
       clock.now = Date.UTC(2026, 9, 27, 12);
       sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
       sb.replies["user_cities.select"] = { data: CITIES.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: c })), error: null };
@@ -5099,7 +5099,7 @@
       sb.replies["city_pictures.select"] = sb.replies["sea_temperature.select"] = { data: [], error: null };
       sb.replies["air_quality.select"] = chain => ({ data: (air || {})[cityOf(chain)] || [], error: null });
       sb.replies["profiles.upsert"] = { data: null, error: null };
-      await loadPage(1280);
+      await loadPage(width || 1280);
       win.location.hash = hash; await settle();
     };
     const card = () => $("history-story");
@@ -5175,6 +5175,223 @@
     // Mean gap 3.05°C (3.0 and 3.1 by turns): 3.1°C, 5.5°F.
     const gaps = dates(7).slice(0, 6).flatMap((d, i) => [row("open-meteo", "day", d, 9.2), row("met-norway", "day", d, i % 2 ? 6.1 : 6.2)]);
     ok("9 a mean gap of 3.05°C reads 3.1°C and 5.5°F", /by 3\.1°C on average/.test(engine(gaps, "C")) && /by 5\.5°F on average/.test(engine(gaps, "F")), engine(gaps, "C") + " " + engine(gaps, "F"));
+
+    // 1. No new requests or external URLs
+    const src = f => fetch("../" + f, { cache: "no-store" }).then(r => r.text());
+    const html = await src("index.html"), storyJs = await src("story.js"), css = await src("style.css");
+    eq("1 one local story.js script tag", [...html.matchAll(/<script src="story\.js(\?v=\d+)?">/g)].length, 1);
+    ok("1 story.js makes no request of its own", !/\bfetch\(|supabase|\.rpc\(|https?:|XMLHttpRequest|sendBeacon|WebSocket/.test(storyJs));
+
+    const change = (sel, value) => { const e = doc.querySelector(sel); if (value == null) e.checked = true; else e.value = value; e.dispatchEvent(new win.Event("change", { bubbles: true })); };
+    const source = async v => { change('#history-source input[value="' + v + '"]'); await settle(); };
+    const unit = async u => { change('#screen-settings input[name="unit"][value="' + u + '"]'); await settle(); };
+    const next = async () => { $("history-story-next").click(); await settle(); };
+    const facts = () => [...$("history-story-text").querySelectorAll("button.story-fact")];
+    const factList = () => facts().map(b => b.textContent + "|" + b.dataset.date + "|" + b.dataset.fact).join(";");
+    const fact = kind => facts().find(b => b.dataset.fact === kind);
+    const traffic = () => sb.calls.length + "/" + mock.calls.length;
+    const marked = () => [...$("history-table").querySelectorAll("tr.is-agree-target")].map(t => t.dataset.date).join(",");
+
+    // 2 and 4. Markup and fact buttons
+    await open("#history/5/30d/avg", { 5: fixture });
+    ok("2 the card is labelled by its title, and the range is inside the live region", card().getAttribute("aria-labelledby") === "history-story-title" &&
+      $("history-story-title").textContent === "Week in a story" && $("history-story-live").getAttribute("aria-live") === "polite" &&
+      $("history-story-live").contains($("history-story-range")) && $("history-story-live").contains($("history-story-text")));
+    eq("4 the two fact buttons", factList(), "The night into Wednesday|2026-10-21|frost;Friday's|2026-10-23|swing");
+    ok("4 both are described as showing the day in the table", facts().every(b => b.type === "button" &&
+      $(b.getAttribute("aria-describedby")).textContent === "Shows this day in the table"));
+
+    // 5 and 6. Engine units, then Previous and Next
+    let before = traffic();
+    const inUnit = u => win.Wx.weekStory({ rows: fixture, source: "avg", cityName: "Bergen", from: "2026-09-28", weekEnd: "2026-10-27", unit: u })
+      .sentences.map(s => s.map(p => (typeof p === "string" ? p : p.text)).join("")).join(" ");
+    const STORY_F = STORY.replace("-2°C", "28°F").replace("9°C", "16°F");
+    eq("5 engine with unit F while the page is in °C", win.Wx.unit + " " + inUnit("F"), "C " + STORY_F);
+    ok("6 Next week is disabled on the newest week", $("history-story-next").disabled && !$("history-story-prev").disabled);
+    await prev();
+    ok("6 Next week is enabled on an older week", !$("history-story-next").disabled);
+    await source("met-norway");
+    eq("6 changing Source keeps the shown week", range(), "Oct 14 – Oct 20");
+    await source("avg");
+    await next();
+    eq("6 Next week returns to the newest", range() + " " + text(), "Oct 21 – Oct 27 " + STORY);
+    await prev(); await prev(); await prev();
+    eq("6 three presses back", range(), "Sep 30 – Oct 6");
+    $("history-story-prev").focus();
+    await prev();
+    eq("6 one more: range and too-few message", range() + " " + text(), "Sep 23 – Sep 29 Not enough readings to tell this week's story yet (2 of 7 days recorded).");
+    ok("6 oldest week: no fact buttons, Previous disabled, Next enabled", !facts().length && $("history-story-prev").disabled && !$("history-story-next").disabled);
+    eq("6 focus moves from the disabled Previous to Next", doc.activeElement && doc.activeElement.id, "history-story-next");
+    eq("6 the hint asks for a longer period", $("history-story-hint").textContent, "Choose a longer period to read older weeks.");
+    await next(); await next(); await next(); await next();
+    eq("6 focus moves from the disabled Next to Previous", doc.activeElement && doc.activeElement.id, "history-story-prev");
+    eq("6 no hint once Previous is enabled", $("history-story-hint").textContent, "");
+    eq("1 Previous, Next and Source make no request", traffic(), before);
+    const reads = sbCalls("readings.select").length;
+    await unit("F");
+    eq("5 the page in °F", win.Wx.unit + " " + text(), "F " + STORY_F);
+    eq("5 engine with unit C while the page is in °F", inUnit("C"), STORY);
+    eq("5 the unit switch keeps the chosen facts", factList(), "The night into Wednesday|2026-10-21|frost;Friday's|2026-10-23|swing");
+    eq("5 the unit switch reads no readings again", sbCalls("readings.select").length, reads);
+    await unit("C");
+
+    // 10. A fact button shows its day (30 days)
+    const hash = win.location.hash;
+    before = traffic();
+    fact("swing").click();
+    ok("10 a fact marks only its row, focuses the date cell, keeps the hash and asks for nothing", marked() === "2026-10-23" &&
+      doc.activeElement === $("history-table").querySelector("tr.is-agree-target th") && win.location.hash === hash && traffic() === before, marked());
+    await source("open-meteo");
+    eq("10 a Source change clears the highlight", marked(), "");
+    await source("avg");
+
+    // 10. Paging: 90 dates, the only frost on the 40th newest
+    const long = dates(90).flatMap((d, i) => both(d, 12, i === 39 ? -3 : 6));
+    await open("#history/5/90d/avg", { 5: long });
+    for (let i = 0; i < 5; i++) await prev();
+    ok("10 five presses reach the frost week", !!fact("frost") && fact("frost").dataset.date === dates(90)[39], factList());
+    if (fact("frost")) {
+      fact("frost").click(); await settle();
+      eq("10 the table turns to the date's page", $("history-page-info").textContent, "Days 32–62 of 90");
+      ok("10 only that row is marked and its date cell focused, hash unchanged", marked() === dates(90)[39] &&
+        doc.activeElement === $("history-table").querySelector("tr.is-agree-target th") && win.location.hash === "#history/5/90d/avg", marked());
+      $("history-older").click(); await settle();
+      eq("10 Older clears the highlight", marked(), "");
+    }
+    await open("#history/5/12m/avg", { 5: long });
+    for (let i = 0; i < 60 && !$("history-story-prev").disabled; i++) await prev();
+    ok("6 a 12-month period has no hint at its oldest week", $("history-story-prev").disabled && $("history-story-hint").textContent === "", $("history-story-hint").textContent);
+
+    // 2. Hidden while loading, on an error, when the city is gone and with no readings
+    const openWith = async (key, reply) => {
+      await open("#history/5/30d/avg", { 5: fixture });
+      win.location.hash = ""; await settle();
+      sb.replies[key] = reply;
+      win.location.hash = "#history/5/7d/avg"; await settle();
+    };
+    await openWith("readings.select", new Promise(() => {}));
+    ok("2 hidden while loading", !visible(card()));
+    await openWith("readings.select", { data: null, error: SB_ERR.network });
+    ok("2 hidden on a readings error", !visible(card()) && visible($("history-error")));
+    await openWith("cities.select", { data: null, error: null });
+    ok("2 hidden when the city is gone", !visible(card()) && visible($("history-gone")));
+    await openWith("readings.select", pages([]));
+    ok("2 hidden with no readings in the period", !visible(card()) && visible($("history-empty")));
+
+    // 7. Frost rules
+    const frost = async (hash7, rows) => { await open(hash7, { 5: rows }); return text(); };
+    ok("7 short lookback", (await frost("#history/5/7d/avg", fixture)).includes("The night into Wednesday dropped below freezing (-2°C)."), text());
+    const earlierFrost = fixture.map(r => (r.local_date === "2026-10-10" && r.slot === "night" ? Object.assign({}, r, { temperature_c: -1 }) : r));
+    ok("7 an earlier frost in a long lookback: no frost sentence", !/frost|freezing/.test(await frost("#history/5/30d/avg", earlierFrost)), text());
+    const zero = fixture.map(r => (r.temperature_c === -2 ? Object.assign({}, r, { temperature_c: 0 }) : r));
+    ok("7 exactly 0.0°C is not frost", !/frost|freezing/.test(await frost("#history/5/7d/avg", zero)), text());
+
+    // 8. Wind and sky, in the engine: calm weeks of Day 9 and Night 6
+    const weekDays = dates(7).reverse();
+    const tell = (rows, u, src2) => win.Wx.weekStory({ rows, source: src2 || "avg", cityName: "Bergen", from: "2026-10-21", weekEnd: "2026-10-27", unit: u || "C" })
+      .sentences.map(s => s.map(p => (typeof p === "string" ? p : p.text)).join(""));
+    // edit(row, n) gives row's overrides; n counts the 14 slots, oldest first.
+    const calm = edit => weekDays.flatMap((d, i) => both(d, 9, 6).map(r => Object.assign(r, edit ? edit(r, 2 * i + (r.slot === "night" ? 1 : 0)) : null)));
+    const gust = ms => tell(calm(r => (r.local_date === "2026-10-25" && r.slot === "day" ? { wind_speed_ms: ms } : null)));
+    const g12 = gust(12);
+    eq("8 a 12 m/s reading is the windiest", g12[1], "Sunday at noon was the windiest, at 43 km/h.");
+    ok("8 followed by the warmest sentence", /^The warmest reading was /.test(g12[2]), g12[2]);
+    ok("8 10.7 m/s is not windy", !/windiest/.test(gust(10.7).join(" ")));
+    eq("8 5 of 14 slots Rain is wet", tell(calm((r, n) => ({ weather_code: n < 5 ? "61" : "0" })))[0], "A wet, cool week in Bergen.");
+    eq("8 2 Snow slots are snowy", tell(calm((r, n) => ({ weather_code: n < 2 ? "71" : "0" })))[0], "A snowy, cool week in Bergen.");
+    eq("8 no conditions, mean 7°C", tell(calm(r => ({ weather_code: null, temperature_c: r.slot === "day" ? 8 : 6 })))[0], "A cool week in Bergen.");
+
+    // 9. Sources sentence
+    const apart = calm(r => (r.source === "met-norway" ? { temperature_c: r.temperature_c - 3 } : null));
+    ok("9 3.0°C apart", tell(apart).includes("The two sources often disagreed, by 3.0°C on average."), tell(apart).join(" "));
+    ok("9 in °F: 5.4°F", tell(apart, "F").includes("The two sources often disagreed, by 5.4°F on average."), tell(apart, "F").join(" "));
+    ok("9 Open-Meteo only: no Sources sentence", !/two sources/.test(tell(calm().filter(r => r.source === "open-meteo")).join(" ")));
+    await open("#history/5/7d/avg", { 5: apart });
+    await source("met-norway");
+    ok("9 the Source radio doesn't change the Sources sentence", text().endsWith("The two sources often disagreed, by 3.0°C on average."), text());
+
+    // 11. A late air load leaves the live region alone and keeps the week
+    let answerAir = null;
+    const airReply = new Promise(r => { answerAir = r; });
+    clock.now = Date.UTC(2026, 9, 27, 12);
+    await open("#history/5/30d/avg", { 5: fixture });
+    win.location.hash = ""; await settle();
+    sb.replies["air_quality.select"] = () => airReply;
+    win.location.hash = "#history/5/90d/avg"; await settle();
+    await prev();
+    let renders = 0;
+    const muts = [];
+    doc.addEventListener("wx-history-render", () => renders++);
+    const watch = new win.MutationObserver(list => muts.push(...list));
+    watch.observe($("history-story-live"), { subtree: true, childList: true, characterData: true, attributes: true });
+    answerAir({ data: AIR[6], error: null }); await settle();
+    watch.disconnect();
+    ok("11 the air load re-rendered History", renders > 0 && visible($("history-air-card")), String(renders));
+    ok("11 the live region is untouched and the week kept", !muts.length && range() === "Oct 14 – Oct 20", muts.length + " " + range());
+
+    // 11. Two facts on one date: focus returns to the same one
+    const same = fixture.map(r => (r.local_date === "2026-10-21" && r.slot === "day" ? Object.assign({}, r, { temperature_c: 10 }) : r));
+    await open("#history/5/30d/avg", { 5: same });
+    eq("11 same-date story", text(), "A grey, cool week in Bergen. The night into Wednesday brought the first frost since Sep 28 (-2°C). Wednesday's 12°C swing was the biggest since Sep 28. The two sources agreed closely.");
+    eq("11 both facts are on Oct 21", facts().map(b => b.dataset.date + " " + b.dataset.fact).join(), "2026-10-21 frost,2026-10-21 swing");
+    if (fact("swing")) fact("swing").focus();
+    await unit("F");
+    ok("11 °F rewrites the text", text().includes("(28°F)") && text().includes("Wednesday's 22°F swing"), text());
+    ok("11 focus is on the swing button again", !!fact("swing") && doc.activeElement === fact("swing"));
+    await unit("C");
+    if (fact("swing")) fact("swing").focus();
+    await prev();
+    eq("11 a focused fact that is gone hands focus to the title", doc.activeElement && doc.activeElement.id, "history-story-title");
+
+    // 12. Phone width, keyboard and dark mode
+    await open("#history/5/30d/avg", { 5: fixture }, null, 400);
+    const narrow = () => doc.documentElement.scrollWidth <= doc.documentElement.clientWidth && card().getBoundingClientRect().right <= doc.documentElement.clientWidth;
+    ok("12 400px: no sideways scroll", visible(card()) && narrow(), doc.documentElement.scrollWidth + " > " + doc.documentElement.clientWidth);
+    await prev();
+    const stops = () => [...card().querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter(e => e.tabIndex >= 0 && !e.disabled && visible(e));
+    ok("12 Tab stops: fact buttons, then Previous and Next", stops().map(e => e.id || e.dataset.fact).join() === "swing,warmest,history-story-prev,history-story-next" &&
+      stops().every(e => e.tagName === "BUTTON" && e.type === "button" && e.tabIndex === 0), stops().map(e => e.id || e.dataset.fact).join());
+    const rings = stops().filter(e => { e.focus(); const s = win.getComputedStyle(e); return doc.activeElement === e && s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2; });
+    eq("12 each shows a focus ring", rings.length, 4);
+    ok("12 fact buttons are underlined", facts().every(b => win.getComputedStyle(b).textDecorationLine === "underline"));
+    for (let i = 0; i < 3; i++) await prev();
+    ok("12 400px: the too-few message and hint don't scroll sideways", /Not enough/.test(text()) && narrow());
+    const rules = css.split("\n").filter(l => /\.story-/.test(l) && !/LinkText/.test(l)).join("\n");
+    ok("12 the card's rules use no literal colours", !!rules && !/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i.test(rules));
+    const used = [...new Set([...(rules + css.split("\n").filter(l => l.startsWith(".chart-card, .history-table-card, .story-card")).join("")).matchAll(/var\((--[\w-]+)/g)].map(m => m[1]))];
+    const block = sel => { const i = css.indexOf(sel); const a = css.indexOf("{", i); return css.slice(a + 1, css.indexOf("}", a)); };
+    for (const [name, sel] of [["prefers-color-scheme dark", ':root:not([data-theme="light"])'], ["data-theme dark", ':root[data-theme="dark"]']]) {
+      const missing = used.filter(v => !new RegExp(v + "\\s*:").test(block(sel)));
+      ok("12 every token the card uses is in the " + name + " block", used.length >= 5 && !missing.length, missing.join());
+    }
+    const colors = () => [card(), $("history-story-title"), $("history-story-range")].map(e => win.getComputedStyle(e).color).concat(win.getComputedStyle(card()).backgroundColor);
+    doc.documentElement.setAttribute("data-theme", "light"); await settle();
+    const light = colors();
+    doc.documentElement.setAttribute("data-theme", "dark"); await settle();
+    const dark = colors();
+    ok("12 data-theme=dark changes the card's colours", dark.every((c, i) => c !== light[i]), light.join() + " / " + dark.join());
+    doc.documentElement.removeAttribute("data-theme");
+
+    // 11 and 1. Demo mode: the card comes from the demo rows, with no extra demo call
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    const demoCity = { id: 5, name: "Bergen", admin1: "Region", country: "Country", lat: 60.4, lon: 5.3, timezone: "Europe/Oslo", readings: fixture.slice(0, 4), air: null, picture: null };
+    mock.fetch[DEMO] = u => (u.includes("?") ? { readings: fixture, air: [], pictures: [] } : { cities: [demoCity] });
+    const demoReqs = () => mock.requests.filter(r => r.url.startsWith(DEMO));
+    clock.now = Date.UTC(2026, 9, 27, 12);
+    sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+    await loadPage(1280);
+    $("demo-open").click(); await settle();
+    const calls = sb.calls.length;
+    doc.querySelector("#city-list [data-history]").click(); await settle();
+    eq("11 demo: the story", text(), STORY);
+    eq("11 demo: one history request and no Supabase call", demoReqs().filter(r => r.url.includes("?")).length + " " + (sb.calls.length - calls), "1 0");
+    before = traffic();
+    await prev(); await next();
+    fact("frost").click();
+    eq("11 demo: the fact shows its day", marked(), "2026-10-21");
+    doc.querySelector('input[name="demo-unit"][value="F"]').click(); await settle();
+    eq("11 demo: the unit toggle updates the numbers", text(), STORY_F);
+    eq("1 demo: the card makes no request", traffic(), before);
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
