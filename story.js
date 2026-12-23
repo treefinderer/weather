@@ -20,18 +20,19 @@
   const r1 = v => Math.round(v * 10) / 10;
   const num = v => (v == null || v === "" || !isFinite(v) ? null : Number(v));
   // One field of one slot for the chosen source, as in the History table: Average is the mean of the sources with a
-  // value; conditions use Open-Meteo's code, or MET Norway's when Open-Meteo has none. Numbers are rounded to 1 decimal.
+  // value; conditions use Open-Meteo's code, or MET Norway's when Open-Meteo has none. Numbers stay unrounded for display;
+  // every threshold and tie compares them rounded to 1 decimal (r1).
   function value(rec, slot, field, source) {
     const get = src => {
       const r = rec && rec[src] && rec[src][slot];
       if (!r) return null;
       return field === "weather_code" ? (r[field] == null || r[field] === "" ? null : r[field]) : num(r[field]);
     };
-    if (source !== "avg") { const v = get(source); return v == null || field === "weather_code" ? v : r1(v); }
+    if (source !== "avg") return get(source);
     const a = get("open-meteo"), b = get("met-norway");
     if (field === "weather_code") return a != null ? a : b;
-    if (a != null && b != null) return r1((a + b) / 2);
-    return a != null ? r1(a) : b != null ? r1(b) : null;
+    if (a != null && b != null) return (a + b) / 2;
+    return a != null ? a : b;
   }
   function byDate(rows) {
     const by = {};
@@ -102,7 +103,7 @@
     const sentences = [];
 
     // 1. Summary
-    const mean = readings.reduce((s, r) => s + r.t, 0) / readings.length;
+    const mean = readings.reduce((s, r) => s + r1(r.t), 0) / readings.length;
     const labels = [];
     week.forEach(d => ["day", "night"].forEach(slot => {
       const l = Wx.condition(value(by[d], slot, "weather_code", src));
@@ -113,22 +114,24 @@
 
     // 2. Highlights: the first two that apply of frost, swing, wind and warmest.
     const highlights = [];
-    const frosty = readings.filter(r => r.t < FROST);
+    const frosty = readings.filter(r => r1(r.t) < FROST);
     if (frosty.length) {
       const date = frosty[0].date;
       const day = temp(date, "day"), night = temp(date, "night");
-      const slot = night != null && (day == null || night <= day) ? "night" : "day";
+      const slot = night != null && (day == null || r1(night) <= r1(day)) ? "night" : "day";
       const t = slot === "night" ? night : day;
-      const backFrost = back.some(d => ["day", "night"].some(s => { const v = temp(d, s); return v != null && v < FROST; }));
+      const backFrost = back.some(d => ["day", "night"].some(s => { const v = temp(d, s); return v != null && r1(v) < FROST; }));
       const lead = fact(cap(phrase(date, slot)), date, "frost");
       if (long && !backFrost) highlights.push([lead, " brought the first frost since " + Wx.fmt.day(back[0]) + " (" + fmtTemp(t, unit) + ")."]);
       else if (!long) highlights.push([lead, " dropped below freezing (" + fmtTemp(t, unit) + ")."]);
     }
-    const swingOf = d => { const a = temp(d, "day"), b = temp(d, "night"); return a != null && b != null ? r1(Math.abs(a - b)) : null; };
+    // A date's swing, unrounded for display; compared as the difference of the 1-decimal values.
+    const swingOf = d => { const a = temp(d, "day"), b = temp(d, "night"); return a != null && b != null ? Math.abs(a - b) : null; };
+    const swingCmp = d => { const a = temp(d, "day"), b = temp(d, "night"); return a != null && b != null ? r1(Math.abs(r1(a) - r1(b))) : null; };
     let big = null;
-    week.forEach(d => { const s = swingOf(d); if (s != null && (!big || s > big.s)) big = { date: d, s }; });
-    if (big && big.s >= SWING) {
-      const earlier = Object.keys(by).filter(d => d < big.date && (!from || d >= from) && swingOf(d) != null && swingOf(d) >= big.s).sort();
+    week.forEach(d => { const c = swingCmp(d); if (c != null && (!big || c > big.c)) big = { date: d, c, s: swingOf(d) }; });
+    if (big && big.c >= SWING) {
+      const earlier = Object.keys(by).filter(d => d < big.date && (!from || d >= from) && swingCmp(d) != null && swingCmp(d) >= big.c).sort();
       const x = earlier.length ? earlier[earlier.length - 1] : null;
       let tail = "the week's biggest";
       if (x && daysBetween(x, big.date) >= 14) tail = "the biggest since " + Wx.fmt.day(x);
@@ -136,18 +139,18 @@
       highlights.push([fact(weekday(big.date) + "'s", big.date, "swing"), " " + fmtSwing(big.s, unit) + " swing was " + tail + "."]);
     }
     let windy = null;
-    readings.forEach(r => { if (r.wind != null && r.wind >= WIND && (!windy || r.wind > windy.wind)) windy = r; });
+    readings.forEach(r => { if (r.wind != null && r1(r.wind) >= WIND && (!windy || r1(r.wind) > r1(windy.wind))) windy = r; });
     if (windy) highlights.push([fact(cap(phrase(windy.date, windy.slot)), windy.date, "wind"), " was the windiest, at " + fmtWind(windy.wind, unit) + "."]);
     let warm = null;
-    readings.forEach(r => { if (!warm || r.t > warm.t) warm = r; });
+    readings.forEach(r => { if (!warm || r1(r.t) > r1(warm.t)) warm = r; });
     highlights.push(["The warmest reading was ", fact(phrase(warm.date, warm.slot), warm.date, "warmest"), " (" + fmtTemp(warm.t, unit) + ")."]);
     highlights.slice(0, 2).forEach(h => sentences.push(h));
 
     // 3. Sources, whatever the Source choice
     const pairs = Wx.sourceGaps(rows).filter(p => p.date >= start && p.date <= weekEnd);
     if (pairs.length >= 4) {
-      const m = Math.round(pairs.reduce((s, p) => s + Math.abs(p.gap), 0) / pairs.length * 100) / 100;
-      sentences.push([m <= CLOSE ? "The two sources agreed closely." : m <= MOSTLY ? "The two sources mostly agreed." :
+      const m = pairs.reduce((s, p) => s + Math.abs(p.gap), 0) / pairs.length, mc = Math.round(m * 100) / 100;
+      sentences.push([mc <= CLOSE ? "The two sources agreed closely." : mc <= MOSTLY ? "The two sources mostly agreed." :
         "The two sources often disagreed, by " + fmtGap(m, unit) + " on average."]);
     }
     return { empty: false, sentences };
@@ -156,6 +159,8 @@
 
   // --- The card ---
   const card = { key: "", week: 0, sig: "", range: "" };
+  // Forgets the shown week and what was written, so the next story starts from the newest week and is written afresh.
+  const forget = () => { card.key = ""; card.week = 0; card.sig = ""; card.range = ""; };
   // The newest date with a temperature from any source, or null.
   function anchor(rows) {
     let best = null;
@@ -167,11 +172,20 @@
 
   function render() {
     const snap = Wx.history && Wx.history.snapshot();
-    if (!snap || $("history-content").hidden) return;
+    // Between loads (another period, city or account) the next period starts again from its newest week.
+    if (!snap) { forget(); return; }
+    if ($("history-content").hidden) return;
     const key = snap.city.id + "|" + snap.from + "|" + snap.to;
     if (key !== card.key) { card.key = key; card.week = 0; }
     const end0 = anchor(snap.rows);
-    if (!end0) return;
+    // A period with pictures or air rows but no temperature has no story: the card is hidden, not left as it was.
+    const box = $("history-story");
+    if (!end0) {
+      forget();
+      if (!box.hidden) box.hidden = true;
+      return;
+    }
+    if (box.hidden) box.hidden = false;
     // The oldest week is the first that starts on or before the period's start.
     const last = Math.max(0, Math.ceil(daysBetween(snap.from, addDays(end0, -6)) / 7));
     card.week = Math.min(card.week, last);
@@ -227,4 +241,7 @@
     if (b && Wx.history) Wx.history.showDay(b.dataset.date);
   });
   document.addEventListener("wx-history-render", render);
+  // Leaving History forgets the shown week, so reopening it starts from the newest week.
+  new MutationObserver(() => { if ($("screen-history").hidden) forget(); })
+    .observe($("screen-history"), { attributes: true, attributeFilter: ["hidden"] });
 })();
