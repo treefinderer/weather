@@ -138,7 +138,7 @@ Out:
 - **Keyboard only:**
   - The Tab order through the card is activity radios (arrow keys between them, as native radios), strip (one stop), then "How we count".
   - The focus ring is visible on every stop.
-  - Everything else in the History Tab order is unchanged. The focusable element just before the card is the satellite viewer's last enabled button, `#history-pic-newer`, or `#history-pic-older` when Newer is disabled.
+  - Everything else in the History Tab order is unchanged. The focusable element just before the card is the satellite viewer's last enabled button, `#history-pic-newer`, or `#history-pic-older` when Newer is disabled. When both are disabled (a period with a single step), it is the temperature chart `#history-temp-chart`. The Sea temperature, Wind and Humidity cards between them have no focusable element.
   - The one just after the card is the first `#history-agree-days` button when Source agreement lists large days. Otherwise it is the table region `.table-wrap`.
 - **Dark mode:**
   - Only existing tokens are used, each with both dark overrides already in place (for example `--chart-day` for good cells and the text or border tokens for the outlines).
@@ -198,7 +198,7 @@ Out:
     - With `window.Chart` undefined, the card still shows its sentence and strip.
 12. **Phone, keyboard, dark mode:**
     - At 400px on a 12-month period with a compare city, `document.documentElement.scrollWidth` is at most the viewport width. Good cells measure at least 24×24 px, and bad and no-data cells are smaller.
-    - With Source agreement listing large days, Tab from `#history-pic-newer` (or `#history-pic-older` when Newer is disabled) reaches the first activity radio, and Tab from "How we count" reaches the first `#history-agree-days` button. With none listed, Tab from "How we count" reaches `.table-wrap`.
+    - With Source agreement listing large days, Tab from `#history-pic-newer` (or `#history-pic-older` when Newer is disabled, or `#history-temp-chart` when both are) reaches the checked activity radio (Run by default), and Tab from "How we count" reaches the first `#history-agree-days` button. With none listed, Tab from "How we count" reaches `.table-wrap`.
     - With `data-theme="dark"`, a good cell's computed background equals the computed dark value of its token.
     - Good, bad and no-data cells also differ by border style or mark, not by colour alone.
 
