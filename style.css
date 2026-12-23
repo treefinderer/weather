@@ -483,9 +483,9 @@ form .link { display: block; margin-bottom: 12px; }
 .stat-band .aqi-swatch { width: 12px; height: 12px; margin-right: 0; }
 .stat-caption { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.35; letter-spacing: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .history-charts { display: grid; gap: 16px; min-width: 0; }
-.chart-card, .history-table-card { min-width: 0; padding: 20px 24px 24px; background: var(--surface); border: 1px solid var(--card-line); border-radius: 18px; box-shadow: 0 4px 24px var(--shadow); }
+.chart-card, .history-table-card, .story-card { min-width: 0; padding: 20px 24px 24px; background: var(--surface); border: 1px solid var(--card-line); border-radius: 18px; box-shadow: 0 4px 24px var(--shadow); }
 .chart-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
-#screen-history .chart-card h3, #history-table-title { min-width: 0; margin: 0; font-size: clamp(19px, 0.3vw + 18px, 21px); font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+#screen-history .chart-card h3, #history-table-title, #history-story-title { min-width: 0; margin: 0; font-size: clamp(19px, 0.3vw + 18px, 21px); font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: 13px; font-weight: 500; line-height: 1.3; letter-spacing: 0; }
 .legend-item { display: inline-flex; align-items: center; gap: 8px; }
 .legend-glyph { position: relative; flex: none; width: 26px; height: 10px; }
@@ -532,6 +532,22 @@ form .link { display: block; margin-bottom: 12px; }
 .legend-compare-daylight .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 2px, transparent 2px 5px); }
 #history-daylight-summary { max-width: 60em; margin: -4px 0 16px; color: var(--text); font-size: 15px; font-weight: 400; line-height: 1.45; letter-spacing: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .chart-empty { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.4; letter-spacing: 0; }
+/* Week in a story (spec 0025): a text card above the period tiles; the day phrases are inline link-style buttons */
+.story-card { margin-bottom: 16px; }
+#history-story-live { min-width: 0; }
+.story-range { margin: 4px 0 12px; color: var(--muted); font-size: 14px; font-weight: 500; line-height: 1.35; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.story-text { max-width: 40em; margin: 0; color: var(--text); font-size: clamp(16px, 0.25vw + 15px, 17px); line-height: 1.55; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.story-text.is-empty { color: var(--muted); font-size: 15px; line-height: 1.4; letter-spacing: 0; }
+.story-fact { display: inline; max-width: 100%; margin: 0; padding: 0; font: inherit; line-height: inherit; letter-spacing: inherit; color: var(--accent); text-align: inherit; vertical-align: baseline; white-space: normal; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; cursor: pointer; }
+.story-fact:hover { text-decoration-thickness: 2px; }
+.story-fact:focus-visible { outline-offset: 2px; border-radius: 4px; }
+.story-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.story-nav .btn-secondary { display: inline-flex; align-items: center; flex: none; min-height: 44px; padding: 0 18px; white-space: nowrap; }
+#history-story-hint { margin: 12px 0 0; }
+#history-story-hint:empty { display: none; }
+@media (forced-colors: active) {
+  .story-fact { color: LinkText; }
+}
 /* Source agreement (spec 0021): flat tiles, a magenta diamond for the large gaps, and the day buttons under the chart */
 #history-agree-hint { max-width: 60em; margin: -4px 0 16px; }
 .agree-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 20px; padding: 0; list-style: none; }
@@ -681,7 +697,8 @@ form .link { display: block; margin-bottom: 12px; }
   .stat { padding: 14px 16px; }
   .agree-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .agree-stats .agree-warmer { grid-column: 1 / -1; }
-  .chart-card, .history-table-card, .chart-card.pic-card { padding: 16px; }
+  .chart-card, .history-table-card, .chart-card.pic-card, .story-card { padding: 16px; }
+  .story-card { margin-bottom: 12px; }
   .history-table th, .history-table td { padding: 8px 12px; }
   .footer-inner { padding: 20px 16px calc(104px + env(safe-area-inset-bottom)); }
 }
