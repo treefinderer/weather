@@ -2,6 +2,7 @@
 
 ## 2026-12-23
 
+- Sea temperature: a city now counts as coastal when its sea grid cell is up to 25 km away (was 15 km), so Gold Coast shows its sea temperature again. Rome, and places a similar distance inland, now show the nearest sea's temperature too. Needs a redeployed `collect` function. ([spec 0022](docs/specs/0022-sea-temperature-history.md))
 - Good days in History: pick Run, Cycle, Washing line or Starry night and a new card counts the good days for that hobby in the chosen period ("Oslo gave you 9 good running days in this period, Lisbon 22"), with a strip of days whose good ones jump to their table row and a "How we count" note with the fixed rules. Follows the Source switch, works with Compare and in demo mode, by keyboard and at 400px. Frontend only. From the daily idea email ([issue #13](https://github.com/treefinderer/weather/issues/13), [spec 0025](docs/specs/0025-good-days-hobbies.md))
 
 ## 2026-12-17

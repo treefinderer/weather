@@ -417,12 +417,25 @@ Deno.test("parseMarine: an inland city (Madrid) with null SST gives a null row w
   assertEquals(row.observed_at, "2026-12-14T18:30:00.000Z");
 });
 
-// Rome is about 25 km inland; the API snaps it to a sea cell 21.9 km away, over SEA_MAX_KM. Tivoli is over 25 km.
-Deno.test("parseMarine: a value from a far grid cell gives null SST and wave height without throwing", () => {
+// On 2026-12-23 the API gave Gold Coast a sea cell 19.6 km away, which the earlier 15 km limit stored as not coastal.
+Deno.test("parseMarine: Gold Coast, 19.6 km from its grid cell, keeps its SST and wave height", () => {
+  const body = {
+    latitude: -28.041668, longitude: 153.62502,
+    current: { time: "2026-12-23T02:00", interval: 900, sea_surface_temperature: 24.4, wave_height: 1.2 }
+  };
+  const row = parseMarine(body, { lat: -28.00029, lon: 153.43088 }, at("2026-12-23T02:05:00Z"));
+  assertEquals([row.sea_surface_temperature_c, row.wave_height_m, row.grid_distance_km], [24.4, 1.2, 19.6]);
+});
+
+// Rome is about 25 km inland; the API snaps it to a sea cell 21.9 km away, within SEA_MAX_KM (accepted by the owner).
+Deno.test("parseMarine: Rome, 21.9 km from its grid cell, keeps its SST and wave height", () => {
   const rome = parseMarine(fixture("open-meteo-marine-far.json"), ROME, RUN);
-  assertEquals([rome.sea_surface_temperature_c, rome.wave_height_m, rome.grid_distance_km], [null, null, 21.9]);
+  assertEquals([rome.sea_surface_temperature_c, rome.wave_height_m, rome.grid_distance_km], [15.7, 0.48, 21.9]);
+});
+
+Deno.test("parseMarine: a value from a grid cell over SEA_MAX_KM away (Tivoli) gives nulls without throwing", () => {
   const tivoli = parseMarine(fixture("open-meteo-marine-far.json"), TIVOLI, RUN);
-  assertEquals(tivoli.sea_surface_temperature_c, null);
+  assertEquals([tivoli.sea_surface_temperature_c, tivoli.wave_height_m], [null, null]);
   assertEquals(tivoli.grid_distance_km! > 25, true);
 });
 
