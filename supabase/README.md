@@ -946,9 +946,14 @@ rollback;
 
 ### Coastal cut-off
 
-`SEA_MAX_KM` in `collect/logic.ts` is 15 km. Measured on 2026-12-14 with the API's default `cell_selection=sea`:
+`SEA_MAX_KM` in `collect/logic.ts` is 25 km (15 km until 2026-12-23). Measured on 2026-12-14 with the API's default `cell_selection=sea`:
 Lisbon 6.2, Barcelona 11.2, Sydney 7.6, Bergen 2.5, Gold Coast 3.7, Odesa 11.9 km with a value; Madrid, Geneva,
 Houston, Dallas and Kyiv got a land cell with no value; Rome, about 25 km inland, snapped to a sea cell 21.9 km away.
+
+Measured again on 2026-12-23: Bergen 2.7, Lisbon 6.6, Sydney 7.8, Odesa 10.5, Barcelona 11.6, Gold Coast 19.6 and Rome
+20.6 km with a value; Madrid, Houston and Kyiv with none. Gold Coast's cell had moved (cause unknown), so the 15 km limit
+stored it as not coastal. At 25 km, Rome and places a similar distance inland show the nearest sea's temperature, which
+the owner accepts.
 
 ### Request budget
 

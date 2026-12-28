@@ -193,9 +193,10 @@ export interface SeaReading {
   raw: unknown; // the current block or the chosen hourly entry, plus the grid cell's latitude and longitude
 }
 
-// The farthest grid cell that still counts as the city's sea. Seaside cities measured on 2026-12-14 were 2 to 12 km
-// from their cell (Odesa 11.9, Barcelona 11.2, Pisa 11.1); Rome, about 25 km inland, snapped to a cell 21.9 km away.
-export const SEA_MAX_KM = 15;
+// The farthest grid cell that still counts as the city's sea. It was 15 until 2026-12-23, when the API began giving
+// Gold Coast a cell 19.6 km away (3.7 on 2026-12-14). The owner accepts the tradeoff: Rome (about 21 km from its cell)
+// and places a similar distance inland show the nearest sea's temperature.
+export const SEA_MAX_KM = 25;
 
 // Great-circle distance in km.
 export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
