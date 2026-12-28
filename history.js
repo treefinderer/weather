@@ -7,7 +7,7 @@
 // sea temperature chart and high/low tile for coastal cities (spec 0022), and Wind and Humidity charts and tiles (spec 0024),
 // and a Rain and snow chart with its tiles (spec 0023) and a Sunshine chart with its tiles (spec 0027) from daily totals.
 // Publishes Wx.historyView, Wx.historyValue, Wx.historyShowDay and a wx-history-render event for goodday.js (spec 0025)
-// and story.js (spec 0026).
+// and story.js (spec 0026), and Wx.historyCities, Wx.historyRowsFor and Wx.historyOpenDay for guess.js (spec 0028).
 // Opened by #history/<cityId>/<period>/<source>[/<compareId>] hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
 // each period from Wx.demo.history (the demo Edge Function), never from Supabase.
 // Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen,
@@ -97,6 +97,8 @@
   let cmpSeq = 0;            // bumped by every compare load and reset, so an older reply is dropped
   let cmpEnded = "";         // the message left when a demo compare city was not found and the comparison ended
   let agreeTarget = null;    // the Source agreement day shown in the table (spec 0021): { date, unit }, or null
+  let openTarget = null;     // a date to show once that city's History is ready (spec 0028): { cityId, date }, or null
+  let rowsGen = 0;           // bumped on reset, so a game load that ends after it doesn't fill the new cache
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -214,6 +216,7 @@
     }
     // A different city (or the list) starts from a fresh city query, so a removed city is noticed.
     if (city && (!r || r.cityId !== city.id)) { city = null; endCompare(); }
+    if (openTarget && (!r || r.cityId !== openTarget.cityId)) openTarget = null;
     if (!r || !route || r.cityId !== route.cityId) customOpen = false;
     route = r;
     sync();
@@ -601,9 +604,13 @@
     }
     if (demoOn) {
       // One demo function request per city and period. A city the demo account doesn't have ends the comparison.
-      Promise.resolve().then(() => Wx.demo.history(c.id, range.from, range.to)).catch(() => ({ status: 0 })).then(res => {
+      const gen = rowsGen;
+      current.wait = Promise.resolve().then(() => Wx.demo.history(c.id, range.from, range.to)).catch(() => ({ status: 0 })).then(res => {
+        // Kept even when the comparison has ended meanwhile, so a game waiting on this load still gets it (spec 0028).
+        if (res && res.data && gen === rowsGen) storeDemo(key, res.data);
         if (!done()) return;
         if (res && res.status === 404) {
+          current.gone = true;
           cmpEnded = MSG.cmpFailed(shortName(c));
           route.compare = null;
           replaceHash(hashFor(route.cityId, route.period, route.source, null));
@@ -612,7 +619,6 @@
           if (view === "ready") render();
           return;
         }
-        if (res && res.data) storeDemo(key, res.data);
         current.status = cache[key] ? "ready" : "failed";
         current.air = airCache[key] ? "ready" : "failed";
         DAILY_KEYS.forEach(k => { current[k] = DAILY[k].cache[key] ? "ready" : "failed"; });
@@ -629,7 +635,7 @@
       return Promise.race([promise, late]).catch(e => ({ error: e })).then(res => { clearTimeout(timer); return res; });
     };
     if (current.status === "loading") {
-      timed(fetchRows(sb, c.id, range.from, range.to)).then(res => {
+      current.wait = timed(fetchRows(sb, c.id, range.from, range.to)).then(res => {
         if (!res.error) cache[key] = res.data;
         if (!done()) return;
         current.status = res.error ? "failed" : "ready";
@@ -697,6 +703,8 @@
     endCompare();
     cmpEnded = "";
     agreeTarget = null;
+    openTarget = null;
+    rowsGen++;
     setView("idle");
     renderHeader();
   }
@@ -852,6 +860,12 @@
     renderDaily();
     renderAgree(g);
     renderPicture();
+    // A row link from guess.js to this city (spec 0028) shows its date once the city's period is on show.
+    if (openTarget && city && openTarget.cityId === city.id && rowsKey.split("|")[0] === String(city.id)) {
+      const d = openTarget.date;
+      openTarget = null;
+      showAgreeDay(d);
+    }
     document.dispatchEvent(new Event("wx-history-render"));
   }
 
@@ -1153,6 +1167,10 @@
     const first = page * TABLE_ROWS;
     const onPage = g.dates.slice(first, first + TABLE_ROWS);
     const table = $("history-table");
+    // A focused highlighted date cell (Source agreement or a guess.js row link, spec 0028) gets focus back after a
+    // re-render, such as a late air, sea or daily reply.
+    const had = document.activeElement;
+    const refocus = had && table.contains(had) && had.closest("tr.is-agree-target") ? had.closest("tr").dataset.date : null;
     table.textContent = "";
     const withAir = airAvailable();
     table.appendChild(el("caption", "visually-hidden", "Daily readings, " + SOURCES[source] + ", newest first" +
@@ -1211,6 +1229,8 @@
     $("history-older").disabled = page >= pages - 1;
     markTable();
     markAgree();
+    const back = refocus && table.querySelector("tr.is-agree-target");
+    if (back && back.dataset.date === refocus) back.querySelector("th").focus({ preventScroll: true });
   }
   // The AQI cell ("[swatch] 32 Fair", the label as text) and the PM2.5 cell ("8.4") of one slot; missing values show "–".
   function airCells(g, d, slot) {
@@ -2161,6 +2181,48 @@
   // One reading value as the table shows it (before rounding), so goodday.js applies the same Average rule.
   Wx.historyValue = value;
   Wx.historyShowDay = showAgreeDay;
+
+  // Spec 0028, for guess.js: the followed list (or the demo cities) as [{ id, name }], or null until it has loaded or
+  // when its load failed.
+  Wx.historyCities = () => {
+    const list = followedList();
+    return list ? list.map(c => ({ id: c.id, name: shortName(c) })) : null;
+  };
+  // One followed city's readings for the period on show, grouped like shown.g: from the cache, from a running compare
+  // load, or loaded as Compare does (the same readings query, or Wx.demo.history in demo mode) with its 20 s timeout and
+  // kept in the cache. Resolves to { status: "ready", g }, { status: "failed" } or { status: "gone" } (demo 404).
+  Wx.historyRowsFor = cityId => {
+    const id = Number(cityId);
+    if (!range || !route || !Number.isSafeInteger(id) || !(demoOn || Wx.supabase)) return Promise.resolve({ status: "failed" });
+    const key = id + "|" + range.from + "|" + range.to, gen = rowsGen;
+    const ready = () => ({ status: "ready", g: group(cache[key], null, null) });
+    if (cache[key]) return Promise.resolve(ready());
+    const running = cmp && cmp.key === key && cmp.status === "loading" && cmp.wait ? cmp : null;
+    if (running) return running.wait.then(() => (cache[key] ? ready() : { status: running.gone ? "gone" : "failed" }));
+    let timer = null;
+    const late = new Promise(resolve => { timer = setTimeout(() => resolve({ error: { timeout: true } }), COMPARE_TIMEOUT_MS); });
+    const ask = demoOn
+      ? Promise.resolve().then(() => Wx.demo.history(id, range.from, range.to)).then(res =>
+        (res && res.data ? { data: res.data } : { error: { status: res ? res.status : 0 } }))
+      : fetchRows(Wx.supabase, id, range.from, range.to);
+    const demo = demoOn;
+    return Promise.race([ask, late]).catch(e => ({ error: e || {} })).then(res => {
+      clearTimeout(timer);
+      if (res.error) return { status: demo && res.error.status === 404 ? "gone" : "failed" };
+      if (gen !== rowsGen) return { status: "failed" };
+      if (demo) storeDemo(key, res.data); else cache[key] = res.data;
+      return ready();
+    });
+  };
+  // A row link from guess.js: for the city on show the table shows the date as Source agreement does; another city opens
+  // its History with the same period and source (no compare) and shows the date there once it is ready.
+  Wx.historyOpenDay = (cityId, date) => {
+    const id = Number(cityId);
+    if (!route) return;
+    if (city && id === city.id && route.cityId === id) return showAgreeDay(date);
+    openTarget = { cityId: id, date };
+    location.hash = hashFor(id, route.period, route.source, null);
+  };
 
   // The UV and pollen chart (spec 0016): the 12pm UV on the left axis and each shown pollen type's daily higher value on
   // a right axis in grains/m³, over the table's dates. The lines differ by dash and marker as well as colour, and the HTML

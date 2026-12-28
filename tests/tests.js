@@ -1084,7 +1084,7 @@
     ok("12 --font ends in a generic family", /,\s*(sans-serif|system-ui)\s*$/.test(font.trim()) && /system-ui|-apple-system|Segoe UI/.test(font), font);
     ok("12 reduced-motion rule removes animations and transitions", /prefers-reduced-motion:\s*reduce[\s\S]*?(animation|transition)[^;]*(none|0(\.\d+)?s|0\.01ms)/.test(css));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,notifications.js,chat.js,demo.js");
     const local = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]+rel="stylesheet"[^>]*\shref)="([^"]+)"/g)].map(m => m[1]).filter(u => !/^https?:/.test(u));
     const vers = local.map(u => (u.match(/\?v=(\d{10})$/) || [])[1]);
     ok("12 every local script and stylesheet has the same ?v= cache-busting query", local.length >= 7 && vers.every(v => v && v === vers[0]), local.join(","));
@@ -1241,7 +1241,7 @@
       ok("12 --seg-track and --seg-hover in " + name, /--seg-track\s*:/.test(b) && /--seg-hover\s*:/.test(b));
     }
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,notifications.js,chat.js,demo.js");
   }
 
   // History redesign (spec 0007, criteria 2-11; 1 is the suite itself, 12 dark-mode looks are manual)
@@ -1401,9 +1401,10 @@
     ok("10 stat tiles 2 by 2", new Set([...doc.querySelectorAll("#history-stats > li")].map(l => l.offsetLeft)).size === 2);
 
     // 11. Focus
-    // Spec 0009 deliberately adds the temperature canvas and the picture viewer's Older and Newer as the only chart-card stops.
+    // Spec 0009 deliberately adds the temperature canvas and the picture viewer's Older and Newer as the only chart-card stops,
+    // and spec 0028 the Which city was it? card's buttons (Play, the answers and Next).
     ok("11 tiles and chart cards are not focusable", [...doc.querySelectorAll("#history-stats, #history-stats li, .chart-card")].every(e => e.tabIndex < 0) &&
-      !doc.querySelector('#history-stats a, #history-stats button, .chart-card a, .chart-card button:not(#history-pic-older):not(#history-pic-newer), ' +
+      !doc.querySelector('#history-stats a, #history-stats button, .chart-card a, .chart-card:not(#history-guess-card) button:not(#history-pic-older):not(#history-pic-newer), ' +
         '.chart-card [tabindex]:not([tabindex="-1"]):not(#history-temp-chart)'));
     ok("11 radios are focusable inputs", [...doc.querySelectorAll("#history-source input")].every(r => r.tabIndex === 0 || r.tabIndex === -1) && !doc.querySelector("#history-source [tabindex]"));
 
@@ -1418,7 +1419,7 @@
     const undef = used.filter(n => !new RegExp(n + "\\s*:").test(block(":root {")));
     ok("12 every var() used is defined in :root", undef.length === 0, undef.join(","));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,notifications.js,chat.js,demo.js");
+    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,notifications.js,chat.js,demo.js");
   }
 
   // City search autocomplete (spec 0008, criteria 1-12; dark-mode and motion looks are manual)
@@ -1618,7 +1619,7 @@
     // 12. No new scripts or external URLs
     const html = await (await fetch("../index.html", { cache: "no-store" })).text();
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].length;
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026)", scripts, 13);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028)", scripts, 14);
   }
 
   // Satellite pictures (spec 0009). The collector (checks 2 to 5) is covered by logic_test.ts (Deno, run by hand) and a live run.
@@ -1916,7 +1917,7 @@
     }
     ok("12 the new colours use tokens, not literals", !/\.(pic-|history-picture|is-pick)[^{]*\{[^}]*#[0-9a-f]{3,6}/i.test(css.replace(/--[\w-]+\s*:[^;]+;/g, "")));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026)", scripts.length, 13);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028)", scripts.length, 14);
     const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
     eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015; the sea temperature credit, spec 0022)", hosts.join(","),
       "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,github.com,marine.copernicus.eu,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
@@ -2203,7 +2204,7 @@
     }
     ok("6 no external image on Landing", [...doc.querySelectorAll("#screen-landing img")].every(i => /^assets\/([^/]+\.svg|shots\/[^/]+\.jpg)$/.test(i.getAttribute("src")) &&
       (i.getAttribute("srcset") || "").split(",").every(c => !c.trim() || /^assets\/shots\/[^/\s]+\.jpg \d+w$/.test(c.trim()))) && !/<img[^>]+src="https?:/.test(html) && !/srcset="[^"]*https?:/.test(html));
-    eq("6 script tag count unchanged (13: chat.js added by spec 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 13);
+    eq("6 script tag count unchanged (14: chat.js added by spec 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 14);
     ok("6 no script inside Landing", !doc.querySelector("#screen-landing script") && !/<script\b(?![^>]*src=)/.test(html));
 
     // 7. Phone width: no sideways scroll, image above text, signed out and in
@@ -3887,8 +3888,10 @@
     // --- 4. Card and dates ---
     await open("#history/5/7d/avg");
     // Spec 0027 puts the Sunshine card right after it, hidden here without its table.
-    ok("4 the card is visible and is the last visible chart card, after the averages", visible(card()) && card().nextElementSibling === $("history-sun-card") &&
-      $("history-sun-card") === doc.querySelector(".history-charts").lastElementChild && !visible($("history-sun-card")) &&
+    // Spec 0028 puts the Which city was it? card after Sunshine, as the last chart card.
+    ok("4 the card is visible, after the averages, with Sunshine then Which city was it? after it", visible(card()) && card().nextElementSibling === $("history-sun-card") &&
+      $("history-sun-card").nextElementSibling === $("history-guess-card") &&
+      $("history-guess-card") === doc.querySelector(".history-charts").lastElementChild && !visible($("history-sun-card")) &&
       card().previousElementSibling === $("history-avg-card"));
     eq("4 the title", $("history-daylight-title").textContent.trim(), "Daylight");
     eq("4 the canvas is an image", $(DL).getAttribute("role"), "img");
@@ -5058,7 +5061,12 @@
     ok("12 after How we count: the first large-gap day", !!n.after && n.after === doc.querySelector("#history-agree-days button"), n.after && n.after.outerHTML);
     await open("#history/7/7d/avg", { rows: { 7: W } });
     n = neighbours();
-    ok("12 with no large-gap day: the table region", !!n.after && n.after.classList.contains("table-wrap"), n.after && n.after.outerHTML);
+    // Spec 0028 puts the Which city was it? card (its Play button) between the charts and the table.
+    ok("12 with no large-gap day: Which city was it?'s Play button", !!n.after && n.after.id === "history-guess-play", n.after && n.after.outerHTML);
+    const guessStops = [...doc.querySelectorAll("#screen-history a[href], #screen-history button, #screen-history input, #screen-history select, #screen-history summary, #screen-history [tabindex]")]
+      .filter(e => e.tabIndex >= 0 && !e.disabled && visible(e));
+    const afterPlay = guessStops[guessStops.indexOf($("history-guess-play")) + 1];
+    ok("12 after Play: the table region", !!afterPlay && afterPlay.classList.contains("table-wrap"), afterPlay && afterPlay.outerHTML);
 
     // 10. Demo
     const DEMO = "https://mock.supabase.co/functions/v1/demo";
@@ -5956,8 +5964,469 @@
     eq("12 no new focus stop", K.focusables(), plain);
   }
 
+  // Which city was it? (spec 0028). Supabase and the demo function are mocked; today is Oct 27.
+  async function whichCity() {
+    const CITY = (id, name) => ({ id, name, admin1: "Region", country: "Country", lat: 59.9, lon: 10.7, timezone: "Europe/Oslo" });
+    const OSLO = CITY(5, "Oslo"), LISBON = CITY(7, "Lisbon"), ROME = CITY(9, "Rome");
+    const settle = () => wait(150);
+    const norm = t => t.replace(/\s+/g, " ").trim();
+    const visible = e => !!e && e.getClientRects().length > 0;
+    const cityOf = chain => (ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id") || [])[1];
+    const day = i => new Date(Date.UTC(2026, 9, 27) - i * 864e5).toISOString().slice(0, 10);
+    const row = (source, slot, date, t, extra) => Object.assign({ source, slot, local_date: date, temperature_c: t, feels_like_c: null,
+      humidity_pct: 70, wind_speed_ms: 5, precipitation_mm: 0, weather_code: "3" }, extra);
+    // n dates of Day and Night readings of one source. Each city has its own temperature, so a card tells its city.
+    const many = (n, t, source) => Array.from({ length: n }, (_, i) => ["day", "night"].map(s => row(source || "open-meteo", s, day(i), t))).flat();
+    const TEMPS = { "5°C": 5, "18°C": 7, "25°C": 9 };
+    const BASE = { 5: many(30, 5), 7: many(30, 18), 9: many(30, 25) };
+    const fire = (el, type) => el.dispatchEvent(new win.Event(type, { bubbles: true }));
+    const change = async (sel, v) => { const e = doc.querySelector(sel); e.checked = true; fire(e, "change"); await settle(); };
+    const select = async (id, v) => { $(id).value = v; fire($(id), "change"); await settle(); };
+    const go = async hash => { win.location.hash = hash; await settle(); };
+    let cities = [], rows = {};
+    // o: rows (city id -> rows or a reply), cities, hash, width, now, random, noChart.
+    const open = async o => {
+      o = o || {};
+      cities = o.cities || [OSLO, LISBON, ROME];
+      rows = o.rows || BASE;
+      clock.now = o.now || Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: { user: { id: "u1", email: "ann@example.com" } } }, error: null };
+      sb.replies["user_cities.select"] = o.userCities || { data: cities.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: c })), error: null };
+      sb.replies["cities.select"] = chain => ({ data: cities.find(c => c.id === cityOf(chain)) || cities[0], error: null });
+      sb.replies["readings.select"] = chain => {
+        const r = rows[cityOf(chain)] || [];
+        if (typeof r === "function") return r(chain);
+        if (r.error) return r;
+        return pages(r.filter(x => x.local_date >= ops(chain, "gte")[0][1] && x.local_date <= ops(chain, "lte")[0][1]))(chain);
+      };
+      sb.replies["city_pictures.select"] = sb.replies["latest_readings.select"] = { data: [], error: null };
+      sb.replies["profiles.upsert"] = { data: null, error: null };
+      chart.loaded = !o.noChart;
+      await loadPage(o.width || 1280);
+      if (o.random) win.Math.random = o.random;
+      sb.calls = [];
+      await go(o.hash === undefined ? "#history/5/30d/avg" : o.hash);
+    };
+    const card = () => $("history-guess-card");
+    const txt = id => norm($("history-guess-" + id).textContent);
+    const answers = () => [...$("history-guess-answers").querySelectorAll("button")];
+    const names = () => answers().map(b => b.querySelector(".guess-name").textContent).join();
+    const play = async () => { $("history-guess-play").click(); await settle(); };
+    const next = () => $("history-guess-next").click();
+    const val = label => { const dt = [...card().querySelectorAll(".guess-values dt")].find(e => e.textContent === label); return dt ? dt.nextElementSibling.textContent : ""; };
+    const when = () => (card().querySelector(".guess-when") || {}).textContent || "";
+    const owner = () => TEMPS[val("Temperature")];
+    const btnOf = id => answers().find(b => Number(b.dataset.id) === id);
+    const answer = right => { const id = owner(); (right ? btnOf(id) : answers().find(b => Number(b.dataset.id) !== id)).click(); };
+    const triple = () => when() + " " + val("Temperature");
+    const onCard = () => visible($("history-guess-answers"));
+    // Plays the round out, returning each card's "date slot temperature".
+    const playOut = () => {
+      const seen = [];
+      for (let i = 0; i < 20 && onCard(); i++) { seen.push(triple()); answer(true); next(); }
+      return seen;
+    };
+    const readCalls = () => sbCalls("readings.select");
+    const stored = () => localStorage.getItem("wx-guess");
+    const seeded = seed => { let x = seed; return () => (x = (x * 16807) % 2147483647) / 2147483647; };
+
+    // 1. Regression and no extras
+    const html = await (await fetch("../index.html", { cache: "no-store" })).text();
+    const local = [...html.matchAll(/<script src="(?!https?:)([^"]+)"/g)].map(m => m[1]);
+    const at = local.findIndex(s => /^guess\.js\?v=\d+$/.test(s));
+    ok("1 one local guess.js tag, after goodday.js, same cache-buster", at > local.findIndex(s => s.startsWith("goodday.js")) &&
+      local.filter(s => s.startsWith("guess.js")).length === 1 && local[at].split("?")[1] === local[0].split("?")[1], local.join());
+    ok("1 guess.js names no external URL or request API", !/https?:|fetch\(|XMLHttpRequest|[^y]\.from\(["']/.test(await (await fetch("../guess.js", { cache: "no-store" })).text()));
+    await open();
+    eq("1 opening History asks readings for the city on show only", readCalls().map(c => cityOf(c.args[0])).join(), "5");
+    ok("1 the card is the last chart card, with intro and Play; nothing else", visible(card()) && card() === doc.querySelector(".history-charts").lastElementChild &&
+      txt("title") === "Which city was it?" && txt("reading") === "Guess which of your cities a past reading came from." && visible($("history-guess-play")) && !onCard() && !visible($("history-guess-score")));
+
+    // 2. Requests on Play
+    await open({ hash: "#history/5/30d/avg/7" });
+    const range = c => ops(c.args[0], "gte")[0][1] + ".." + ops(c.args[0], "lte")[0][1];
+    const first = range(readCalls()[0]);
+    sb.calls = [];
+    await play();
+    eq("2 Play: one readings query, for the third city and the same range", readCalls().map(c => cityOf(c.args[0]) + " " + range(c)).join(), "9 " + first);
+    eq("2 Play makes no other table query", sb.calls.filter(c => c.method !== "readings.select").length, 0);
+    for (let i = 0; i < 10; i++) { answer(true); next(); }
+    next(); await settle();
+    await go("#history/5/30d/met-norway/7"); await go("#history/5/30d/avg");
+    await play();
+    eq("2 later Plays ask nothing again", readCalls().length, 1);
+
+    // Loading
+    let release = null;
+    await open({ rows: Object.assign({}, BASE, { 7: chain => new Promise(r => { release = () => r(pages(BASE[7])(chain)); }) }) });
+    $("history-guess-play").focus(); $("history-guess-play").click(); await settle();
+    ok("loading line with Play disabled, no answers", txt("reading") === "Loading your cities' readings…" && $("history-guess-play").disabled && !onCard());
+    release(); await settle();
+    ok("loading done: three answers, focus on the first", names() === "Oslo,Lisbon,Rome" && doc.activeElement === answers()[0], names());
+
+    // 3. Too few cities and left-out cities
+    await open({ cities: [OSLO] });
+    ok("3 one city: the note and no Play", txt("empty") === "Follow at least 2 cities to play." && visible($("history-guess-empty")) && !visible($("history-guess-play")) && !visible($("history-guess-reading")));
+    await open({ rows: { 5: BASE[5], 7: BASE[7], 9: [] } });
+    await play();
+    ok("3 a city without cards has no button and is noted", names() === "Oslo,Lisbon" && txt("left") === "Left out: Rome (no readings).", names() + " / " + txt("left"));
+    await open({ rows: { 5: BASE[5], 7: BASE[7], 9: many(5, 25, "met-norway") }, hash: "#history/5/30d/open-meteo" });
+    await play();
+    eq("3 no cards for the chosen source: left out", txt("left"), "Left out: Rome (no readings).");
+    await open({ cities: [OSLO, LISBON], rows: { 5: BASE[5], 7: [] } });
+    await play();
+    ok("3 fewer than 2 cities left: the empty message", txt("empty") === "Needs readings from at least 2 of your cities in this period." && visible($("history-guess-empty")) && !onCard(), txt("empty"));
+
+    // 4. Failed city
+    await open({ rows: { 5: BASE[5], 7: { data: null, error: SB_ERR.network }, 9: BASE[9] } });
+    await play();
+    ok("4 the round uses the other two cities", answers().length === 2 && names() === "Oslo,Rome", names());
+    eq("4 the note", txt("left"), "Left out: Lisbon (couldn't load).");
+    await open({ cities: [OSLO, LISBON], rows: { 5: BASE[5], 7: { data: null, error: SB_ERR.network } } });
+    await play();
+    ok("4 too few after a failure: message and Play again", visible($("history-guess-empty")) && visible($("history-guess-play")) && !$("history-guess-play").disabled);
+    sb.calls = []; rows[7] = BASE[7];
+    await play();
+    eq("4 Play again retries only the failed city", readCalls().map(c => cityOf(c.args[0])).join(), "7");
+    ok("4 and it joins the round", names() === "Oslo,Lisbon", names());
+
+    // 5. Card content
+    const odd = [row("open-meteo", "day", day(0), 5, { wind_speed_ms: null }), row("open-meteo", "night", day(0), null), row("open-meteo", "day", day(1), 5)];
+    await open({ cities: [OSLO, LISBON], rows: { 5: odd, 7: [row("open-meteo", "day", day(0), null), row("open-meteo", "night", day(2), 18)] }, random: () => 0 });
+    await play();
+    eq("5 date and slot", when(), "Oct 27 · Day (12pm)");
+    eq("5 temperature, wind, humidity and sky", ["Temperature", "Wind", "Humidity", "Sky"].map(val).join(" | "), "5°C | – | 70% | " + win.Wx.condition("3"));
+    ok("5 sky words are not a dash", val("Sky") !== "–" && val("Sky") !== "");
+    ok("5 no city name or country on the card", !/Oslo|Lisbon|Rome|Country|Region|Europe/.test($("history-guess-reading").textContent), txt("reading"));
+    eq("5 slots without a temperature are never dealt", playOut().sort().join("; "), "Oct 25 · Night (12am) 18°C; Oct 26 · Day (12pm) 5°C; Oct 27 · Day (12pm) 5°C");
+    await open({ now: Date.UTC(2027, 0, 5, 12), rows: { 5: [row("open-meteo", "day", "2026-12-30", 5)], 7: [row("open-meteo", "day", "2027-01-02", 18)] }, cities: [OSLO, LISBON], random: () => 0 });
+    await play();
+    eq("5 a period over two years shows the year", when(), "Dec 30, 2026 · Day (12pm)");
+    await open({ rows: { 5: [row("open-meteo", "day", day(0), 10), row("met-norway", "day", day(0), 14)], 7: BASE[7] }, cities: [OSLO, LISBON], random: () => 0 });
+    await play();
+    eq("9 Average: the mean of both sources", val("Temperature"), "12°C");
+
+    // 6. Rounds
+    const FOUR = [OSLO, LISBON, ROME, CITY(11, "Bergen")];
+    await open({ cities: FOUR, rows: { 5: BASE[5], 7: BASE[7], 9: BASE[9], 11: many(30, 31) }, random: seeded(12345) });
+    TEMPS["31°C"] = 11;
+    await play();
+    eq("6 4 cities: card 1 of 10", txt("score"), "Card 1 of 10 · Streak " + JSON.parse(stored() || '{"streak":0}').streak + " · Best " + JSON.parse(stored() || '{"best":0}').best);
+    const round = playOut();
+    ok("6 a round is 10 distinct cards", round.length === 10 && new Set(round).size === 10, round.join("; "));
+    await open({ cities: [OSLO, LISBON], rows: { 5: many(2, 5).slice(0, 3), 7: many(2, 18).slice(0, 3) } });
+    await play();
+    const six = playOut();
+    ok("6 only 6 cards: 6 distinct", six.length === 6 && new Set(six).size === 6, six.join("; "));
+    eq("6 then the round is over", txt("result"), "Round over: 6 of 6 right.");
+    ok("6 Play again is shown and focused", txt("next") === "Play again" && doc.activeElement === $("history-guess-next"), txt("next"));
+    sb.calls = []; next(); await settle();
+    ok("6 Play again deals a new round with no request", /^Card 1 of 6 /.test(txt("score")) && onCard() && sb.calls.length === 0, txt("score") + " " + sb.calls.length);
+
+    // 7. Answer and reveal
+    const NAME = { 5: "Oslo", 7: "Lisbon", 9: "Rome" };
+    await open({ random: seeded(7) });
+    await play();
+    let who = owner();
+    answer(true);
+    eq("7 right answer", txt("result").split(" Show ")[0], "Right, it was " + NAME[who] + ".");
+    ok("7 check mark and (right answer)", /✓/.test(btnOf(who).textContent) && /\(right answer\)/.test(btnOf(who).textContent) && !/✗|your pick/.test($("history-guess-answers").textContent));
+    ok("7 all buttons disabled and focus on Next", answers().every(b => b.disabled) && doc.activeElement === $("history-guess-next") && txt("next") === "Next");
+    next();
+    who = owner();
+    answer(false);
+    const wrong = answers().find(b => /your pick/.test(b.textContent));
+    eq("7 wrong answer", txt("result").split(" Show ")[0], "Not quite, it was " + NAME[who] + ".");
+    ok("7 (your pick) with a cross, (right answer) on the right one", wrong && Number(wrong.dataset.id) !== who && /✗/.test(wrong.textContent) && /✓.*\(right answer\)/.test(btnOf(who).textContent));
+    ok("7 all disabled, focus on Next", answers().every(b => b.disabled) && doc.activeElement === $("history-guess-next"));
+    eq("7 the result is a polite live region", $("history-guess-result").getAttribute("aria-live"), "polite");
+
+    // 7. Row link, city on show: 60 cards per city, so index 59 of 180 is Oslo's oldest night, on a later table page
+    const target = () => doc.querySelector("#history-table tr.is-agree-target");
+    const onTarget = d => !!target() && target().dataset.date === d && doc.activeElement === target().querySelector("th");
+    await open({ random: () => 59.5 / 180 });
+    await play();
+    answer(true);
+    let link = $("history-guess-result").querySelector("a");
+    eq("7 link text", link && link.textContent, "Show " + win.Wx.fmt.day(day(29)) + " in Oslo's table");
+    let hash = win.location.hash;
+    link.click(); await settle();
+    ok("7 city on show: the row is paged to, highlighted and focused", onTarget(day(29)), target() && target().dataset.date);
+    eq("7 the hash and the game stay", win.location.hash + " " + /Right, it was Oslo/.test(txt("result")), hash + " true");
+
+    // 7. Row link to another city (random near 1 deals Rome's oldest night)
+    const late = () => 0.9999;
+    await open({ hash: "#history/5/30d/open-meteo/7", random: late });
+    await play();
+    answer(true);
+    const before = stored();
+    link = $("history-guess-result").querySelector("a");
+    link.click(); await settle();
+    eq("7 another city: the hash keeps period and source, no compare", win.location.hash, "#history/9/30d/open-meteo");
+    ok("7 its row is highlighted and focused", onTarget(day(29)), target() && target().dataset.date);
+    ok("7 the game is back before play, streak kept", visible($("history-guess-play")) && !onCard() && txt("result") === "" && stored() === before);
+    win.history.back(); await wait(300);
+    eq("7 Back returns", win.location.hash, "#history/5/30d/open-meteo/7");
+
+    // Regression (a): a late reply re-renders the table and focus stays on the highlighted date cell
+    const LATE = [["air", "air_quality.select", [{ city_id: 9, local_date: day(29), slot: "day", european_aqi: 20, pm2_5_ugm3: 5 }]],
+      ["sea", "sea_temperature.select", [{ city_id: 9, local_date: day(29), slot: "day", sea_surface_temperature_c: 11 }]],
+      ["rain", "daily_precip.select", [{ city_id: 9, local_date: day(1), precip_mm: 3, snow_cm: 0 }]],
+      ["sunshine", "daily_sunshine.select", [{ city_id: 9, local_date: day(1), sunshine_s: 3600 }]]];
+    for (const [kind, method, list] of LATE) {
+      let free = null;
+      sb.replies[method] = chain => (cityOf(chain) === 9 ? new Promise(r => { free = () => r({ data: list, error: null }); }) : { data: [], error: null });
+      await open({ random: late });
+      await play();
+      answer(true);
+      $("history-guess-result").querySelector("a").click(); await settle();
+      const cell = doc.activeElement, was = onTarget(day(29));
+      if (free) free();
+      await settle();
+      ok("a late " + kind + " reply: the table re-renders and the date cell keeps focus", was && !!free && doc.activeElement !== cell && onTarget(day(29)),
+        [was, !!free, doc.activeElement === cell, doc.activeElement && doc.activeElement.tagName].join());
+      sb.replies[method] = { data: null, error: SB_ERR.noTable };
+    }
+
+    // 8. Streak and best
+    const seedPlay = async (value) => {
+      if (value === undefined) localStorage.removeItem("wx-guess"); else localStorage.setItem("wx-guess", value);
+      await open({ random: seeded(3) });
+      await play();
+    };
+    await seedPlay('{"streak":2,"best":5}');
+    eq("8 score line", txt("score"), "Card 1 of 10 · Streak 2 · Best 5");
+    answer(true);
+    eq("8 right: 3 and 5", stored(), '{"streak":3,"best":5}');
+    next(); answer(false);
+    eq("8 wrong: 0 and 5", stored(), '{"streak":0,"best":5}');
+    eq("8 score line follows", txt("score"), "Card 2 of 10 · Streak 0 · Best 5");
+    await seedPlay('{"streak":5,"best":5}');
+    answer(true);
+    eq("8 a new best: 6 and 6", stored(), '{"streak":6,"best":6}');
+    for (const bad of ['"abc"', "abc", '{"streak":-1,"best":2}', '{"streak":1.5,"best":2}']) {
+      await seedPlay(bad);
+      eq("8 stored " + bad + " reads as 0 and 0", txt("score"), "Card 1 of 10 · Streak 0 · Best 0");
+    }
+    await seedPlay(undefined);
+    win.Storage.prototype.setItem = () => { throw new Error("blocked"); };
+    answer(true); next(); answer(true);
+    ok("8 blocked storage: the game keeps score in memory", /Streak 2 · Best 2$/.test(txt("score")), txt("score"));
+    await seedPlay('{"streak":4,"best":4}');
+    await go("#history/5/30d/open-meteo");
+    await go("#history/5/7d/open-meteo");
+    eq("8 leaving a card unanswered keeps the streak", stored(), '{"streak":4,"best":4}');
+
+    // 9. Source and unit; period and city change
+    await seedPlay('{"streak":4,"best":4}');
+    answer(true); next();
+    sb.calls = [];
+    await change('#history-source input[value="open-meteo"]');
+    ok("9 source switch: a new round at card 1, streak unchanged, no request", txt("score") === "Card 1 of 10 · Streak 5 · Best 5" && onCard() && answers().every(b => !b.disabled) && readCalls().length === 0, txt("score") + " " + readCalls().length);
+    const toF = async u => {
+      $("settings-open").click(); await settle();
+      await change('#screen-settings input[name="unit"][value="' + u + '"]');
+      $("settings-back").click(); await settle();
+    };
+    answer(true); next();
+    const held = when(), score = txt("score"), tempC = val("Temperature");
+    sb.calls = [];
+    await toF("F");
+    ok("9 °F through Settings keeps the same card", onCard() && when() === held && txt("score") === score, "was " + held + " / " + score + ", now " + (onCard() ? when() + " / " + txt("score") : "no card: " + txt("reading")));
+    ok("9 °F and mph on the card, temperature converted", onCard() && /°F$/.test(val("Temperature")) && / mph$/.test(val("Wind")) && val("Temperature") === Math.round(parseInt(tempC, 10) * 9 / 5 + 32) + "°F", val("Temperature") + " " + val("Wind"));
+    eq("9 the unit switch asks for no readings", readCalls().length, 0);
+    await toF("C");
+    await open();
+    await play();
+    await select("history-period", "7d");
+    ok("9 a period change goes back to before play", visible($("history-guess-play")) && !onCard());
+    sb.calls = [];
+    await play();
+    eq("9 the next Play loads the other cities for the new period", readCalls().map(c => cityOf(c.args[0])).sort().join(), "7,9");
+    await go("#history/7/7d/avg");
+    ok("9 a city change goes back to before play", visible($("history-guess-play")) && !onCard());
+
+    // Leaving History and coming back keeps the round; another account starts over
+    await open({ random: seeded(5) });
+    await play();
+    answer(true);
+    const state = () => [when(), val("Temperature"), txt("score"), txt("result"), names()].join(" / ");
+    const kept = state();
+    sb.calls = [];
+    $("history-back").click(); await settle();
+    await go("#history/5/30d/avg");
+    eq("leaving to the city list and back keeps the answered card", state(), kept);
+    $("settings-open").click(); await settle();
+    $("settings-back").click(); await settle();
+    eq("Settings and back keeps it too", state(), kept);
+    ok("and it still plays, with no new readings for the other cities", answers().every(b => b.disabled) && readCalls().every(c => cityOf(c.args[0]) === 5));
+    next();
+    ok("Next then deals card 2", /^Card 2 of 10 /.test(txt("score")) && answers().every(b => !b.disabled), txt("score"));
+    $("brand-link").click(); await settle();
+    doc.querySelector('#screen-landing [data-go="shell"]').click(); await settle();
+    await go("#history/5/30d/avg");
+    ok("Landing and back keeps the unanswered card", /^Card 2 of 10 /.test(txt("score")) && onCard(), txt("score"));
+    let letGo = null;
+    await open({ rows: Object.assign({}, BASE, { 7: chain => new Promise(r => { letGo = () => r(pages(BASE[7])(chain)); }) }) });
+    await play();
+    $("history-back").click(); await settle();
+    letGo(); await settle();
+    await go("#history/5/30d/avg");
+    ok("a load that ends while away: the round is there on return", names() === "Oslo,Lisbon,Rome" && /^Card 1 of 10 /.test(txt("score")) && $("history-guess-left").hidden, names() + " " + txt("left"));
+    for (const [name, signOut] of [["after signing out", true], ["switched in place", false]]) {
+      await open();
+      await play();
+      if (signOut) { fireAuth("SIGNED_OUT", null); await settle(); }
+      fireAuth("SIGNED_IN", { user: { id: "u2", email: "bob@example.com" } }); await settle();
+      await go(""); await go("#history/5/30d/avg");
+      ok("a different account " + name + " starts before play", visible($("history-guess-play")) && !onCard() && txt("result") === "", txt("reading"));
+      sb.calls = [];
+      await play();
+      eq("and its Play loads the other cities again (" + name + ")", readCalls().map(c => cityOf(c.args[0])).sort().join(), "7,9");
+    }
+
+    // 10. Keyboard
+    await open({ random: seeded(11) });
+    await play();
+    const stops = () => answers().filter(b => b.tabIndex === 0);
+    ok("10 one Tab stop in the group, labelled", stops().length === 1 && $("history-guess-answers").getAttribute("role") === "group" && $("history-guess-answers").getAttribute("aria-label") === "Which city was it?");
+    answers()[0].focus(); key(answers()[0], "ArrowRight");
+    ok("10 Right moves to the next button", doc.activeElement === answers()[1] && stops()[0] === answers()[1] && stops().length === 1);
+    key(answers()[1], "ArrowDown"); key(answers()[2], "ArrowRight");
+    ok("10 Right wraps from last to first", doc.activeElement === answers()[0]);
+    key(answers()[0], "ArrowLeft");
+    ok("10 Left wraps to the last", doc.activeElement === answers()[2]);
+    key(answers()[2], "ArrowUp");
+    ok("10 Up moves back", doc.activeElement === answers()[1]);
+    const unanswered = () => answers().every(b => !b.disabled);
+    const press = (t, k, mods) => t.dispatchEvent(new win.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, mods)));
+    for (const mod of ["ctrlKey", "altKey", "metaKey"]) {
+      press(answers()[1], "2", { [mod]: true });
+      ok("10 2 with " + mod + " does nothing", unanswered());
+    }
+    key($("history-period"), "2"); key($("history-table").querySelector("th"), "2"); key(doc.body, "2");
+    ok("10 2 in the select, table or page does nothing", unanswered());
+    key(answers()[1], "7");
+    ok("10 a number past the last city does nothing", unanswered());
+    key(answers()[0], "2");
+    ok("10 2 in the card answers with the 2nd city", answers().every(b => b.disabled) && /right answer|your pick/.test(answers()[1].textContent) && $("history-guess-next").tagName === "BUTTON" && doc.activeElement === $("history-guess-next"));
+    const order = [...card().querySelectorAll("button, a[href]")].filter(e => visible(e) && !e.disabled && e.tabIndex >= 0).map(e => e.id || e.tagName);
+    eq("10 Tab order after answering: row link, then Next", order.join(), "A,history-guess-next");
+    next();
+    ok("10 Next deals the next card and focuses the answer group", unanswered() && /^Card 2 /.test(txt("score")) && doc.activeElement === stops()[0]);
+    const style = win.getComputedStyle(doc.activeElement);
+    ok("10 an answer button shows a focus ring", style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2, style.outlineStyle + " " + style.outlineWidth);
+
+    // 11. Phone: 10 cities at 400px
+    const TEN = ["Oslo", "Lisbon", "Rome", "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch", "Bergen", "Paris", "Berlin", "Madrid", "Vienna", "Reykjavik"].map((n, i) => CITY(20 + i, n));
+    const tenRows = {};
+    TEN.forEach((c, i) => { tenRows[c.id] = many(2, i); });
+    await open({ width: 400, cities: TEN, rows: tenRows, hash: "#history/20/30d/avg" });
+    await play();
+    const de = doc.documentElement;
+    ok("11 10 cities: buttons 1 to 9 and 0", answers().length === 10 && answers().map(b => b.querySelector(".guess-key").textContent).join("") === "1234567890");
+    ok("11 no sideways scroll at 400px", visible(card()) && de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+    ok("11 every answer button is at least 44px tall and inside the card", answers().every(b => { const r = b.getBoundingClientRect(); return r.height >= 44 && r.right <= card().getBoundingClientRect().right; }),
+      answers().map(b => b.getBoundingClientRect().height).join());
+    key(answers()[0], "0");
+    ok("11 key 0 answers with the 10th city", /right answer|your pick/.test(answers()[9].textContent) && $("history-guess-next").getBoundingClientRect().height >= 44);
+    ok("11 still no sideways scroll after the reveal", de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
+
+    // 12. Dark mode
+    await open();
+    await play();
+    // Colour transitions don't advance in headless virtual time, so switch them off before reading computed colours.
+    doc.head.appendChild(doc.createElement("style")).textContent = "* { transition: none !important; }";
+    doc.documentElement.setAttribute("data-theme", "dark"); await wait(400);
+    const probe = doc.body.appendChild(doc.createElement("i"));
+    const tok = name => { probe.style.color = "var(" + name + ")"; return win.getComputedStyle(probe).color; };
+    const css = (sel, prop) => win.getComputedStyle(typeof sel === "string" ? $(sel) : sel)[prop];
+    eq("12 dark card background", css("history-guess-card", "backgroundColor"), tok("--surface"));
+    eq("12 dark card border", css("history-guess-card", "borderTopColor"), tok("--card-line"));
+    eq("12 dark reading text", css("history-guess-reading", "color"), tok("--text"));
+    eq("12 dark score line", css("history-guess-score", "color"), tok("--muted"));
+    eq("12 dark answer text", css(answers()[1], "color"), tok("--accent"));
+    eq("12 dark answer border", css(answers()[1], "borderTopColor"), tok("--accent"));
+    answer(false); await wait(400);
+    eq("12 dark right mark and border use --ok", css(card().querySelector(".is-right .guess-mark"), "color") + css(card().querySelector(".is-right"), "borderTopColor"), tok("--ok") + tok("--ok"));
+    eq("12 dark wrong mark and border use --danger", css(card().querySelector(".is-wrong .guess-mark"), "color") + css(card().querySelector(".is-wrong"), "borderTopColor"), tok("--danger") + tok("--danger"));
+    eq("12 dark result text", css("history-guess-result", "color"), tok("--text"));
+    probe.remove();
+    doc.documentElement.removeAttribute("data-theme");
+
+    // 12. Hidden states
+    await open({ rows: { 5: () => new Promise(() => {}) } });
+    ok("12 hidden while History loads", !visible(card()));
+    await open({ rows: { 5: { data: null, error: SB_ERR.network } } });
+    ok("12 hidden on a readings error", !visible(card()));
+    await open({ rows: { 5: [] } });
+    ok("12 hidden in the empty state", !visible(card()));
+    await open({ userCities: { data: null, error: SB_ERR.network } });
+    ok("12 hidden when the followed list failed, History still showing", !$("history-content").hidden && card().hidden);
+    await open({ noChart: true });
+    await play();
+    answer(true);
+    ok("12 without Chart.js the game still plays", /^Right, it was /.test(txt("result")));
+
+    // Demo mode
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    const dcity = (id, name) => Object.assign(CITY(id, name), { webcam_status: null, webcam_title: null, webcam_page_url: null, webcam_player_url: null, readings: [], air: null, picture: null });
+    const list = [dcity(5, "Oslo"), dcity(7, "Lisbon"), dcity(9, "Rome")];
+    let asked = [], holdId = null, free = null;
+    const enterDemo = async () => {
+      asked = []; free = null;
+      mock.fetch[DEMO] = u => (u.includes("?") ? { readings: many(3, { 5: 5, 7: 18, 9: 25 }[/city=(\d+)/.exec(u)[1]]), air: [], pictures: [] } : { cities: list });
+      clock.now = Date.UTC(2026, 9, 27, 12);
+      sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+      await loadPage(1280);
+      $("demo-open").click(); await settle();
+      // Spy on Wx.demo.history; the reply for holdId waits for free().
+      const real = win.Wx.demo.history;
+      win.Wx.demo.history = function (id) {
+        asked.push(Number(id));
+        const reply = real.apply(this, arguments);
+        return Number(id) === holdId ? new Promise(r => { free = () => r(reply); }) : reply;
+      };
+      sb.calls = [];
+      doc.querySelector("#city-list .city-card [data-history]").click(); await settle();
+    };
+    await enterDemo();
+    await select("history-compare", "7");
+    asked = [];
+    await play();
+    eq("2 demo: Play calls Wx.demo.history once, for the third city", asked.join(), "9");
+    ok("demo: the round has all three cities", names() === "Oslo,Lisbon,Rome", names());
+    eq("demo: no Supabase call", sb.calls.length, 0);
+    answer(true); next();
+    const dWhen = when();
+    await change('input[name="demo-unit"][value="F"]');
+    ok("9 demo °F: same card, °F and mph", when() === dWhen && /°F$/.test(val("Temperature")) && / mph$/.test(val("Wind")) && asked.length === 1, when() + " " + val("Temperature"));
+    await change('input[name="demo-unit"][value="C"]');
+    await enterDemo();
+    asked = [];
+    await play(); await play();
+    eq("2 demo: the other cities load once", asked.sort().join(), "7,9");
+
+    // Regression (b): Compare set to None while its load runs and the game waits on it
+    holdId = 7;
+    await enterDemo();
+    await select("history-compare", "7");
+    asked = [];
+    $("history-guess-play").click(); await settle();
+    ok("b the game waits on the running compare load", txt("reading") === "Loading your cities' readings…" && asked.join() === "9" && !!free, asked.join());
+    await select("history-compare", "");
+    free(); await settle();
+    ok("b Compare set to None: the game still has that city's readings", names() === "Oslo,Lisbon,Rome" && $("history-guess-left").hidden, names() + " / " + txt("left"));
+    holdId = null;
+    mock.fetch[DEMO] = u => (u.includes("?") ? (/city=7/.test(u) ? { __http: 404, body: {} } : { readings: many(3, 5), air: [], pictures: [] }) : { cities: list });
+    asked = [];
+    await go("#history/5/7d/avg");
+    await play();
+    eq("3 demo: a 404 city is left out as couldn't load", txt("left"), "Left out: Lisbon (couldn't load).");
+  }
+
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity]];
 
   async function run() {
     const saved = {};
