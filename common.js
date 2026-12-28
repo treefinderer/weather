@@ -33,6 +33,11 @@
         if (mm == null) return NONE;
         return window.Wx.unit === "F" ? (mm / 25.4).toFixed(2) + " in" : (Math.round(mm * 10) / 10) + " mm";
       },
+      // Snowfall in cm (spec 0023), the partner of rain: "2.5 cm" or "1.6 in".
+      snow(cm) {
+        if (cm == null) return NONE;
+        return window.Wx.unit === "F" ? (cm / 2.54).toFixed(1) + " in" : (Math.round(cm * 10) / 10) + " cm";
+      },
       pct: v => (v == null ? NONE : round(v) + "%"),
       // "2026-10-24" -> "Oct 24"
       day(iso) {
@@ -40,6 +45,33 @@
         if (!m) return "";
         return new Date(Date.UTC(+m[1], m[2] - 1, +m[3])).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
       }
+    },
+    // The current date in an IANA time zone as "YYYY-MM-DD"; UTC's date for a missing or unknown zone.
+    todayIn(tz) {
+      let parts;
+      try {
+        parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+      } catch (e) {
+        return new Date().toISOString().slice(0, 10);
+      }
+      const get = t => (parts.find(p => p.type === t) || {}).value;
+      return get("year") + "-" + get("month") + "-" + get("day");
+    },
+    // Daily totals (specs 0023 and 0027) exist for finished days only, so the newest possible one is yesterday's.
+    yesterdayIn(tz) {
+      return new Date(Date.parse(window.Wx.todayIn(tz)) - 864e5).toISOString().slice(0, 10);
+    },
+    // How many dates from from to to are no later than yesterday in tz.
+    daysCounted(from, to, tz) {
+      const last = window.Wx.yesterdayIn(tz), end = to < last ? to : last;
+      return end < from ? 0 : Math.round((Date.parse(end) - Date.parse(from)) / 864e5) + 1;
+    },
+    // Hours of bright sun (spec 0027), stored in seconds. 0 is a real value; only null is missing.
+    sunshine: {
+      hours: s => (s == null || s === "" || !isFinite(s) ? null : Number(s) / 3600),
+      // "3.4 h", or null when missing.
+      fmt: s => (window.Wx.sunshine.hours(s) === null ? null : (Math.round(Number(s) / 360) / 10).toFixed(1) + " h"),
+      daysCounted: (from, to, tz) => window.Wx.daysCounted(from, to, tz)
     },
     // Satellite pictures (spec 0009), shared by the city cards and the History viewer.
     pic: {

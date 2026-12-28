@@ -1,4 +1,4 @@
-// Deno unit tests for logic.ts (spec 0017, checks 2 to 5; spec 0022, check 4). Run by hand (Deno isn't part of tests/run.sh):
+// Deno unit tests for logic.ts (spec 0017, checks 2 to 5; spec 0022, check 4; specs 0023 and 0027, check 4). Run by hand (Deno isn't part of tests/run.sh):
 //   deno test --allow-read supabase/functions/demo/logic_test.ts
 // The data calls are always fixtures: no test calls Supabase.
 import { assert, assertEquals } from "jsr:@std/assert@1";
@@ -23,10 +23,13 @@ const PIC = (city_id: number, local_date: string, slot = "day"): PictureRow => (
   image_time: "2026-12-06", bytes: 1000 } as unknown as PictureRow);
 const SEA = (city_id: number, local_date: string, slot = "day") => ({ ...SECRET, id: 4, city_id, local_date, slot,
   sea_surface_temperature_c: 18.6, wave_height_m: 0.5, grid_distance_km: 6.2 });
+const PRECIP = (city_id: number, local_date: string) => ({ ...SECRET, id: 5, city_id, local_date, precip_mm: 18.2, rain_mm: 12.5, snow_cm: 4 });
+const SUN = (city_id: number, local_date: string) => ({ ...SECRET, id: 6, city_id, local_date, sunshine_s: 12345 });
 
 interface Opts {
   cities?: unknown[]; env?: Record<string, string>; failReadings?: boolean; seaError?: { code?: string; message: string };
-  history?: { readings?: unknown[]; air?: unknown[]; pictures?: PictureRow[]; sea?: unknown[] };
+  precipError?: { code?: string; message: string }; sunError?: { code?: string; message: string };
+  history?: { readings?: unknown[]; air?: unknown[]; pictures?: PictureRow[]; sea?: unknown[]; precip?: unknown[]; sunshine?: unknown[] };
 }
 
 // Deps over fixtures, counting every data call. There is no write call to count: Deps has none.
@@ -35,6 +38,7 @@ function deps(opts: Opts = {}) {
   const env: Record<string, string> = opts.env ?? { DEMO_USER_ID: UID };
   const hist = opts.history || {};
   const pageOf = <T>(rows: T[], start: number) => rows.slice(start, start + PAGE_SIZE);
+  const fail = (e: { code?: string; message: string }) => Promise.reject(Object.assign(new Error(e.message), { code: e.code }));
   const d: Deps = {
     env: n => env[n],
     followedCities: (u) => { calls.push("cities:" + u); return Promise.resolve((opts.cities ?? [CITY(2, "Oslo"), CITY(1, "Bergen")]) as never); },
@@ -50,6 +54,10 @@ function deps(opts: Opts = {}) {
       if (opts.seaError) return Promise.reject(Object.assign(new Error(opts.seaError.message), { code: opts.seaError.code }));
       return Promise.resolve(ids.filter(id => id === 2).map(id => SEA(id, "2026-12-07")));
     },
+    latestSunshine: (ids) => {
+      calls.push("latestSunshine");
+      return opts.sunError ? fail(opts.sunError) : Promise.resolve(ids.filter(id => id === 2).map(id => SUN(id, "2026-12-06")));
+    },
     readings: (_id, _f, _t, start) => { calls.push("readings:" + start); return Promise.resolve(pageOf((hist.readings ?? []) as never[], start)); },
     air: (_id, _f, _t, start) => { calls.push("air:" + start); return Promise.resolve(pageOf((hist.air ?? []) as never[], start)); },
     pictures: (_id, _f, _t, start) => { calls.push("pictures:" + start); return Promise.resolve(pageOf(hist.pictures ?? [], start)); },
@@ -57,6 +65,14 @@ function deps(opts: Opts = {}) {
       calls.push("sea:" + start);
       if (opts.seaError) return Promise.reject(Object.assign(new Error(opts.seaError.message), { code: opts.seaError.code }));
       return Promise.resolve(pageOf((hist.sea ?? []) as never[], start));
+    },
+    precip: (_id, _f, _t, start) => {
+      calls.push("precip:" + start);
+      return opts.precipError ? fail(opts.precipError) : Promise.resolve(pageOf((hist.precip ?? []) as never[], start));
+    },
+    sunshine: (_id, _f, _t, start) => {
+      calls.push("sunshine:" + start);
+      return opts.sunError ? fail(opts.sunError) : Promise.resolve(pageOf((hist.sunshine ?? []) as never[], start));
     },
     sign: (paths, seconds) => {
       calls.push("sign:" + seconds);
@@ -74,7 +90,7 @@ async function call(d: Deps, query = "", method = "GET") {
   return { res, text, body: text ? JSON.parse(text) : null };
 }
 const FORBIDDEN_KEYS = ["user_id", "added_at", "raw", "email", "unit", "notify_enabled", "alert_min", "observed_at", "fetched_at",
-  "storage_path", "city_id", "pm10_ugm3", "wave_height_m", "grid_distance_km", "webcam_id", "webcam_checked_at", "webcam_failures", "image_time", "bytes"];
+  "storage_path", "city_id", "pm10_ugm3", "wave_height_m", "grid_distance_km", "rain_mm", "webcam_id", "webcam_checked_at", "webcam_failures", "image_time", "bytes"];
 function assertClean(text: string) {
   for (const k of FORBIDDEN_KEYS) assert(!text.includes('"' + k + '"'), "reply has key " + k);
   assert(!text.includes(UID), "reply has the user id");
@@ -110,8 +126,8 @@ Deno.test("OPTIONS returns 204 with GET-only CORS headers and no data call", asy
 
 Deno.test("Deps has no write call: every key is a read, sign, env, cache, clock or log", () => {
   const { d } = deps();
-  const allowed = ["env", "followedCities", "latestReadings", "latestAir", "latestPictures", "latestSea", "readings", "air", "pictures", "sea",
-    "sign", "cache", "now"];
+  const allowed = ["env", "followedCities", "latestReadings", "latestAir", "latestPictures", "latestSea", "latestSunshine", "readings", "air", "pictures", "sea",
+    "precip", "sunshine", "sign", "cache", "now"];
   assertEquals(Object.keys(d).filter(k => !allowed.includes(k)), []);
 });
 
@@ -139,7 +155,7 @@ Deno.test("summary: demo cities in followed order with only allow-listed fields"
   const { text, body } = await call(d);
   assertClean(text);
   assertEquals(body.cities.map((c: { name: string }) => c.name), ["Oslo", "Bergen"]);
-  assertEquals(Object.keys(body.cities[0]).sort(), ["admin1", "air", "country", "id", "lat", "lon", "name", "picture", "readings", "sea", "timezone",
+  assertEquals(Object.keys(body.cities[0]).sort(), ["admin1", "air", "country", "id", "lat", "lon", "name", "picture", "readings", "sea", "sunshine", "timezone",
     "webcam_page_url", "webcam_player_url", "webcam_status", "webcam_title"].sort());
   assertEquals(body.cities[0].readings.length, 2);
   assertEquals(body.cities[0].air.uv_index, 1);
@@ -321,4 +337,77 @@ Deno.test("any other sea error leaves sea out of the summary, sets it to null in
   await call(d);
   await call(d, "?city=2&from=2026-11-01&to=2026-11-30");
   assert(calls.length > n + 2);
+});
+
+// --- Specs 0023 and 0027, check 4: daily precipitation and sunshine totals ---
+
+const NOV = "?city=2&from=2026-11-01&to=2026-11-30";
+
+Deno.test("history: precip and sunshine have only their allow-listed columns, for that period only", async () => {
+  const { d } = deps({ history: {
+    precip: [PRECIP(2, "2026-11-10"), PRECIP(2, "2026-10-31")], sunshine: [SUN(2, "2026-11-10"), SUN(2, "2026-12-01")]
+  } });
+  const { text, body } = await call(d, NOV);
+  assertClean(text);
+  assertEquals(body.precip, [{ local_date: "2026-11-10", precip_mm: 18.2, snow_cm: 4 }]);
+  assertEquals(body.sunshine, [{ local_date: "2026-11-10", sunshine_s: 12345 }]);
+});
+
+Deno.test("summary: sunshine is the allow-listed latest row, or null for a city without one, and there is no precip", async () => {
+  const { d } = deps();
+  const { text, body } = await call(d);
+  assertClean(text);
+  assertEquals(body.cities[0].sunshine, { local_date: "2026-12-06", sunshine_s: 12345 });
+  assertEquals(body.cities[1].sunshine, null);
+  assert(!text.includes("precip_mm") && !("precip" in body.cities[0]));
+});
+
+Deno.test("missing daily tables give empty history lists and null sunshine per city, and both replies are cached", async () => {
+  for (const code of ["PGRST205", "42P01"]) {
+    const missing = { code, message: "relation does not exist" };
+    const { d, calls } = deps({ precipError: missing, sunError: missing });
+    const a = await call(d);
+    assertEquals(a.res.status, 200);
+    assertEquals(a.body.cities.map((c: { sunshine: unknown }) => c.sunshine), [null, null]);
+    const h = await call(d, NOV);
+    assertEquals([h.body.precip, h.body.sunshine], [[], []]);
+    const n = calls.length;
+    await call(d);
+    await call(d, NOV);
+    assertEquals(calls.length, n);
+  }
+});
+
+Deno.test("any other precip error gives precip null and an uncached history; sunshine and the summary are unaffected", async () => {
+  const logged: unknown[][] = [];
+  const { d, calls } = deps({ precipError: { code: "57014", message: "timeout" }, history: { sunshine: [SUN(2, "2026-11-10")] } });
+  d.log = (...a) => { logged.push(a); };
+  const h = await call(d, NOV);
+  assertEquals(h.res.status, 200);
+  assertEquals(h.body.precip, null);
+  assertEquals(h.body.sunshine.length, 1);
+  assertEquals(logged, [["demo: precip failed:", "timeout"]]);
+  await call(d, NOV);
+  assertEquals(calls.filter(c => c === "precip:0").length, 2);
+  await call(d);
+  await call(d);
+  assertEquals(calls.filter(c => c === "latestReadings").length, 1);
+});
+
+Deno.test("any other sunshine error leaves it out of the summary, sets it to null in history, and nothing is cached", async () => {
+  const logged: unknown[][] = [];
+  const { d, calls } = deps({ sunError: { code: "57014", message: "timeout" }, history: { precip: [PRECIP(2, "2026-11-10")] } });
+  d.log = (...a) => { logged.push(a); };
+  const a = await call(d);
+  assertEquals(a.res.status, 200);
+  assertEquals("sunshine" in a.body.cities[0], false);
+  assertEquals(a.body.cities[0].sea.sea_surface_temperature_c, 18.6);
+  const h = await call(d, NOV);
+  assertEquals(h.body.sunshine, null);
+  assertEquals(h.body.precip.length, 1);
+  assertEquals(logged, [["demo: latest sunshine failed:", "timeout"], ["demo: sunshine failed:", "timeout"]]);
+  await call(d);
+  await call(d, NOV);
+  assertEquals(calls.filter(c => c === "latestSunshine").length, 2);
+  assertEquals(calls.filter(c => c === "sunshine:0").length, 2);
 });
