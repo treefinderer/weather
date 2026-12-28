@@ -1082,7 +1082,7 @@
     ok("12 --font ends in a generic family", /,\s*(sans-serif|system-ui)\s*$/.test(font.trim()) && /system-ui|-apple-system|Segoe UI/.test(font), font);
     ok("12 reduced-motion rule removes animations and transitions", /prefers-reduced-motion:\s*reduce[\s\S]*?(animation|transition)[^;]*(none|0(\.\d+)?s|0\.01ms)/.test(css));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,guess.js,notifications.js,chat.js,demo.js");
     const local = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]+rel="stylesheet"[^>]*\shref)="([^"]+)"/g)].map(m => m[1]).filter(u => !/^https?:/.test(u));
     const vers = local.map(u => (u.match(/\?v=(\d{10})$/) || [])[1]);
     ok("12 every local script and stylesheet has the same ?v= cache-busting query", local.length >= 7 && vers.every(v => v && v === vers[0]), local.join(","));
@@ -1239,7 +1239,7 @@
       ok("12 --seg-track and --seg-hover in " + name, /--seg-track\s*:/.test(b) && /--seg-hover\s*:/.test(b));
     }
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,guess.js,notifications.js,chat.js,demo.js");
   }
 
   // History redesign (spec 0007, criteria 2-11; 1 is the suite itself, 12 dark-mode looks are manual)
@@ -1399,9 +1399,10 @@
     ok("10 stat tiles 2 by 2", new Set([...doc.querySelectorAll("#history-stats > li")].map(l => l.offsetLeft)).size === 2);
 
     // 11. Focus
-    // Spec 0009 deliberately adds the temperature canvas and the picture viewer's Older and Newer as the only chart-card stops.
+    // Spec 0009 deliberately adds the temperature canvas and the picture viewer's Older and Newer as the only chart-card stops,
+    // and spec 0026 the Which city was it? card's buttons (Play, the answers and Next).
     ok("11 tiles and chart cards are not focusable", [...doc.querySelectorAll("#history-stats, #history-stats li, .chart-card")].every(e => e.tabIndex < 0) &&
-      !doc.querySelector('#history-stats a, #history-stats button, .chart-card a, .chart-card button:not(#history-pic-older):not(#history-pic-newer), ' +
+      !doc.querySelector('#history-stats a, #history-stats button, .chart-card a, .chart-card:not(#history-guess-card) button:not(#history-pic-older):not(#history-pic-newer), ' +
         '.chart-card [tabindex]:not([tabindex="-1"]):not(#history-temp-chart)'));
     ok("11 radios are focusable inputs", [...doc.querySelectorAll("#history-source input")].every(r => r.tabIndex === 0 || r.tabIndex === -1) && !doc.querySelector("#history-source [tabindex]"));
 
@@ -1416,7 +1417,7 @@
     const undef = used.filter(n => !new RegExp(n + "\\s*:").test(block(":root {")));
     ok("12 every var() used is defined in :root", undef.length === 0, undef.join(","));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,notifications.js,chat.js,demo.js");
+    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,guess.js,notifications.js,chat.js,demo.js");
   }
 
   // City search autocomplete (spec 0008, criteria 1-12; dark-mode and motion looks are manual)
@@ -1616,7 +1617,7 @@
     // 12. No new scripts or external URLs
     const html = await (await fetch("../index.html", { cache: "no-store" })).text();
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].length;
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025)", scripts, 12);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, guess.js by 0026)", scripts, 13);
   }
 
   // Satellite pictures (spec 0009). The collector (checks 2 to 5) is covered by logic_test.ts (Deno, run by hand) and a live run.
@@ -1914,7 +1915,7 @@
     }
     ok("12 the new colours use tokens, not literals", !/\.(pic-|history-picture|is-pick)[^{]*\{[^}]*#[0-9a-f]{3,6}/i.test(css.replace(/--[\w-]+\s*:[^;]+;/g, "")));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025)", scripts.length, 12);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, guess.js by 0026)", scripts.length, 13);
     const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
     eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015; the sea temperature credit, spec 0022)", hosts.join(","),
       "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,github.com,marine.copernicus.eu,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
@@ -2201,7 +2202,7 @@
     }
     ok("6 no external image on Landing", [...doc.querySelectorAll("#screen-landing img")].every(i => /^assets\/([^/]+\.svg|shots\/[^/]+\.jpg)$/.test(i.getAttribute("src")) &&
       (i.getAttribute("srcset") || "").split(",").every(c => !c.trim() || /^assets\/shots\/[^/\s]+\.jpg \d+w$/.test(c.trim()))) && !/<img[^>]+src="https?:/.test(html) && !/srcset="[^"]*https?:/.test(html));
-    eq("6 script tag count unchanged (12: chat.js added by spec 0012, demo.js by 0017, goodday.js by 0025)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 12);
+    eq("6 script tag count unchanged (13: chat.js added by spec 0012, demo.js by 0017, goodday.js by 0025, guess.js by 0026)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 13);
     ok("6 no script inside Landing", !doc.querySelector("#screen-landing script") && !/<script\b(?![^>]*src=)/.test(html));
 
     // 7. Phone width: no sideways scroll, image above text, signed out and in
@@ -3882,7 +3883,9 @@
 
     // --- 4. Card and dates ---
     await open("#history/5/7d/avg");
-    ok("4 the card is visible and is the last chart card, after the averages", visible(card()) && card() === doc.querySelector(".history-charts").lastElementChild &&
+    // Spec 0026 puts the Which city was it? card after Daylight, as the last chart card.
+    ok("4 the card is visible, after the averages and before Which city was it?", visible(card()) && card().nextElementSibling === $("history-guess-card") &&
+      $("history-guess-card") === doc.querySelector(".history-charts").lastElementChild &&
       card().previousElementSibling === $("history-avg-card"));
     eq("4 the title", $("history-daylight-title").textContent.trim(), "Daylight");
     eq("4 the canvas is an image", $(DL).getAttribute("role"), "img");
@@ -5050,7 +5053,8 @@
     ok("12 after How we count: the first large-gap day", !!n.after && n.after === doc.querySelector("#history-agree-days button"), n.after && n.after.outerHTML);
     await open("#history/7/7d/avg", { rows: { 7: W } });
     n = neighbours();
-    ok("12 with no large-gap day: the table region", !!n.after && n.after.classList.contains("table-wrap"), n.after && n.after.outerHTML);
+    // Spec 0026 puts the Which city was it? card (its Play button) between the charts and the table.
+    ok("12 with no large-gap day: Which city was it?'s Play button", !!n.after && n.after.id === "history-guess-play", n.after && n.after.outerHTML);
 
     // 10. Demo
     const DEMO = "https://mock.supabase.co/functions/v1/demo";

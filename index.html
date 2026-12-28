@@ -431,6 +431,19 @@
           <p id="history-daylight-summary"></p>
           <div class="chart-box"><canvas id="history-daylight-chart" role="img"></canvas></div>
         </section>
+        <section class="chart-card" id="history-guess-card" aria-labelledby="history-guess-title" hidden>
+          <div class="chart-head">
+            <h3 id="history-guess-title">Which city was it?</h3>
+          </div>
+          <div class="guess-reading" id="history-guess-reading"></div>
+          <p class="chart-empty" id="history-guess-empty" hidden></p>
+          <button type="button" class="btn-secondary guess-btn" id="history-guess-play" hidden>Play</button>
+          <div class="guess-answers" id="history-guess-answers" role="group" aria-label="Which city was it?" hidden></div>
+          <p id="history-guess-result" aria-live="polite"></p>
+          <button type="button" class="btn-secondary guess-btn" id="history-guess-next" hidden>Next</button>
+          <p id="history-guess-score" hidden></p>
+          <p class="hint" id="history-guess-left" hidden></p>
+        </section>
       </div>
       <div class="history-table-card">
         <h3 id="history-table-title">Daily readings</h3>
@@ -635,6 +648,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
 <script src="history.js?v=2026122301"></script>
 <script src="goodday.js?v=2026122301"></script>
+<script src="guess.js?v=2026122301"></script>
 <script src="notifications.js?v=2026122301"></script>
 <script src="chat.js?v=2026122301"></script>
 <script src="demo.js?v=2026122301"></script>
