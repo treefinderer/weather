@@ -670,6 +670,7 @@ form .link { display: block; margin-bottom: 12px; }
 .is-wrong .guess-mark { color: var(--danger); }
 .guess-note { font-weight: 400; }
 #history-guess-result { margin: 16px 0 0; color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; letter-spacing: 0; overflow-wrap: anywhere; }
+#history-guess-result:empty { margin: 0; }
 #history-guess-result .link { font-size: 15px; font-weight: 400; }
 #history-guess-next { margin-top: 12px; }
 #history-guess-score { margin: 16px 0 0; color: var(--muted); font-size: 14px; line-height: 1.43; letter-spacing: 0; font-variant-numeric: tabular-nums; }

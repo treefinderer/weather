@@ -604,7 +604,10 @@
     }
     if (demoOn) {
       // One demo function request per city and period. A city the demo account doesn't have ends the comparison.
+      const gen = rowsGen;
       current.wait = Promise.resolve().then(() => Wx.demo.history(c.id, range.from, range.to)).catch(() => ({ status: 0 })).then(res => {
+        // Kept even when the comparison has ended meanwhile, so a game waiting on this load still gets it (spec 0028).
+        if (res && res.data && gen === rowsGen) storeDemo(key, res.data);
         if (!done()) return;
         if (res && res.status === 404) {
           current.gone = true;
@@ -616,7 +619,6 @@
           if (view === "ready") render();
           return;
         }
-        if (res && res.data) storeDemo(key, res.data);
         current.status = cache[key] ? "ready" : "failed";
         current.air = airCache[key] ? "ready" : "failed";
         DAILY_KEYS.forEach(k => { current[k] = DAILY[k].cache[key] ? "ready" : "failed"; });
@@ -1165,6 +1167,10 @@
     const first = page * TABLE_ROWS;
     const onPage = g.dates.slice(first, first + TABLE_ROWS);
     const table = $("history-table");
+    // A focused highlighted date cell (Source agreement or a guess.js row link, spec 0028) gets focus back after a
+    // re-render, such as a late air, sea or daily reply.
+    const had = document.activeElement;
+    const refocus = had && table.contains(had) && had.closest("tr.is-agree-target") ? had.closest("tr").dataset.date : null;
     table.textContent = "";
     const withAir = airAvailable();
     table.appendChild(el("caption", "visually-hidden", "Daily readings, " + SOURCES[source] + ", newest first" +
@@ -1223,6 +1229,8 @@
     $("history-older").disabled = page >= pages - 1;
     markTable();
     markAgree();
+    const back = refocus && table.querySelector("tr.is-agree-target");
+    if (back && back.dataset.date === refocus) back.querySelector("th").focus({ preventScroll: true });
   }
   // The AQI cell ("[swatch] 32 Fair", the label as text) and the PM2.5 cell ("8.4") of one slot; missing values show "–".
   function airCells(g, d, slot) {

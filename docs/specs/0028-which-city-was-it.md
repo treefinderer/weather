@@ -1,4 +1,4 @@
-# 0026 Which city was it?
+# 0028 Which city was it?
 
 ## Request
 
@@ -29,7 +29,7 @@ In:
   - `Wx.historyRowsFor(cityId)` resolves to `{ status: "ready", g }` (grouped like `shown.g`), `{ status: "failed" }` or `{ status: "gone" }` (demo 404). It uses the cache or loads as above, with Compare's 20 s timeout.
   - `Wx.historyOpenDay(cityId, date)`. For the city on show, it does what `Wx.historyShowDay(date)` does. For another city, it opens `#history/<cityId>/<period>/<source>` (same period and source, no compare). Once that view is ready, it shows the date the same way, if the date is in the table.
   - The game reads values with `Wx.historyValue` (same Average rule as the table) and re-renders on the `wx-history-render` event (spec 0025).
-- **Card** in `index.html`: `section.chart-card#history-guess-card`, the last card in `.history-charts`, after `#history-daylight-card`. It has `h3#history-guess-title` "Which city was it?" and holds:
+- **Card** in `index.html`: `section.chart-card#history-guess-card`, the last card in `.history-charts`, after `#history-sun-card` (Sunshine, spec 0027, which follows Daylight). It has `h3#history-guess-title` "Which city was it?" and holds:
   - the reading (`#history-guess-reading`);
   - the answer group (`div#history-guess-answers`, `role="group"`, `aria-label` "Which city was it?");
   - the reveal (`p#history-guess-result`, `aria-live="polite"`);
@@ -190,5 +190,5 @@ The owner opened GitHub issue #14, "Build: Which city was it?", from the daily i
 1. **Loading the other cities:** every followed city's readings for the period load when Play is pressed, using History's existing query or the demo call and reusing its cache. Nothing is loaded before Play.
 2. **Round length and dealing:** 10 cards per round, with a Next button rather than dealing the next card automatically.
 3. **Whose score:** one streak and best per browser (`wx-guess`), shared by every account and demo mode. No user id is stored.
-4. **Card position:** the last card in the charts column, after Daylight.
+4. **Card position:** the last card in the charts column, after Daylight (now after Sunshine, spec 0027, which follows Daylight).
 5. **Row link to another city:** following it opens that city's History and ends the round. The streak is kept.

@@ -1,4 +1,4 @@
-// Which city was it? (spec 0026): a History card that shows one past reading from the chosen period and source without
+// Which city was it? (spec 0028): a History card that shows one past reading from the chosen period and source without
 // the city name, and the visitor guesses which followed city it came from. Rounds of up to 10 cards, a streak and best kept
 // in this browser (wx-guess). Nothing is requested until Play; then every followed city not yet cached for the period is
 // loaded through History (Wx.historyRowsFor). Uses Wx.historyView, Wx.historyValue, Wx.historyCities, Wx.historyRowsFor,
@@ -204,7 +204,8 @@
     setHidden(answers, !showCard);
     fillAnswers(answers, showCard ? c : null);
 
-    // The reveal, or the round's end, in the live region; set only when it changes, so it is announced once.
+    // The reveal, or the round's end, in the live region; set only when it changes, so it is announced once. The region
+    // is never hidden (it collapses when empty), so screen readers hear text put into it.
     let say = "", link = null;
     if (phase === "over" && cities.length >= 2 && players.length >= 2) say = "Round over: " + right + " of " + cards.length + " right.";
     else if (showCard && pick != null) {
@@ -226,7 +227,6 @@
         result.appendChild(a);
       }
     }
-    setHidden(result, !say);
 
     const nextText = phase === "over" ? "Play again" : at < cards.length - 1 ? "Next" : "See score";
     if (nextBtn.textContent !== nextText) nextBtn.textContent = nextText;

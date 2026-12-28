@@ -1,6 +1,6 @@
-# 0026 Which city was it?: design brief
+# 0028 Which city was it?: design brief
 
-Spec: `docs/specs/0026-which-city-was-it.md`. Precedents: `docs/design/0025-good-days-hobbies.md` (card inside `.history-charts`), `0021` (Source agreement day buttons and row highlight), `0007` (History cards). No new colour token, SVG, font or image. The right and wrong marks are text glyphs.
+Spec: `docs/specs/0028-which-city-was-it.md`. Precedents: `docs/design/0025-good-days-hobbies.md` (card inside `.history-charts`), `0021` (Source agreement day buttons and row highlight), `0007` (History cards). No new colour token, SVG, font or image. The right and wrong marks are text glyphs.
 
 ## Direction
 
@@ -51,7 +51,7 @@ Inter with the existing `--font` stack (`"Inter", -apple-system, BlinkMacSystemF
 
 ### Placement
 
-`section.chart-card#history-guess-card`, last in `.history-charts`, after `#history-daylight-card`. At 900px and up, add `#history-guess-card` to the existing `grid-column: 1 / -1` list so it is full width like Daylight. Card padding is the existing `.chart-card` (20px 24px 24px, 16px at 734px and below). There's no legend. Wrap the `h3` in `.chart-head` for the same 16px below it as the other cards.
+`section.chart-card#history-guess-card`, last in `.history-charts`, after `#history-sun-card` (Sunshine, spec 0027, which follows Daylight). At 900px and up, add `#history-guess-card` to the existing `grid-column: 1 / -1` list so it is full width like Daylight. Card padding is the existing `.chart-card` (20px 24px 24px, 16px at 734px and below). There's no legend. Wrap the `h3` in `.chart-head` for the same 16px below it as the other cards.
 
 ### Inside the card, top to bottom
 

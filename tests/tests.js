@@ -5063,6 +5063,10 @@
     n = neighbours();
     // Spec 0028 puts the Which city was it? card (its Play button) between the charts and the table.
     ok("12 with no large-gap day: Which city was it?'s Play button", !!n.after && n.after.id === "history-guess-play", n.after && n.after.outerHTML);
+    const guessStops = [...doc.querySelectorAll("#screen-history a[href], #screen-history button, #screen-history input, #screen-history select, #screen-history summary, #screen-history [tabindex]")]
+      .filter(e => e.tabIndex >= 0 && !e.disabled && visible(e));
+    const afterPlay = guessStops[guessStops.indexOf($("history-guess-play")) + 1];
+    ok("12 after Play: the table region", !!afterPlay && afterPlay.classList.contains("table-wrap"), afterPlay && afterPlay.outerHTML);
 
     // 10. Demo
     const DEMO = "https://mock.supabase.co/functions/v1/demo";
