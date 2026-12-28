@@ -296,15 +296,13 @@
     if (had >= 0 && pick == null) focusAnswers();
   }
 
-  // --- History's renders: a new city, period or followed list goes back to Before play, a new source deals again ---
+  // --- History's renders: a new account, city, period or followed list goes back to Before play, a new source deals
+  // again. Leaving History (Settings, the city list) and coming back to the same view keeps the round. ---
   function render() {
     const v = Wx.historyView();
-    if (!v) {
-      if ($("screen-history").hidden) { key = ""; toBefore(); }
-      draw();
-      return;
-    }
-    const k = v.city.id + "|" + v.range.from + "|" + v.range.to + "|" + (Wx.historyCities() || []).map(c => c.id).join(",");
+    if (!v) { draw(); return; }
+    const who = Wx.demo && Wx.demo.active ? "demo" : Wx.user && Wx.user.id ? "u:" + Wx.user.id : "";
+    const k = who + "|" + v.city.id + "|" + v.range.from + "|" + v.range.to + "|" + (Wx.historyCities() || []).map(c => c.id).join(",");
     if (k !== key) { key = k; toBefore(); }
     else if ((phase === "ready" || phase === "over") && v.source !== source) deal(v.source);
     draw();
