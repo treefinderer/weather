@@ -6,7 +6,8 @@
 // card of Open-Meteo minus MET Norway with links from its large-gap days to the table (spec 0021, Wx.sourceGaps), and a
 // sea temperature chart and high/low tile for coastal cities (spec 0022), and Wind and Humidity charts and tiles (spec 0024),
 // and a Rain and snow chart with its tiles (spec 0023) and a Sunshine chart with its tiles (spec 0027) from daily totals.
-// Publishes Wx.historyView, Wx.historyValue, Wx.historyShowDay and a wx-history-render event for goodday.js (spec 0025).
+// Publishes Wx.historyView, Wx.historyValue, Wx.historyShowDay and a wx-history-render event for goodday.js (spec 0025)
+// and story.js (spec 0026).
 // Opened by #history/<cityId>/<period>/<source>[/<compareId>] hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
 // each period from Wx.demo.history (the demo Edge Function), never from Supabase.
 // Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen,
@@ -2148,13 +2149,14 @@
     tr.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
   }
 
-  // Spec 0025: what History shows, for goodday.js. Null when no content shows; otherwise the city, the period, the source,
-  // the grouped rows and the compare city ({ name, status, g }, g null until its readings are loaded) or null.
+  // What History shows, for goodday.js (spec 0025) and story.js (spec 0026). Null when no content shows; otherwise the city,
+  // the period, the source, the raw readings rows, the same rows grouped, and the compare city ({ name, status, g }, g null
+  // until its readings are loaded) or null.
   Wx.historyView = () => {
     if (!shown || !route || !city || view !== "ready" || $("screen-history").hidden) return null;
     const c = compareShown();
     return { city: { id: city.id, name: shortName(city) }, range: { from: range.from, to: range.to }, source: route.source,
-      g: shown.g, compare: c ? { name: c.label, status: cmp.status, g: c.g } : null };
+      rows, g: shown.g, compare: c ? { name: c.label, status: cmp.status, g: c.g } : null };
   };
   // One reading value as the table shows it (before rounding), so goodday.js applies the same Average rule.
   Wx.historyValue = value;
