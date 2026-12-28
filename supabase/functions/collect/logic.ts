@@ -3,6 +3,8 @@
 // Spec 0015 adds air quality (URL, parser, the missing-table check) and collectCity, the per-city weather and air step.
 // Spec 0016 adds the UV index and alder, birch and grass pollen to the same air request and row.
 // Spec 0022 adds sea surface temperature from the Open-Meteo Marine API, a third step in collectCity.
+// Specs 0023 and 0027 add the finished day's precipitation and sunshine totals at the 12am run, two more steps in
+// collectCity that share one daily request when both are due.
 // No network or database access here (collectCity gets both through injected functions), so logic_test.ts can check
 // it against the recorded fixtures.
 
@@ -73,6 +75,19 @@ export function marineUrl(lat: number, lon: number): string {
   return "https://marine-api.open-meteo.com/v1/marine?latitude=" + lat + "&longitude=" + lon +
     "&current=sea_surface_temperature,wave_height&timezone=UTC";
 }
+
+// Open-Meteo's daily totals for one finished date (specs 0023 and 0027), summed over the calendar day in the city's own
+// time zone. The forecast endpoint accepts a past start_date/end_date (checked live on 2026-12-23).
+export const PRECIP_VARS = ["precipitation_sum", "rain_sum", "showers_sum", "snowfall_sum"] as const;
+export const SUNSHINE_VARS = ["sunshine_duration"] as const;
+export function dailyUrl(vars: readonly string[], lat: number, lon: number, timezone: string, date: string): string {
+  return "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&daily=" + vars.join(",") +
+    "&timezone=" + encodeURIComponent(timezone) + "&start_date=" + date + "&end_date=" + date;
+}
+export const dailyPrecipUrl = (lat: number, lon: number, timezone: string, date: string) =>
+  dailyUrl(PRECIP_VARS, lat, lon, timezone, date);
+export const sunshineUrl = (lat: number, lon: number, timezone: string, date: string) =>
+  dailyUrl(SUNSHINE_VARS, lat, lon, timezone, date);
 
 // MET Norway's terms ask for a User-Agent naming the app and a contact.
 export const MET_USER_AGENT = "weather-history/1.0 (https://treefinderer.github.io/weather/; https://github.com/treefinderer/weather)";
@@ -178,9 +193,10 @@ export interface SeaReading {
   raw: unknown; // the current block or the chosen hourly entry, plus the grid cell's latitude and longitude
 }
 
-// The farthest grid cell that still counts as the city's sea. Seaside cities measured on 2026-12-14 were 2 to 12 km
-// from their cell (Odesa 11.9, Barcelona 11.2, Pisa 11.1); Rome, about 25 km inland, snapped to a cell 21.9 km away.
-export const SEA_MAX_KM = 15;
+// The farthest grid cell that still counts as the city's sea. It was 15 until 2026-12-23, when the API began giving
+// Gold Coast a cell 19.6 km away (3.7 on 2026-12-14). The owner accepts the tradeoff: Rome (about 21 km from its cell)
+// and places a similar distance inland show the nearest sea's temperature.
+export const SEA_MAX_KM = 25;
 
 // Great-circle distance in km.
 export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -224,6 +240,71 @@ export function parseMarine(body: Json, city: { lat: number; lon: number }, nowU
   };
 }
 
+// --- Daily totals (specs 0023 and 0027) ---
+
+// The date whose totals a run stores: the day before for the night slot, nothing for the day slot.
+function finishedDate(due: Due): string | null {
+  if (due.slot !== "night") return null;
+  const [y, m, d] = due.localDate.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+export const precipDate = finishedDate;
+export const sunshineDate = finishedDate;
+
+// The asked variables' values on date, and what to keep as raw: only those entries, their units and the time zone.
+// Throws when the reply has no daily block or no entry for date.
+function dailyEntry(body: Json, date: string, vars: readonly string[], what: string) {
+  const daily = body && body.daily;
+  if (!daily || !Array.isArray(daily.time)) throw new Error(what + ": no daily block");
+  const i = daily.time.indexOf(date);
+  if (i < 0) throw new Error(what + ": no entry for " + date);
+  const values: Record<string, unknown> = {};
+  const units: Record<string, unknown> = {};
+  for (const k of vars) {
+    values[k] = Array.isArray(daily[k]) ? daily[k][i] ?? null : null;
+    units[k] = (body.daily_units && body.daily_units[k]) ?? null;
+  }
+  return { values, raw: { timezone: body.timezone ?? null, daily_units: units, daily: { time: date, ...values } } };
+}
+
+export interface PrecipTotal {
+  precip_mm: number; // rain, showers and melted snow
+  rain_mm: number | null; // rain plus showers, stored only
+  snow_cm: number | null;
+  raw: unknown;
+}
+
+// The precipitation totals of date. Throws when the total is missing or negative, so a catch-up hour retries.
+export function parseDailyPrecip(body: Json, date: string): PrecipTotal {
+  const { values, raw } = dailyEntry(body, date, PRECIP_VARS, "precip");
+  const amount = (k: string) => { const n = num(values[k]); return n !== null && n >= 0 ? n : null; };
+  const total = amount("precipitation_sum");
+  if (total === null) throw new Error("precip: no precipitation total for " + date);
+  const rain = amount("rain_sum"), showers = amount("showers_sum");
+  return {
+    precip_mm: total,
+    rain_mm: rain === null && showers === null ? null : Math.round(((rain ?? 0) + (showers ?? 0)) * 100) / 100,
+    snow_cm: amount("snowfall_sum"),
+    raw
+  };
+}
+
+export interface SunshineTotal {
+  sunshine_s: number; // seconds; 0 is a real value (overcast or polar night)
+  raw: unknown;
+}
+
+// A 25-hour day, when the clocks go back.
+const MAX_SUNSHINE_S = 90000;
+
+// The sunshine total of date. Throws when it is missing or out of range, so a catch-up hour retries.
+export function parseSunshine(body: Json, date: string): SunshineTotal {
+  const { values, raw } = dailyEntry(body, date, SUNSHINE_VARS, "sunshine");
+  const s = num(values.sunshine_duration);
+  if (s === null || s < 0 || s > MAX_SUNSHINE_S) throw new Error("sunshine: no usable total for " + date);
+  return { sunshine_s: s, raw };
+}
+
 // True when a Supabase error means the table or view doesn't exist yet (the migration hasn't run). PostgREST answers
 // PGRST205 for a table missing from its schema cache; Postgres's own undefined_table is 42P01.
 export function isMissingTable(error: unknown): boolean {
@@ -231,10 +312,16 @@ export function isMissingTable(error: unknown): boolean {
   return code === "PGRST205" || code === "42P01";
 }
 
-// --- One city's run: weather readings, air quality (spec 0015) and sea temperature (spec 0022) ---
+// --- One city's run: weather readings, air quality (spec 0015), sea temperature (spec 0022) and daily totals (0023, 0027) ---
 
 export interface City { id: number; lat: number; lon: number; timezone: string }
-export interface Failure { city_id: number; source: Source | "gibs" | "air-quality" | "marine" | null; slot?: Slot; error: string }
+// source names the step. "precip" and "sunshine" ask the same host as the "open-meteo" weather reading.
+export interface Failure {
+  city_id: number;
+  source: Source | "gibs" | "air-quality" | "marine" | "precip" | "sunshine" | null;
+  slot?: Slot;
+  error: string;
+}
 
 // What the collector knows about the city's air row for the due slot. "unknown": the existence read failed for
 // another reason, so fetch anyway (the insert ignores duplicates). "no-table": the migration hasn't run, so skip.
@@ -247,16 +334,22 @@ export interface CityDeps {
   existing: ReadonlySet<string>; // readingKey()s of the readings already stored
   air: AirState;
   sea: AirState; // spec 0022, the same four states for the city's sea row
+  precip: AirState; // spec 0023, the same four states for the finished day's precipitation row
+  sunshine: AirState; // spec 0027, the same for its sunshine row
   getJson: (url: string, headers?: Record<string, string>) => Promise<unknown>;
   insertReading: (row: Record<string, unknown>) => Promise<InsertResult>;
   insertAir: (row: Record<string, unknown>) => Promise<InsertResult>;
   insertSea: (row: Record<string, unknown>) => Promise<InsertResult>;
+  insertPrecip: (row: Record<string, unknown>) => Promise<InsertResult>;
+  insertSunshine: (row: Record<string, unknown>) => Promise<InsertResult>;
 }
 
 export interface CityResult {
   pairs: number; inserted: number; skipped: number;
   air_due: number; air_inserted: number; air_skipped: number;
   sea_due: number; sea_inserted: number; sea_skipped: number;
+  precip_due: number; precip_inserted: number; precip_skipped: number;
+  sun_due: number; sun_inserted: number; sun_skipped: number;
   failed: Failure[];
 }
 
@@ -270,9 +363,11 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // one failure never blocks or undoes another. pairs = inserted + skipped + source failures, and
 // air_due = air_inserted + air_skipped + air failures; with no air table nothing is requested or counted for air.
 // The sea step (spec 0022) follows the air rules with its own counts and "marine" failures.
+// So do the precipitation and sunshine steps (specs 0023 and 0027), which run only when a finished day is due.
 export async function collectCity(city: City, due: Due, deps: CityDeps): Promise<CityResult> {
   const out: CityResult = { pairs: 0, inserted: 0, skipped: 0, air_due: 0, air_inserted: 0, air_skipped: 0,
-    sea_due: 0, sea_inserted: 0, sea_skipped: 0, failed: [] };
+    sea_due: 0, sea_inserted: 0, sea_skipped: 0, precip_due: 0, precip_inserted: 0, precip_skipped: 0,
+    sun_due: 0, sun_inserted: 0, sun_skipped: 0, failed: [] };
 
   const weather = SOURCES.map(async (source) => {
     out.pairs++;
@@ -314,7 +409,44 @@ export async function collectCity(city: City, due: Due, deps: CityDeps): Promise
     }
   })();
 
-  await Promise.all([...weather, air, sea]);
+  // When both daily steps need a request they share one reply; each still parses and stores its own part of it.
+  const toFetch = (state: AirState) => state === "absent" || state === "unknown";
+  const bothDaily = toFetch(deps.precip) && toFetch(deps.sunshine);
+  let shared: Promise<unknown> | null = null;
+  const getDaily = (vars: readonly string[], date: string) => {
+    if (!bothDaily) return deps.getJson(dailyUrl(vars, city.lat, city.lon, city.timezone, date));
+    return shared ??= deps.getJson(dailyUrl([...PRECIP_VARS, ...SUNSHINE_VARS], city.lat, city.lon, city.timezone, date));
+  };
+
+  const precip = (async () => {
+    const date = precipDate(due);
+    if (!date || deps.precip === "no-table") return;
+    out.precip_due++;
+    if (deps.precip === "present") { out.precip_skipped++; return; }
+    try {
+      const row = parseDailyPrecip(await getDaily(PRECIP_VARS, date), date);
+      const res = await deps.insertPrecip({ city_id: city.id, local_date: date, ...row });
+      if (res === "inserted") out.precip_inserted++; else out.precip_skipped++;
+    } catch (e) {
+      out.failed.push({ city_id: city.id, source: "precip", slot: due.slot, error: errorText(e) });
+    }
+  })();
+
+  const sunshine = (async () => {
+    const date = sunshineDate(due);
+    if (!date || deps.sunshine === "no-table") return;
+    out.sun_due++;
+    if (deps.sunshine === "present") { out.sun_skipped++; return; }
+    try {
+      const row = parseSunshine(await getDaily(SUNSHINE_VARS, date), date);
+      const res = await deps.insertSunshine({ city_id: city.id, local_date: date, ...row });
+      if (res === "inserted") out.sun_inserted++; else out.sun_skipped++;
+    } catch (e) {
+      out.failed.push({ city_id: city.id, source: "sunshine", slot: due.slot, error: errorText(e) });
+    }
+  })();
+
+  await Promise.all([...weather, air, sea, precip, sunshine]);
   return out;
 }
 

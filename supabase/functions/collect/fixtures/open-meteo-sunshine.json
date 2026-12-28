@@ -1,0 +1,21 @@
+{
+  "latitude": 59.906296,
+  "longitude": 10.744095,
+  "generationtime_ms": 0.09,
+  "utc_offset_seconds": 3600,
+  "timezone": "Europe/Oslo",
+  "timezone_abbreviation": "GMT+1",
+  "elevation": 9.0,
+  "daily_units": {
+    "time": "iso8601",
+    "sunshine_duration": "s"
+  },
+  "daily": {
+    "time": [
+      "2026-12-14"
+    ],
+    "sunshine_duration": [
+      12345.67
+    ]
+  }
+}

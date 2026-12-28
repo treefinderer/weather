@@ -23,6 +23,7 @@
   --chart-night: #3b5bdb;
   --chart-compare: #0f766e;
   --chart-daylight: #a16207;
+  --chart-sunshine: #4d7c0f;
   --chart-gap: #a21caf;
   --chart-grid: #e5e5ea;
   --chart-text: #6e6e73;
@@ -70,6 +71,7 @@
     --chart-night: #91a7ff;
     --chart-compare: #2dd4bf;
     --chart-daylight: #fcd34d;
+    --chart-sunshine: #84cc16;
     --chart-gap: #e879f9;
     --chart-grid: #38383a;
     --chart-text: #a1a1a6;
@@ -116,6 +118,7 @@
   --chart-night: #91a7ff;
   --chart-compare: #2dd4bf;
   --chart-daylight: #fcd34d;
+  --chart-sunshine: #84cc16;
   --chart-gap: #e879f9;
   --chart-grid: #38383a;
   --chart-text: #a1a1a6;
@@ -375,6 +378,9 @@ form .link { display: block; margin-bottom: 12px; }
 .city-sea-num { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .city-sea + .city-air { margin-top: 6px; }
 .city-sea-caption + .city-air { margin-top: 8px; }
+/* Sunshine line (spec 0027), between the sea and air lines; it can wrap only after its label. */
+.city-sun-num { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.city-sun + .city-air { margin-top: 6px; }
 /* UV and pollen chip (spec 0016): all text in --text, since --muted is below AA on --badge-bg */
 .uvp-chip { display: inline-block; max-width: 100%; padding: 1px 8px; border-radius: 10px; background: var(--badge-bg); color: var(--text);
   font-size: 13px; font-weight: 500; line-height: 1.4; letter-spacing: 0; vertical-align: 1px; overflow-wrap: anywhere; }
@@ -442,7 +448,7 @@ form .link { display: block; margin-bottom: 12px; }
 .history-source:disabled .segmented label { cursor: default; background: transparent; }
 .history-source-field .hint { max-width: 420px; margin-top: 8px; }
 #history-source-hint:not([hidden]) + #history-air-hint { margin-top: 4px; }
-.history-source-field .hint:not([hidden]) + #history-sea-hint { margin-top: 4px; }
+.history-source-field .hint:not([hidden]) + #history-sea-hint, .history-source-field .hint:not([hidden]) + #history-sun-hint { margin-top: 4px; }
 #history-compare-msg { margin: 8px 0 0; }
 #history-compare-msg:empty { display: none; }
 #history-compare-msg.is-error { color: var(--danger); }
@@ -473,6 +479,21 @@ form .link { display: block; margin-bottom: 12px; }
 .stat-sea .stat-label::before { display: none; }
 .stat-wind, .stat-humidity { grid-column: span 2; }
 .stat-wind .stat-label::before, .stat-humidity .stat-label::before { display: none; }
+/* Rain and snow tiles (spec 0023): a mini bar as the label glyph; Total takes two columns, so the three fill whole rows */
+.stat-precip-total { grid-column: span 2; }
+.stat-precip-total .stat-label::before, .stat-precip-wet .stat-label::before { width: 8px; height: 10px; border-radius: 1px; background: var(--chart-night); }
+.stat-precip-dry .stat-label::before { display: none; }
+.stat-of { color: var(--muted); font-size: 0.6em; font-weight: 500; letter-spacing: 0; }
+.precip-snow { margin: 4px 0 0; color: var(--text); font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.precip-compare { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--hairline); color: var(--text); font-size: 14px; font-weight: 500; line-height: 1.35; letter-spacing: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.precip-compare::before { content: ""; flex: none; width: 10px; height: 10px; border: 1.5px solid var(--chart-compare); box-sizing: border-box; }
+/* Sunshine tiles (spec 0027) */
+.stat-sun .stat-label::before { background: var(--chart-sunshine); }
+.stat-sun-total, .stat-sun-every { grid-column: span 2; }
+.stat-sun-cmp { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.stat-sun-cmp::before { content: ""; flex: none; width: 16px; height: 2px; background: repeating-linear-gradient(90deg, var(--chart-compare) 0 2px, transparent 2px 5px); }
+.stat-sun-cmp > span { min-width: 0; }
+.stat-sun-city { color: var(--text); }
 .stat-compare { grid-column: 1 / -1; }
 .stat-compare .stat-label::before { background: var(--chart-compare); }
 .uvp-peaks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 24px; margin: 0; padding: 0; list-style: none; }
@@ -524,13 +545,32 @@ form .link { display: block; margin-bottom: 12px; }
 .chart-box canvas { display: block; }
 #history-temp-chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 8px; }
 #history-temp-hint { margin: 12px 0 0; }
-#history-air-card .chart-box, #history-uvp-card .chart-box, #history-sea-card .chart-box, #history-wind-card .chart-box, #history-humidity-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
+#history-air-card .chart-box, #history-uvp-card .chart-box, #history-sea-card .chart-box, #history-wind-card .chart-box, #history-humidity-card .chart-box, #history-sun-card .chart-box { height: clamp(180px, 6vw + 156px, 220px); }
 .legend-daylight .legend-glyph::before { background: var(--chart-daylight); }
-.legend-daylight .legend-glyph::after, .legend-compare-daylight .legend-glyph::after, .legend-shortest .legend-glyph::before, .legend-longest .legend-glyph::before { display: none; }
+.legend-daylight .legend-glyph::after, .legend-compare-daylight .legend-glyph::after, .legend-compare-sun .legend-glyph::after, .legend-shortest .legend-glyph::before, .legend-longest .legend-glyph::before { display: none; }
 .legend-shortest .legend-glyph::after { background: var(--chart-daylight); border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
 .legend-longest .legend-glyph::after { width: 8px; height: 7px; background: var(--chart-daylight); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.legend-compare-daylight .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 2px, transparent 2px 5px); }
+.legend-compare-daylight .legend-glyph::before, .legend-compare-sun .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 2px, transparent 2px 5px); }
 #history-daylight-summary { max-width: 60em; margin: -4px 0 16px; color: var(--text); font-size: 15px; font-weight: 400; line-height: 1.45; letter-spacing: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.legend-sun .legend-glyph::before, .legend-sun .legend-glyph::after { background: var(--chart-sunshine); }
+#history-sun-note { max-width: 60em; margin: -4px 0 16px; }
+/* Rain and snow (spec 0023): solid and hollow bars, a dotted compare line, and dashed snow lines with their markers */
+#history-precip-hint { max-width: 60ch; margin: -8px 0 16px; }
+#history-precip-box { height: clamp(220px, 4vw + 204px, 260px); }
+#history-precip-legend .legend-item, #history-sun-legend .legend-item { max-width: 100%; overflow-wrap: anywhere; }
+.legend-precip .legend-glyph::before, .legend-compare-bar .legend-glyph::before, .legend-compare-precip-line .legend-glyph::after { display: none; }
+.legend-precip .legend-glyph::after { width: 10px; height: 10px; border-radius: 1px; background: var(--chart-night); }
+.legend-compare-bar .legend-glyph::after { width: 10px; height: 10px; border: 1.5px solid var(--chart-compare); border-radius: 0; background: transparent; box-sizing: border-box; }
+.legend-compare-precip-line .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 2px, transparent 2px 5px); }
+.legend-snow .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--text) 0 6px, transparent 6px 10px); }
+.legend-snow .legend-glyph::after { width: 6px; height: 6px; border-radius: 0; background: var(--text); transform: translate(-50%, -50%) rotate(45deg); }
+.legend-compare-snow .legend-glyph::before { background: repeating-linear-gradient(90deg, var(--chart-compare) 0 12px, transparent 12px 15px, var(--chart-compare) 15px 17px, transparent 17px 20px); }
+.legend-compare-snow .legend-glyph::after { width: 8px; height: 7px; border-radius: 0; background: var(--chart-compare); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+@media (forced-colors: active) {
+  .legend-snow .legend-glyph, .legend-compare-snow .legend-glyph, .legend-compare-precip-line .legend-glyph { forced-color-adjust: none; }
+  .legend-precip .legend-glyph::after, .legend-snow .legend-glyph::after, .legend-compare-snow .legend-glyph::after { background: CanvasText; }
+  .legend-compare-bar .legend-glyph::after { border-color: CanvasText; }
+}
 .chart-empty { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.4; letter-spacing: 0; }
 /* Week in a story (story.js, spec 0026): a text card above the period tiles; the day phrases are inline link-style buttons */
 .story-card { margin-bottom: 16px; }
@@ -611,7 +651,7 @@ form .link { display: block; margin-bottom: 12px; }
 .pic-label { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (min-width: 900px) {
   .history-charts { grid-template-columns: minmax(0, 1fr) 360px; align-items: stretch; }
-  #history-charts-msg, #history-sea-card, #history-wind-card, #history-humidity-card, #history-good-card, #history-air-card, #history-uvp-card, #history-agree-card, #history-avg-card, #history-daylight-card { grid-column: 1 / -1; }
+  #history-charts-msg, #history-sea-card, #history-wind-card, #history-humidity-card, #history-good-card, #history-precip-card, #history-air-card, #history-uvp-card, #history-agree-card, #history-avg-card, #history-daylight-card, #history-sun-card { grid-column: 1 / -1; }
   #history-temp-card { display: flex; flex-direction: column; }
   #history-temp-card .chart-box { flex: 1 1 auto; height: auto; min-height: clamp(240px, 12vw + 192px, 320px); }
   #history-temp-card[hidden] + .pic-card { grid-column: 1 / -1; width: 100%; max-width: 480px; }

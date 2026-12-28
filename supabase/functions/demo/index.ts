@@ -1,11 +1,14 @@
 // Demo Edge Function (spec 0017), called by the browser's Demo button (not by cron). Deploy with JWT verification off:
 // visitors call it with the anon key only. GET only: it returns the cities, latest and period readings, air quality,
-// sea temperature (spec 0022) and signed satellite picture URLs of the account named by the DEMO_USER_ID secret, read-only. It never writes:
+// sea temperature (spec 0022), daily precipitation and sunshine totals (specs 0023 and 0027) and signed satellite
+// picture URLs of the account named by the DEMO_USER_ID secret, read-only. It never writes:
 // there is no insert, update, delete, upsert, RPC or upload anywhere in this function.
 // DEMO_USER_ID exists only as an Edge Function secret and never appears in a reply. The service role is needed because
 // visitors have no session (RLS would show them nothing); every query names its columns, never *.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { AIR_COLS, AIR_EXTRA_COLS, CITY_COLS, handle, PAGE_SIZE, type PictureRow, READING_COLS, SEA_COLS } from "./logic.ts";
+import {
+  AIR_COLS, AIR_EXTRA_COLS, CITY_COLS, handle, PAGE_SIZE, type PictureRow, PRECIP_COLS, READING_COLS, SEA_COLS, SUN_COLS
+} from "./logic.ts";
 
 const BUCKET = "city-pictures";
 const cols = (list: readonly string[], extra = "") => list.join(", ") + extra;
@@ -13,6 +16,8 @@ const CITIES = "city_id, cities(" + cols(CITY_COLS) + ")";
 const READINGS = cols(READING_COLS, ", city_id");
 const PICTURES = "city_id, local_date, slot, layer, bbox, storage_path";
 const SEA = cols(SEA_COLS, ", city_id");
+const PRECIP = cols(PRECIP_COLS, ", city_id");
+const SUN = cols(SUN_COLS, ", city_id");
 
 let client: ReturnType<typeof createClient> | null = null;
 const db = () => client ??= createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
@@ -61,6 +66,9 @@ Deno.serve((req) => handle(req, {
   async latestSea(ids) {
     return must(await db().from("latest_sea_temperature").select(SEA).in("city_id", ids).limit(PAGE_SIZE));
   },
+  async latestSunshine(ids) {
+    return must(await db().from("latest_sunshine").select(SUN).in("city_id", ids).limit(PAGE_SIZE));
+  },
 
   // History's queries, paged the same way (a total order, so pages can't overlap).
   async readings(id, from, to, start) {
@@ -79,6 +87,14 @@ Deno.serve((req) => handle(req, {
   async sea(id, from, to, start) {
     return must(await db().from("sea_temperature").select(SEA).eq("city_id", id).gte("local_date", from).lte("local_date", to)
       .order("local_date", { ascending: false }).order("slot", { ascending: true }).range(start, start + PAGE_SIZE - 1));
+  },
+  async precip(id, from, to, start) {
+    return must(await db().from("daily_precip").select(PRECIP).eq("city_id", id).gte("local_date", from).lte("local_date", to)
+      .order("local_date", { ascending: false }).range(start, start + PAGE_SIZE - 1));
+  },
+  async sunshine(id, from, to, start) {
+    return must(await db().from("daily_sunshine").select(SUN).eq("city_id", id).gte("local_date", from).lte("local_date", to)
+      .order("local_date", { ascending: false }).range(start, start + PAGE_SIZE - 1));
   },
 
   async sign(paths, seconds) {
