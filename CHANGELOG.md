@@ -2,6 +2,7 @@
 
 ## 2026-12-28
 
+- "Which city was it?" game in History: a card shows one real past reading from your own record (date, Day or Night, temperature, wind, humidity, sky words, no city name) and you pick which of your followed cities it was. Each answer reveals the city with a link to its table row; rounds of 10 cards with a streak and best score kept in this browser. Follows the Source and units switches, works in demo mode, by keyboard (arrows, 1-9, 0) and at 400px. Frontend only. From the daily idea email ([issue #14](https://github.com/treefinderer/weather/issues/14), [spec 0028](docs/specs/0028-which-city-was-it.md))
 - Week in a story in History: a new card at the top of a city's History tells the week in three or four plain sentences ("A grey, cool week in Bergen. The night into Wednesday brought the first frost since Sep 28 (-2°C)."). Each highlighted day jumps to its table row, and Previous / Next week read the older weeks of the chosen period. Written by fixed rules from the readings already loaded, with no AI. Follows the Source and units switches, works in demo mode, by keyboard and at 400px. Frontend only. From the daily idea email ([issue #12](https://github.com/treefinderer/weather/issues/12), [spec 0026](docs/specs/0026-week-story.md))
 
 ## 2026-12-23
