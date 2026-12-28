@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28
+
+- Week in a story in History: a new card at the top of a city's History tells the week in three or four plain sentences ("A grey, cool week in Bergen. The night into Wednesday brought the first frost since Sep 28 (-2°C)."). Each highlighted day jumps to its table row, and Previous / Next week read the older weeks of the chosen period. Written by fixed rules from the readings already loaded, with no AI. Follows the Source and units switches, works in demo mode, by keyboard and at 400px. Frontend only. From the daily idea email ([issue #12](https://github.com/treefinderer/weather/issues/12), [spec 0026](docs/specs/0026-week-story.md))
+
 ## 2026-12-23
 
 - Rain, snow and sunshine: History gets a "Rain and snow" chart with each finished day's totals (tiles for the period total, wettest day and dry days) and a "Sunshine" chart with hours of sun per day (total, sunniest and greyest day). City cards show yesterday's sunshine. Both work with Compare, the units switch and demo mode. From Open-Meteo's keyless daily values, fetched only by `collect`. Needs migrations 0010 and 0011, then redeployed `collect` and `demo` functions; hidden until then. From the daily idea email ([issue #9](https://github.com/treefinderer/weather/issues/9), [spec 0023](docs/specs/0023-daily-rain-snow-totals.md); [issue #11](https://github.com/treefinderer/weather/issues/11), [spec 0027](docs/specs/0027-sunshine-hours-history.md))
