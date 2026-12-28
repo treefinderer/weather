@@ -1,8 +1,8 @@
 # QA 0028: Which city was it?
 
 - Date: 2026-12-28
-- Commit tested: af79a4a (plus the checks added here), branch `feature/0028-which-city-was-it`
-- `tests/run.sh`: `RESULT: FAIL 2324/2326 (2 failed)`. Verdict: **FAIL** (one bug, criterion 9).
+- Commit tested: 1472194 (plus the checks added here), branch `feature/0028-which-city-was-it`
+- `tests/run.sh`: `RESULT: PASS 2336/2336`. Verdict: **PASS**.
 
 | # | Criterion | Result | Note |
 |---|-----------|--------|------|
@@ -14,7 +14,7 @@
 | 6 | Rounds | PASS | |
 | 7 | Answer, reveal, row link | PASS | Also Back after a link to another city. |
 | 8 | Streak and best | PASS | Also blocked storage. |
-| 9 | Source and unit | **FAIL** | Signed in, switching °C/°F ends the round. Source, demo unit toggle and Average pass. |
+| 9 | Source and unit | PASS | Signed in through Settings, demo unit toggle, source switch and Average. |
 | 10 | Keyboard | PASS | Key and focus handlers; native Enter/Space activation is not simulated. |
 | 11 | 400px with 10 cities | PASS | |
 | 12 | Dark mode and states | PASS | |
@@ -25,17 +25,8 @@ Reviewer's regression cases: (a) late air, sea, rain and sunshine replies keep f
 
 None.
 
+Leaving History (city list, Settings, Landing) and coming back keeps the round, also when a load ends meanwhile. Signing in as a different account starts before play.
+
 ## Failures
 
-**Signed in, changing the unit in Settings throws away the game** (criterion 9, "Switching to °F keeps the same card").
-
-1. Signed in, 2 or more followed cities, open a city's History and press Play.
-2. Answer a card and press Next (any card on show will do).
-3. Open Settings, choose °F, press Back.
-
-Expected: the same card (same date and slot), now in °F and mph, with the same "Card i of n".
-Actual: the card is back to "Guess which of your cities a past reading came from." with a Play button.
-
-Settings is the only unit control when signed in. Likely cause: `render()` in `guess.js` calls `toBefore()` whenever `#screen-history` is hidden, which includes Settings covering History. In a scratch copy, skipping the reset while `#screen-settings` is showing gave `RESULT: PASS 2326/2326` (not applied here).
-
-Failing checks: "9 °F through Settings keeps the same card" and "9 °F and mph on the card, temperature converted".
+None open. Round 1 (af79a4a) failed criterion 9: switching °C/°F in Settings ended the round. Fixed in 1472194.

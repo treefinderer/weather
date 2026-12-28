@@ -6246,6 +6246,45 @@
     await go("#history/7/7d/avg");
     ok("9 a city change goes back to before play", visible($("history-guess-play")) && !onCard());
 
+    // Leaving History and coming back keeps the round; another account starts over
+    await open({ random: seeded(5) });
+    await play();
+    answer(true);
+    const state = () => [when(), val("Temperature"), txt("score"), txt("result"), names()].join(" / ");
+    const kept = state();
+    sb.calls = [];
+    $("history-back").click(); await settle();
+    await go("#history/5/30d/avg");
+    eq("leaving to the city list and back keeps the answered card", state(), kept);
+    $("settings-open").click(); await settle();
+    $("settings-back").click(); await settle();
+    eq("Settings and back keeps it too", state(), kept);
+    ok("and it still plays, with no new readings for the other cities", answers().every(b => b.disabled) && readCalls().every(c => cityOf(c.args[0]) === 5));
+    next();
+    ok("Next then deals card 2", /^Card 2 of 10 /.test(txt("score")) && answers().every(b => !b.disabled), txt("score"));
+    $("brand-link").click(); await settle();
+    doc.querySelector('#screen-landing [data-go="shell"]').click(); await settle();
+    await go("#history/5/30d/avg");
+    ok("Landing and back keeps the unanswered card", /^Card 2 of 10 /.test(txt("score")) && onCard(), txt("score"));
+    let letGo = null;
+    await open({ rows: Object.assign({}, BASE, { 7: chain => new Promise(r => { letGo = () => r(pages(BASE[7])(chain)); }) }) });
+    await play();
+    $("history-back").click(); await settle();
+    letGo(); await settle();
+    await go("#history/5/30d/avg");
+    ok("a load that ends while away: the round is there on return", names() === "Oslo,Lisbon,Rome" && /^Card 1 of 10 /.test(txt("score")) && $("history-guess-left").hidden, names() + " " + txt("left"));
+    for (const [name, signOut] of [["after signing out", true], ["switched in place", false]]) {
+      await open();
+      await play();
+      if (signOut) { fireAuth("SIGNED_OUT", null); await settle(); }
+      fireAuth("SIGNED_IN", { user: { id: "u2", email: "bob@example.com" } }); await settle();
+      await go(""); await go("#history/5/30d/avg");
+      ok("a different account " + name + " starts before play", visible($("history-guess-play")) && !onCard() && txt("result") === "", txt("reading"));
+      sb.calls = [];
+      await play();
+      eq("and its Play loads the other cities again (" + name + ")", readCalls().map(c => cityOf(c.args[0])).sort().join(), "7,9");
+    }
+
     // 10. Keyboard
     await open({ random: seeded(11) });
     await play();
