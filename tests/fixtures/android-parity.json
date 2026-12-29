@@ -1,0 +1,760 @@
+{
+  "about": "Shared by tests/tests.js and the Android unit tests (spec 0013). Made-up metric readings, and the text and chart values the website shows for them with the clock at 'now'. Expected values come from the website, never from the app. 'latest' is each city's latest_readings reply and 'readings' its whole readings table, including rows outside the period. Empty text means the website shows nothing there; a null chart value is a gap.",
+  "now": "2026-12-29T10:30:00Z",
+  "cities": [
+    {
+      "id": 3143244,
+      "name": "Oslo",
+      "admin1": "Oslo",
+      "country": "Norway",
+      "lat": 59.91273,
+      "lon": 10.74609,
+      "timezone": "Europe/Oslo",
+      "latest": [
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-28", "temperature_c": 4.5, "feels_like_c": null, "humidity_pct": 63, "wind_speed_ms": 6, "precipitation_mm": 3.683, "weather_code": "clearsky_day"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-29", "temperature_c": -3.5, "feels_like_c": null, "humidity_pct": 90, "wind_speed_ms": 2.5, "precipitation_mm": 0.4, "weather_code": "heavysnow"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-28", "temperature_c": 4.4, "feels_like_c": 0.5, "humidity_pct": 62, "wind_speed_ms": 5, "precipitation_mm": 3.683, "weather_code": "0"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-29", "temperature_c": -2.5, "feels_like_c": -7.5, "humidity_pct": 87, "wind_speed_ms": 1.25, "precipitation_mm": 0, "weather_code": "71"}
+      ],
+      "readings": [
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-29", "temperature_c": -3.5, "feels_like_c": null, "humidity_pct": 90, "wind_speed_ms": 2.5, "precipitation_mm": 0.4, "weather_code": "heavysnow"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-29", "temperature_c": -2.5, "feels_like_c": -7.5, "humidity_pct": 87, "wind_speed_ms": 1.25, "precipitation_mm": 0, "weather_code": "71"},
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-28", "temperature_c": 4.5, "feels_like_c": null, "humidity_pct": 63, "wind_speed_ms": 6, "precipitation_mm": 3.683, "weather_code": "clearsky_day"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-28", "temperature_c": -0.4, "feels_like_c": null, "humidity_pct": 81, "wind_speed_ms": 2.9, "precipitation_mm": 3, "weather_code": "fair_night"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-28", "temperature_c": 4.4, "feels_like_c": 0.5, "humidity_pct": 62, "wind_speed_ms": 5, "precipitation_mm": 3.683, "weather_code": "0"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-28", "temperature_c": -0.04, "feels_like_c": -4.2, "humidity_pct": 80, "wind_speed_ms": 3.1, "precipitation_mm": 3, "weather_code": "1"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-27", "temperature_c": null, "feels_like_c": null, "humidity_pct": 76, "wind_speed_ms": 3.3, "precipitation_mm": 1.2, "weather_code": "rain"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-27", "temperature_c": 1.5, "feels_like_c": -1.5, "humidity_pct": null, "wind_speed_ms": 4, "precipitation_mm": 0.25, "weather_code": "63"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-27", "temperature_c": 0.5, "feels_like_c": null, "humidity_pct": 75, "wind_speed_ms": null, "precipitation_mm": null, "weather_code": null},
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-23", "temperature_c": 4.5, "feels_like_c": null, "humidity_pct": 71, "wind_speed_ms": 2.2, "precipitation_mm": 1.2, "weather_code": "partlycloudy_day"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-23", "temperature_c": -3.5, "feels_like_c": null, "humidity_pct": 93, "wind_speed_ms": 0.3, "precipitation_mm": 10.2, "weather_code": "sleet"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-23", "temperature_c": 4.4, "feels_like_c": 1.2, "humidity_pct": 70, "wind_speed_ms": 2, "precipitation_mm": 1.1, "weather_code": "2"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-23", "temperature_c": -2.5, "feels_like_c": -6, "humidity_pct": 92, "wind_speed_ms": 0, "precipitation_mm": 12.7, "weather_code": "999"},
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-22", "temperature_c": 2.2, "feels_like_c": null, "humidity_pct": 96, "wind_speed_ms": 1.4, "precipitation_mm": 0, "weather_code": "fog"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-22", "temperature_c": -5, "feels_like_c": null, "humidity_pct": 86, "wind_speed_ms": 3, "precipitation_mm": 0, "weather_code": "cloudy"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-22", "temperature_c": 3, "feels_like_c": -0.5, "humidity_pct": 95, "wind_speed_ms": 1.5, "precipitation_mm": 0, "weather_code": "45"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-22", "temperature_c": -4.6, "feels_like_c": -9.5, "humidity_pct": 85, "wind_speed_ms": 2.7, "precipitation_mm": 0, "weather_code": "3"},
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-17", "temperature_c": 3.1, "feels_like_c": null, "humidity_pct": 89, "wind_speed_ms": 8.1, "precipitation_mm": 6.3, "weather_code": "lightrainshowers_day"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-17", "temperature_c": -1.5, "feels_like_c": null, "humidity_pct": 84, "wind_speed_ms": 4.4, "precipitation_mm": 0.1, "weather_code": "volcanicash"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-17", "temperature_c": 2.5, "feels_like_c": -1.1, "humidity_pct": 88, "wind_speed_ms": 7.5, "precipitation_mm": 5.6, "weather_code": "53"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-11-29", "temperature_c": -25, "feels_like_c": null, "humidity_pct": 50, "wind_speed_ms": 1, "precipitation_mm": 0, "weather_code": "clearsky_night"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-11-29", "temperature_c": 25, "feels_like_c": 25, "humidity_pct": 50, "wind_speed_ms": 1, "precipitation_mm": 0, "weather_code": "0"}
+      ],
+      "expected": {
+        "headline": [
+          {"unit": "C", "temperature": "-3°C", "condition": "Snow", "caption": "Average of Open-Meteo and MET Norway · Night (12am), Dec 29"},
+          {"unit": "F", "temperature": "27°F", "condition": "Snow", "caption": "Average of Open-Meteo and MET Norway · Night (12am), Dec 29"}
+        ],
+        "history": [
+          {
+            "period": "7d",
+            "source": "avg",
+            "unit": "C",
+            "from": "2026-12-23",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "4°C", "caption": "Dec 28"},
+              {"label": "Night low", "value": "-3°C", "caption": "Dec 29"},
+              {"label": "Day average", "value": "3°C", "caption": "3 days"},
+              {"label": "Night average", "value": "-1°C", "caption": "4 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "-3°C", "feels_like": "-7°C", "humidity": "89%", "wind": "7 km/h", "precipitation": "0.2 mm", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "4°C", "feels_like": "1°C", "humidity": "63%", "wind": "20 km/h", "precipitation": "3.7 mm", "conditions": "Clear"}, "night": {"temperature": "0°C", "feels_like": "-4°C", "humidity": "81%", "wind": "11 km/h", "precipitation": "3 mm", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "2°C", "feels_like": "-1°C", "humidity": "–", "wind": "14 km/h", "precipitation": "0.3 mm", "conditions": "Rain"}, "night": {"temperature": "1°C", "feels_like": "–", "humidity": "76%", "wind": "12 km/h", "precipitation": "1.2 mm", "conditions": "Rain"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "4°C", "feels_like": "1°C", "humidity": "71%", "wind": "8 km/h", "precipitation": "1.2 mm", "conditions": "Partly cloudy"}, "night": {"temperature": "-3°C", "feels_like": "-6°C", "humidity": "93%", "wind": "1 km/h", "precipitation": "11.5 mm", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"], "day": [4.5, null, null, null, 1.5, 4.5, null], "night": [-3, null, null, null, 0.5, -0.2, -3], "summary": "Day and night temperature, Dec 23 to Dec 29, Average. Day 2°C to 5°C, night -3°C to 1°C."}
+          },
+          {
+            "period": "7d",
+            "source": "open-meteo",
+            "unit": "C",
+            "from": "2026-12-23",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "4°C", "caption": "Dec 28"},
+              {"label": "Night low", "value": "-2°C", "caption": "Dec 29"},
+              {"label": "Day average", "value": "3°C", "caption": "3 days"},
+              {"label": "Night average", "value": "-1°C", "caption": "4 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "-2°C", "feels_like": "-7°C", "humidity": "87%", "wind": "5 km/h", "precipitation": "0 mm", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "4°C", "feels_like": "1°C", "humidity": "62%", "wind": "18 km/h", "precipitation": "3.7 mm", "conditions": "Clear"}, "night": {"temperature": "0°C", "feels_like": "-4°C", "humidity": "80%", "wind": "11 km/h", "precipitation": "3 mm", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "2°C", "feels_like": "-1°C", "humidity": "–", "wind": "14 km/h", "precipitation": "0.3 mm", "conditions": "Rain"}, "night": {"temperature": "1°C", "feels_like": "–", "humidity": "75%", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "4°C", "feels_like": "1°C", "humidity": "70%", "wind": "7 km/h", "precipitation": "1.1 mm", "conditions": "Partly cloudy"}, "night": {"temperature": "-2°C", "feels_like": "-6°C", "humidity": "92%", "wind": "0 km/h", "precipitation": "12.7 mm", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"], "day": [4.4, null, null, null, 1.5, 4.4, null], "night": [-2.5, null, null, null, 0.5, 0, -2.5], "summary": "Day and night temperature, Dec 23 to Dec 29, Open-Meteo. Day 2°C to 4°C, night -2°C to 1°C."}
+          },
+          {
+            "period": "7d",
+            "source": "met-norway",
+            "unit": "C",
+            "from": "2026-12-23",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "5°C", "caption": "Dec 28"},
+              {"label": "Night low", "value": "-3°C", "caption": "Dec 29"},
+              {"label": "Day average", "value": "5°C", "caption": "2 days"},
+              {"label": "Night average", "value": "-2°C", "caption": "3 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "-3°C", "feels_like": "–", "humidity": "90%", "wind": "9 km/h", "precipitation": "0.4 mm", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "5°C", "feels_like": "–", "humidity": "63%", "wind": "22 km/h", "precipitation": "3.7 mm", "conditions": "Clear"}, "night": {"temperature": "0°C", "feels_like": "–", "humidity": "81%", "wind": "10 km/h", "precipitation": "3 mm", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "76%", "wind": "12 km/h", "precipitation": "1.2 mm", "conditions": "Rain"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "5°C", "feels_like": "–", "humidity": "71%", "wind": "8 km/h", "precipitation": "1.2 mm", "conditions": "Partly cloudy"}, "night": {"temperature": "-3°C", "feels_like": "–", "humidity": "93%", "wind": "1 km/h", "precipitation": "10.2 mm", "conditions": "Sleet"}}
+            ],
+            "chart": {"labels": ["Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"], "day": [4.5, null, null, null, null, 4.5, null], "night": [-3.5, null, null, null, null, -0.4, -3.5], "summary": "Day and night temperature, Dec 23 to Dec 29, MET Norway. Day 5°C to 5°C, night -3°C to 0°C."}
+          },
+          {
+            "period": "30d",
+            "source": "avg",
+            "unit": "C",
+            "from": "2026-11-30",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "4°C", "caption": "Dec 28"},
+              {"label": "Night low", "value": "-5°C", "caption": "Dec 22"},
+              {"label": "Day average", "value": "3°C", "caption": "5 days"},
+              {"label": "Night average", "value": "-2°C", "caption": "6 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "-3°C", "feels_like": "-7°C", "humidity": "89%", "wind": "7 km/h", "precipitation": "0.2 mm", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "4°C", "feels_like": "1°C", "humidity": "63%", "wind": "20 km/h", "precipitation": "3.7 mm", "conditions": "Clear"}, "night": {"temperature": "0°C", "feels_like": "-4°C", "humidity": "81%", "wind": "11 km/h", "precipitation": "3 mm", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "2°C", "feels_like": "-1°C", "humidity": "–", "wind": "14 km/h", "precipitation": "0.3 mm", "conditions": "Rain"}, "night": {"temperature": "1°C", "feels_like": "–", "humidity": "76%", "wind": "12 km/h", "precipitation": "1.2 mm", "conditions": "Rain"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "4°C", "feels_like": "1°C", "humidity": "71%", "wind": "8 km/h", "precipitation": "1.2 mm", "conditions": "Partly cloudy"}, "night": {"temperature": "-3°C", "feels_like": "-6°C", "humidity": "93%", "wind": "1 km/h", "precipitation": "11.5 mm", "conditions": "–"}},
+              {"date": "2026-12-22", "label": "Dec 22", "day": {"temperature": "3°C", "feels_like": "0°C", "humidity": "96%", "wind": "5 km/h", "precipitation": "0 mm", "conditions": "Fog"}, "night": {"temperature": "-5°C", "feels_like": "-9°C", "humidity": "86%", "wind": "10 km/h", "precipitation": "0 mm", "conditions": "Cloudy"}},
+              {"date": "2026-12-21", "label": "Dec 21", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-20", "label": "Dec 20", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-19", "label": "Dec 19", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-18", "label": "Dec 18", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-17", "label": "Dec 17", "day": {"temperature": "3°C", "feels_like": "-1°C", "humidity": "89%", "wind": "28 km/h", "precipitation": "5.9 mm", "conditions": "Drizzle"}, "night": {"temperature": "-1°C", "feels_like": "–", "humidity": "84%", "wind": "16 km/h", "precipitation": "0.1 mm", "conditions": "–"}}
+            ],
+            "chart": {
+              "labels": ["Dec 17", "Dec 18", "Dec 19", "Dec 20", "Dec 21", "Dec 22", "Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"],
+              "day": [2.8, null, null, null, null, 2.6, 4.5, null, null, null, 1.5, 4.5, null],
+              "night": [-1.5, null, null, null, null, -4.8, -3, null, null, null, 0.5, -0.2, -3],
+              "summary": "Day and night temperature, Nov 30 to Dec 29, Average. Day 2°C to 5°C, night -5°C to 1°C."
+            }
+          },
+          {
+            "period": "30d",
+            "source": "open-meteo",
+            "unit": "C",
+            "from": "2026-11-30",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "4°C", "caption": "Dec 28"},
+              {"label": "Night low", "value": "-5°C", "caption": "Dec 22"},
+              {"label": "Day average", "value": "3°C", "caption": "5 days"},
+              {"label": "Night average", "value": "-2°C", "caption": "5 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "-2°C", "feels_like": "-7°C", "humidity": "87%", "wind": "5 km/h", "precipitation": "0 mm", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "4°C", "feels_like": "1°C", "humidity": "62%", "wind": "18 km/h", "precipitation": "3.7 mm", "conditions": "Clear"}, "night": {"temperature": "0°C", "feels_like": "-4°C", "humidity": "80%", "wind": "11 km/h", "precipitation": "3 mm", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "2°C", "feels_like": "-1°C", "humidity": "–", "wind": "14 km/h", "precipitation": "0.3 mm", "conditions": "Rain"}, "night": {"temperature": "1°C", "feels_like": "–", "humidity": "75%", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "4°C", "feels_like": "1°C", "humidity": "70%", "wind": "7 km/h", "precipitation": "1.1 mm", "conditions": "Partly cloudy"}, "night": {"temperature": "-2°C", "feels_like": "-6°C", "humidity": "92%", "wind": "0 km/h", "precipitation": "12.7 mm", "conditions": "–"}},
+              {"date": "2026-12-22", "label": "Dec 22", "day": {"temperature": "3°C", "feels_like": "0°C", "humidity": "95%", "wind": "5 km/h", "precipitation": "0 mm", "conditions": "Fog"}, "night": {"temperature": "-5°C", "feels_like": "-9°C", "humidity": "85%", "wind": "10 km/h", "precipitation": "0 mm", "conditions": "Cloudy"}},
+              {"date": "2026-12-21", "label": "Dec 21", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-20", "label": "Dec 20", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-19", "label": "Dec 19", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-18", "label": "Dec 18", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-17", "label": "Dec 17", "day": {"temperature": "3°C", "feels_like": "-1°C", "humidity": "88%", "wind": "27 km/h", "precipitation": "5.6 mm", "conditions": "Drizzle"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}}
+            ],
+            "chart": {
+              "labels": ["Dec 17", "Dec 18", "Dec 19", "Dec 20", "Dec 21", "Dec 22", "Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"],
+              "day": [2.5, null, null, null, null, 3, 4.4, null, null, null, 1.5, 4.4, null],
+              "night": [null, null, null, null, null, -4.6, -2.5, null, null, null, 0.5, 0, -2.5],
+              "summary": "Day and night temperature, Nov 30 to Dec 29, Open-Meteo. Day 2°C to 4°C, night -5°C to 1°C."
+            }
+          },
+          {
+            "period": "30d",
+            "source": "met-norway",
+            "unit": "C",
+            "from": "2026-11-30",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "5°C", "caption": "Dec 28"},
+              {"label": "Night low", "value": "-5°C", "caption": "Dec 22"},
+              {"label": "Day average", "value": "4°C", "caption": "4 days"},
+              {"label": "Night average", "value": "-3°C", "caption": "5 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "-3°C", "feels_like": "–", "humidity": "90%", "wind": "9 km/h", "precipitation": "0.4 mm", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "5°C", "feels_like": "–", "humidity": "63%", "wind": "22 km/h", "precipitation": "3.7 mm", "conditions": "Clear"}, "night": {"temperature": "0°C", "feels_like": "–", "humidity": "81%", "wind": "10 km/h", "precipitation": "3 mm", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "76%", "wind": "12 km/h", "precipitation": "1.2 mm", "conditions": "Rain"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "5°C", "feels_like": "–", "humidity": "71%", "wind": "8 km/h", "precipitation": "1.2 mm", "conditions": "Partly cloudy"}, "night": {"temperature": "-3°C", "feels_like": "–", "humidity": "93%", "wind": "1 km/h", "precipitation": "10.2 mm", "conditions": "Sleet"}},
+              {"date": "2026-12-22", "label": "Dec 22", "day": {"temperature": "2°C", "feels_like": "–", "humidity": "96%", "wind": "5 km/h", "precipitation": "0 mm", "conditions": "Fog"}, "night": {"temperature": "-5°C", "feels_like": "–", "humidity": "86%", "wind": "11 km/h", "precipitation": "0 mm", "conditions": "Cloudy"}},
+              {"date": "2026-12-21", "label": "Dec 21", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-20", "label": "Dec 20", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-19", "label": "Dec 19", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-18", "label": "Dec 18", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-17", "label": "Dec 17", "day": {"temperature": "3°C", "feels_like": "–", "humidity": "89%", "wind": "29 km/h", "precipitation": "6.3 mm", "conditions": "Rain"}, "night": {"temperature": "-1°C", "feels_like": "–", "humidity": "84%", "wind": "16 km/h", "precipitation": "0.1 mm", "conditions": "–"}}
+            ],
+            "chart": {
+              "labels": ["Dec 17", "Dec 18", "Dec 19", "Dec 20", "Dec 21", "Dec 22", "Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"],
+              "day": [3.1, null, null, null, null, 2.2, 4.5, null, null, null, null, 4.5, null],
+              "night": [-1.5, null, null, null, null, -5, -3.5, null, null, null, null, -0.4, -3.5],
+              "summary": "Day and night temperature, Nov 30 to Dec 29, MET Norway. Day 2°C to 5°C, night -5°C to 0°C."
+            }
+          },
+          {
+            "period": "7d",
+            "source": "avg",
+            "unit": "F",
+            "from": "2026-12-23",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "40°F", "caption": "Dec 28"},
+              {"label": "Night low", "value": "27°F", "caption": "Dec 29"},
+              {"label": "Day average", "value": "38°F", "caption": "3 days"},
+              {"label": "Night average", "value": "29°F", "caption": "4 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "27°F", "feels_like": "19°F", "humidity": "89%", "wind": "4 mph", "precipitation": "0.01 in", "conditions": "Snow"}},
+              {
+                "date": "2026-12-28",
+                "label": "Dec 28",
+                "day": {"temperature": "40°F", "feels_like": "33°F", "humidity": "63%", "wind": "12 mph", "precipitation": "0.14 in", "conditions": "Clear"},
+                "night": {"temperature": "32°F", "feels_like": "24°F", "humidity": "81%", "wind": "7 mph", "precipitation": "0.12 in", "conditions": "Mostly clear"}
+              },
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "35°F", "feels_like": "29°F", "humidity": "–", "wind": "9 mph", "precipitation": "0.01 in", "conditions": "Rain"}, "night": {"temperature": "33°F", "feels_like": "–", "humidity": "76%", "wind": "7 mph", "precipitation": "0.05 in", "conditions": "Rain"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "40°F", "feels_like": "34°F", "humidity": "71%", "wind": "5 mph", "precipitation": "0.05 in", "conditions": "Partly cloudy"}, "night": {"temperature": "27°F", "feels_like": "21°F", "humidity": "93%", "wind": "0 mph", "precipitation": "0.45 in", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"], "day": [40, null, null, null, 34.7, 40, null], "night": [26.6, null, null, null, 32.9, 31.6, 26.6], "summary": "Day and night temperature, Dec 23 to Dec 29, Average. Day 35°F to 40°F, night 27°F to 33°F."}
+          },
+          {
+            "period": "7d",
+            "source": "open-meteo",
+            "unit": "F",
+            "from": "2026-12-23",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "40°F", "caption": "Dec 28"},
+              {"label": "Night low", "value": "28°F", "caption": "Dec 29"},
+              {"label": "Day average", "value": "38°F", "caption": "3 days"},
+              {"label": "Night average", "value": "30°F", "caption": "4 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "28°F", "feels_like": "19°F", "humidity": "87%", "wind": "3 mph", "precipitation": "0.00 in", "conditions": "Snow"}},
+              {
+                "date": "2026-12-28",
+                "label": "Dec 28",
+                "day": {"temperature": "40°F", "feels_like": "33°F", "humidity": "62%", "wind": "11 mph", "precipitation": "0.14 in", "conditions": "Clear"},
+                "night": {"temperature": "32°F", "feels_like": "24°F", "humidity": "80%", "wind": "7 mph", "precipitation": "0.12 in", "conditions": "Mostly clear"}
+              },
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "35°F", "feels_like": "29°F", "humidity": "–", "wind": "9 mph", "precipitation": "0.01 in", "conditions": "Rain"}, "night": {"temperature": "33°F", "feels_like": "–", "humidity": "75%", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "40°F", "feels_like": "34°F", "humidity": "70%", "wind": "4 mph", "precipitation": "0.04 in", "conditions": "Partly cloudy"}, "night": {"temperature": "28°F", "feels_like": "21°F", "humidity": "92%", "wind": "0 mph", "precipitation": "0.50 in", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"], "day": [39.9, null, null, null, 34.7, 39.9, null], "night": [27.5, null, null, null, 32.9, 31.9, 27.5], "summary": "Day and night temperature, Dec 23 to Dec 29, Open-Meteo. Day 35°F to 40°F, night 28°F to 33°F."}
+          },
+          {
+            "period": "7d",
+            "source": "met-norway",
+            "unit": "F",
+            "from": "2026-12-23",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "40°F", "caption": "Dec 28"},
+              {"label": "Night low", "value": "26°F", "caption": "Dec 29"},
+              {"label": "Day average", "value": "40°F", "caption": "2 days"},
+              {"label": "Night average", "value": "28°F", "caption": "3 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "26°F", "feels_like": "–", "humidity": "90%", "wind": "6 mph", "precipitation": "0.02 in", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "40°F", "feels_like": "–", "humidity": "63%", "wind": "13 mph", "precipitation": "0.14 in", "conditions": "Clear"}, "night": {"temperature": "31°F", "feels_like": "–", "humidity": "81%", "wind": "6 mph", "precipitation": "0.12 in", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "76%", "wind": "7 mph", "precipitation": "0.05 in", "conditions": "Rain"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "40°F", "feels_like": "–", "humidity": "71%", "wind": "5 mph", "precipitation": "0.05 in", "conditions": "Partly cloudy"}, "night": {"temperature": "26°F", "feels_like": "–", "humidity": "93%", "wind": "1 mph", "precipitation": "0.40 in", "conditions": "Sleet"}}
+            ],
+            "chart": {"labels": ["Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"], "day": [40.1, null, null, null, null, 40.1, null], "night": [25.7, null, null, null, null, 31.3, 25.7], "summary": "Day and night temperature, Dec 23 to Dec 29, MET Norway. Day 40°F to 40°F, night 26°F to 31°F."}
+          },
+          {
+            "period": "30d",
+            "source": "avg",
+            "unit": "F",
+            "from": "2026-11-30",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "40°F", "caption": "Dec 28"},
+              {"label": "Night low", "value": "23°F", "caption": "Dec 22"},
+              {"label": "Day average", "value": "38°F", "caption": "5 days"},
+              {"label": "Night average", "value": "28°F", "caption": "6 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "27°F", "feels_like": "19°F", "humidity": "89%", "wind": "4 mph", "precipitation": "0.01 in", "conditions": "Snow"}},
+              {
+                "date": "2026-12-28",
+                "label": "Dec 28",
+                "day": {"temperature": "40°F", "feels_like": "33°F", "humidity": "63%", "wind": "12 mph", "precipitation": "0.14 in", "conditions": "Clear"},
+                "night": {"temperature": "32°F", "feels_like": "24°F", "humidity": "81%", "wind": "7 mph", "precipitation": "0.12 in", "conditions": "Mostly clear"}
+              },
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "35°F", "feels_like": "29°F", "humidity": "–", "wind": "9 mph", "precipitation": "0.01 in", "conditions": "Rain"}, "night": {"temperature": "33°F", "feels_like": "–", "humidity": "76%", "wind": "7 mph", "precipitation": "0.05 in", "conditions": "Rain"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "40°F", "feels_like": "34°F", "humidity": "71%", "wind": "5 mph", "precipitation": "0.05 in", "conditions": "Partly cloudy"}, "night": {"temperature": "27°F", "feels_like": "21°F", "humidity": "93%", "wind": "0 mph", "precipitation": "0.45 in", "conditions": "–"}},
+              {"date": "2026-12-22", "label": "Dec 22", "day": {"temperature": "37°F", "feels_like": "31°F", "humidity": "96%", "wind": "3 mph", "precipitation": "0.00 in", "conditions": "Fog"}, "night": {"temperature": "23°F", "feels_like": "15°F", "humidity": "86%", "wind": "6 mph", "precipitation": "0.00 in", "conditions": "Cloudy"}},
+              {"date": "2026-12-21", "label": "Dec 21", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-20", "label": "Dec 20", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-19", "label": "Dec 19", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-18", "label": "Dec 18", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-17", "label": "Dec 17", "day": {"temperature": "37°F", "feels_like": "30°F", "humidity": "89%", "wind": "17 mph", "precipitation": "0.23 in", "conditions": "Drizzle"}, "night": {"temperature": "29°F", "feels_like": "–", "humidity": "84%", "wind": "10 mph", "precipitation": "0.00 in", "conditions": "–"}}
+            ],
+            "chart": {
+              "labels": ["Dec 17", "Dec 18", "Dec 19", "Dec 20", "Dec 21", "Dec 22", "Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"],
+              "day": [37, null, null, null, null, 36.7, 40, null, null, null, 34.7, 40, null],
+              "night": [29.3, null, null, null, null, 23.4, 26.6, null, null, null, 32.9, 31.6, 26.6],
+              "summary": "Day and night temperature, Nov 30 to Dec 29, Average. Day 35°F to 40°F, night 23°F to 33°F."
+            }
+          },
+          {
+            "period": "30d",
+            "source": "open-meteo",
+            "unit": "F",
+            "from": "2026-11-30",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "40°F", "caption": "Dec 28"},
+              {"label": "Night low", "value": "24°F", "caption": "Dec 22"},
+              {"label": "Day average", "value": "38°F", "caption": "5 days"},
+              {"label": "Night average", "value": "29°F", "caption": "5 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "28°F", "feels_like": "19°F", "humidity": "87%", "wind": "3 mph", "precipitation": "0.00 in", "conditions": "Snow"}},
+              {
+                "date": "2026-12-28",
+                "label": "Dec 28",
+                "day": {"temperature": "40°F", "feels_like": "33°F", "humidity": "62%", "wind": "11 mph", "precipitation": "0.14 in", "conditions": "Clear"},
+                "night": {"temperature": "32°F", "feels_like": "24°F", "humidity": "80%", "wind": "7 mph", "precipitation": "0.12 in", "conditions": "Mostly clear"}
+              },
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "35°F", "feels_like": "29°F", "humidity": "–", "wind": "9 mph", "precipitation": "0.01 in", "conditions": "Rain"}, "night": {"temperature": "33°F", "feels_like": "–", "humidity": "75%", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "40°F", "feels_like": "34°F", "humidity": "70%", "wind": "4 mph", "precipitation": "0.04 in", "conditions": "Partly cloudy"}, "night": {"temperature": "28°F", "feels_like": "21°F", "humidity": "92%", "wind": "0 mph", "precipitation": "0.50 in", "conditions": "–"}},
+              {"date": "2026-12-22", "label": "Dec 22", "day": {"temperature": "37°F", "feels_like": "31°F", "humidity": "95%", "wind": "3 mph", "precipitation": "0.00 in", "conditions": "Fog"}, "night": {"temperature": "24°F", "feels_like": "15°F", "humidity": "85%", "wind": "6 mph", "precipitation": "0.00 in", "conditions": "Cloudy"}},
+              {"date": "2026-12-21", "label": "Dec 21", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-20", "label": "Dec 20", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-19", "label": "Dec 19", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-18", "label": "Dec 18", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-17", "label": "Dec 17", "day": {"temperature": "37°F", "feels_like": "30°F", "humidity": "88%", "wind": "17 mph", "precipitation": "0.22 in", "conditions": "Drizzle"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}}
+            ],
+            "chart": {
+              "labels": ["Dec 17", "Dec 18", "Dec 19", "Dec 20", "Dec 21", "Dec 22", "Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"],
+              "day": [36.5, null, null, null, null, 37.4, 39.9, null, null, null, 34.7, 39.9, null],
+              "night": [null, null, null, null, null, 23.7, 27.5, null, null, null, 32.9, 31.9, 27.5],
+              "summary": "Day and night temperature, Nov 30 to Dec 29, Open-Meteo. Day 35°F to 40°F, night 24°F to 33°F."
+            }
+          },
+          {
+            "period": "30d",
+            "source": "met-norway",
+            "unit": "F",
+            "from": "2026-11-30",
+            "to": "2026-12-29",
+            "tiles": [
+              {"label": "Day high", "value": "40°F", "caption": "Dec 28"},
+              {"label": "Night low", "value": "23°F", "caption": "Dec 22"},
+              {"label": "Day average", "value": "38°F", "caption": "4 days"},
+              {"label": "Night average", "value": "27°F", "caption": "5 days"}
+            ],
+            "table": [
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "26°F", "feels_like": "–", "humidity": "90%", "wind": "6 mph", "precipitation": "0.02 in", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "40°F", "feels_like": "–", "humidity": "63%", "wind": "13 mph", "precipitation": "0.14 in", "conditions": "Clear"}, "night": {"temperature": "31°F", "feels_like": "–", "humidity": "81%", "wind": "6 mph", "precipitation": "0.12 in", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "76%", "wind": "7 mph", "precipitation": "0.05 in", "conditions": "Rain"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-23", "label": "Dec 23", "day": {"temperature": "40°F", "feels_like": "–", "humidity": "71%", "wind": "5 mph", "precipitation": "0.05 in", "conditions": "Partly cloudy"}, "night": {"temperature": "26°F", "feels_like": "–", "humidity": "93%", "wind": "1 mph", "precipitation": "0.40 in", "conditions": "Sleet"}},
+              {"date": "2026-12-22", "label": "Dec 22", "day": {"temperature": "36°F", "feels_like": "–", "humidity": "96%", "wind": "3 mph", "precipitation": "0.00 in", "conditions": "Fog"}, "night": {"temperature": "23°F", "feels_like": "–", "humidity": "86%", "wind": "7 mph", "precipitation": "0.00 in", "conditions": "Cloudy"}},
+              {"date": "2026-12-21", "label": "Dec 21", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-20", "label": "Dec 20", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-19", "label": "Dec 19", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-18", "label": "Dec 18", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-17", "label": "Dec 17", "day": {"temperature": "38°F", "feels_like": "–", "humidity": "89%", "wind": "18 mph", "precipitation": "0.25 in", "conditions": "Rain"}, "night": {"temperature": "29°F", "feels_like": "–", "humidity": "84%", "wind": "10 mph", "precipitation": "0.00 in", "conditions": "–"}}
+            ],
+            "chart": {
+              "labels": ["Dec 17", "Dec 18", "Dec 19", "Dec 20", "Dec 21", "Dec 22", "Dec 23", "Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29"],
+              "day": [37.6, null, null, null, null, 36, 40.1, null, null, null, null, 40.1, null],
+              "night": [29.3, null, null, null, null, 23, 25.7, null, null, null, null, 31.3, 25.7],
+              "summary": "Day and night temperature, Nov 30 to Dec 29, MET Norway. Day 36°F to 40°F, night 23°F to 31°F."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": 4030940,
+      "name": "Kiritimati",
+      "admin1": null,
+      "country": "Kiribati",
+      "lat": 1.98,
+      "lon": -157.42,
+      "timezone": "Pacific/Kiritimati",
+      "latest": [
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-29", "temperature_c": 29.9, "feels_like_c": null, "humidity_pct": 70, "wind_speed_ms": 6.6, "precipitation_mm": 2, "weather_code": "rainshowersandthunder_day"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-30", "temperature_c": 26.5, "feels_like_c": null, "humidity_pct": 79, "wind_speed_ms": 6.4, "precipitation_mm": 0.3, "weather_code": "partlycloudy_polartwilight"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-29", "temperature_c": 30.2, "feels_like_c": 34.5, "humidity_pct": 68, "wind_speed_ms": 7, "precipitation_mm": 2.4, "weather_code": "81"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-30", "temperature_c": null, "feels_like_c": null, "humidity_pct": 78, "wind_speed_ms": 6.1, "precipitation_mm": 0.2, "weather_code": "998"}
+      ],
+      "readings": [
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-30", "temperature_c": 26.5, "feels_like_c": null, "humidity_pct": 79, "wind_speed_ms": 6.4, "precipitation_mm": 0.3, "weather_code": "partlycloudy_polartwilight"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-30", "temperature_c": null, "feels_like_c": null, "humidity_pct": 78, "wind_speed_ms": 6.1, "precipitation_mm": 0.2, "weather_code": "998"},
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-29", "temperature_c": 29.9, "feels_like_c": null, "humidity_pct": 70, "wind_speed_ms": 6.6, "precipitation_mm": 2, "weather_code": "rainshowersandthunder_day"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-29", "temperature_c": 27.2, "feels_like_c": null, "humidity_pct": 81, "wind_speed_ms": 5.9, "precipitation_mm": 0, "weather_code": "snow"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-29", "temperature_c": 30.2, "feels_like_c": 34.5, "humidity_pct": 68, "wind_speed_ms": 7, "precipitation_mm": 2.4, "weather_code": "81"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-29", "temperature_c": 26.9, "feels_like_c": 30.4, "humidity_pct": 80, "wind_speed_ms": 5.5, "precipitation_mm": 0, "weather_code": "95"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-24", "temperature_c": 29.6, "feels_like_c": 33.1, "humidity_pct": 71, "wind_speed_ms": 6.8, "precipitation_mm": 0, "weather_code": "86"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-24", "temperature_c": 27.1, "feels_like_c": 30.9, "humidity_pct": 82, "wind_speed_ms": 6, "precipitation_mm": 0.6, "weather_code": "60"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-23", "temperature_c": 10, "feels_like_c": null, "humidity_pct": 71, "wind_speed_ms": 6.8, "precipitation_mm": 0, "weather_code": "clearsky_night"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-23", "temperature_c": 40, "feels_like_c": 45, "humidity_pct": 71, "wind_speed_ms": 6.8, "precipitation_mm": 0, "weather_code": "0"}
+      ],
+      "expected": {
+        "headline": [
+          {"unit": "C", "temperature": "27°C", "condition": "Partly cloudy", "caption": "MET Norway · Night (12am), Dec 30"},
+          {"unit": "F", "temperature": "80°F", "condition": "Partly cloudy", "caption": "MET Norway · Night (12am), Dec 30"}
+        ],
+        "history": [
+          {
+            "period": "7d",
+            "source": "avg",
+            "unit": "C",
+            "from": "2026-12-24",
+            "to": "2026-12-30",
+            "tiles": [
+              {"label": "Day high", "value": "30°C", "caption": "Dec 29"},
+              {"label": "Night low", "value": "27°C", "caption": "Dec 30"},
+              {"label": "Day average", "value": "30°C", "caption": "2 days"},
+              {"label": "Night average", "value": "27°C", "caption": "3 days"}
+            ],
+            "table": [
+              {"date": "2026-12-30", "label": "Dec 30", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "27°C", "feels_like": "–", "humidity": "79%", "wind": "23 km/h", "precipitation": "0.3 mm", "conditions": "–"}},
+              {
+                "date": "2026-12-29",
+                "label": "Dec 29",
+                "day": {"temperature": "30°C", "feels_like": "35°C", "humidity": "69%", "wind": "24 km/h", "precipitation": "2.2 mm", "conditions": "Rain"},
+                "night": {"temperature": "27°C", "feels_like": "30°C", "humidity": "81%", "wind": "21 km/h", "precipitation": "0 mm", "conditions": "Thunderstorm"}
+              },
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "30°C", "feels_like": "33°C", "humidity": "71%", "wind": "24 km/h", "precipitation": "0 mm", "conditions": "Snow"}, "night": {"temperature": "27°C", "feels_like": "31°C", "humidity": "82%", "wind": "22 km/h", "precipitation": "0.6 mm", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29", "Dec 30"], "day": [29.6, null, null, null, null, 30.1, null], "night": [27.1, null, null, null, null, 27.1, 26.5], "summary": "Day and night temperature, Dec 24 to Dec 30, Average. Day 30°C to 30°C, night 27°C to 27°C."}
+          },
+          {
+            "period": "7d",
+            "source": "open-meteo",
+            "unit": "C",
+            "from": "2026-12-24",
+            "to": "2026-12-30",
+            "tiles": [
+              {"label": "Day high", "value": "30°C", "caption": "Dec 29"},
+              {"label": "Night low", "value": "27°C", "caption": "Dec 29"},
+              {"label": "Day average", "value": "30°C", "caption": "2 days"},
+              {"label": "Night average", "value": "27°C", "caption": "2 days"}
+            ],
+            "table": [
+              {"date": "2026-12-30", "label": "Dec 30", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "78%", "wind": "22 km/h", "precipitation": "0.2 mm", "conditions": "–"}},
+              {
+                "date": "2026-12-29",
+                "label": "Dec 29",
+                "day": {"temperature": "30°C", "feels_like": "35°C", "humidity": "68%", "wind": "25 km/h", "precipitation": "2.4 mm", "conditions": "Rain"},
+                "night": {"temperature": "27°C", "feels_like": "30°C", "humidity": "80%", "wind": "20 km/h", "precipitation": "0 mm", "conditions": "Thunderstorm"}
+              },
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "30°C", "feels_like": "33°C", "humidity": "71%", "wind": "24 km/h", "precipitation": "0 mm", "conditions": "Snow"}, "night": {"temperature": "27°C", "feels_like": "31°C", "humidity": "82%", "wind": "22 km/h", "precipitation": "0.6 mm", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29", "Dec 30"], "day": [29.6, null, null, null, null, 30.2, null], "night": [27.1, null, null, null, null, 26.9, null], "summary": "Day and night temperature, Dec 24 to Dec 30, Open-Meteo. Day 30°C to 30°C, night 27°C to 27°C."}
+          },
+          {
+            "period": "7d",
+            "source": "met-norway",
+            "unit": "C",
+            "from": "2026-12-24",
+            "to": "2026-12-30",
+            "tiles": [
+              {"label": "Day high", "value": "30°C", "caption": "Dec 29"},
+              {"label": "Night low", "value": "27°C", "caption": "Dec 30"},
+              {"label": "Day average", "value": "30°C", "caption": "1 day"},
+              {"label": "Night average", "value": "27°C", "caption": "2 days"}
+            ],
+            "table": [
+              {"date": "2026-12-30", "label": "Dec 30", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "27°C", "feels_like": "–", "humidity": "79%", "wind": "23 km/h", "precipitation": "0.3 mm", "conditions": "Partly cloudy"}},
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "30°C", "feels_like": "–", "humidity": "70%", "wind": "24 km/h", "precipitation": "2 mm", "conditions": "Thunderstorm"}, "night": {"temperature": "27°C", "feels_like": "–", "humidity": "81%", "wind": "21 km/h", "precipitation": "0 mm", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29", "Dec 30"], "day": [null, null, null, null, null, 29.9, null], "night": [null, null, null, null, null, 27.2, 26.5], "summary": "Day and night temperature, Dec 24 to Dec 30, MET Norway. Day 30°C to 30°C, night 27°C to 27°C."}
+          },
+          {
+            "period": "7d",
+            "source": "avg",
+            "unit": "F",
+            "from": "2026-12-24",
+            "to": "2026-12-30",
+            "tiles": [
+              {"label": "Day high", "value": "86°F", "caption": "Dec 29"},
+              {"label": "Night low", "value": "80°F", "caption": "Dec 30"},
+              {"label": "Day average", "value": "86°F", "caption": "2 days"},
+              {"label": "Night average", "value": "80°F", "caption": "3 days"}
+            ],
+            "table": [
+              {"date": "2026-12-30", "label": "Dec 30", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "80°F", "feels_like": "–", "humidity": "79%", "wind": "14 mph", "precipitation": "0.01 in", "conditions": "–"}},
+              {
+                "date": "2026-12-29",
+                "label": "Dec 29",
+                "day": {"temperature": "86°F", "feels_like": "94°F", "humidity": "69%", "wind": "15 mph", "precipitation": "0.09 in", "conditions": "Rain"},
+                "night": {"temperature": "81°F", "feels_like": "87°F", "humidity": "81%", "wind": "13 mph", "precipitation": "0.00 in", "conditions": "Thunderstorm"}
+              },
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "85°F", "feels_like": "92°F", "humidity": "71%", "wind": "15 mph", "precipitation": "0.00 in", "conditions": "Snow"}, "night": {"temperature": "81°F", "feels_like": "88°F", "humidity": "82%", "wind": "13 mph", "precipitation": "0.02 in", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29", "Dec 30"], "day": [85.3, null, null, null, null, 86.1, null], "night": [80.8, null, null, null, null, 80.7, 79.7], "summary": "Day and night temperature, Dec 24 to Dec 30, Average. Day 85°F to 86°F, night 80°F to 81°F."}
+          },
+          {
+            "period": "7d",
+            "source": "open-meteo",
+            "unit": "F",
+            "from": "2026-12-24",
+            "to": "2026-12-30",
+            "tiles": [
+              {"label": "Day high", "value": "86°F", "caption": "Dec 29"},
+              {"label": "Night low", "value": "80°F", "caption": "Dec 29"},
+              {"label": "Day average", "value": "86°F", "caption": "2 days"},
+              {"label": "Night average", "value": "81°F", "caption": "2 days"}
+            ],
+            "table": [
+              {"date": "2026-12-30", "label": "Dec 30", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "78%", "wind": "14 mph", "precipitation": "0.01 in", "conditions": "–"}},
+              {
+                "date": "2026-12-29",
+                "label": "Dec 29",
+                "day": {"temperature": "86°F", "feels_like": "94°F", "humidity": "68%", "wind": "16 mph", "precipitation": "0.09 in", "conditions": "Rain"},
+                "night": {"temperature": "80°F", "feels_like": "87°F", "humidity": "80%", "wind": "12 mph", "precipitation": "0.00 in", "conditions": "Thunderstorm"}
+              },
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "85°F", "feels_like": "92°F", "humidity": "71%", "wind": "15 mph", "precipitation": "0.00 in", "conditions": "Snow"}, "night": {"temperature": "81°F", "feels_like": "88°F", "humidity": "82%", "wind": "13 mph", "precipitation": "0.02 in", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29", "Dec 30"], "day": [85.3, null, null, null, null, 86.4, null], "night": [80.8, null, null, null, null, 80.4, null], "summary": "Day and night temperature, Dec 24 to Dec 30, Open-Meteo. Day 85°F to 86°F, night 80°F to 81°F."}
+          },
+          {
+            "period": "7d",
+            "source": "met-norway",
+            "unit": "F",
+            "from": "2026-12-24",
+            "to": "2026-12-30",
+            "tiles": [
+              {"label": "Day high", "value": "86°F", "caption": "Dec 29"},
+              {"label": "Night low", "value": "80°F", "caption": "Dec 30"},
+              {"label": "Day average", "value": "86°F", "caption": "1 day"},
+              {"label": "Night average", "value": "80°F", "caption": "2 days"}
+            ],
+            "table": [
+              {"date": "2026-12-30", "label": "Dec 30", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "80°F", "feels_like": "–", "humidity": "79%", "wind": "14 mph", "precipitation": "0.01 in", "conditions": "Partly cloudy"}},
+              {"date": "2026-12-29", "label": "Dec 29", "day": {"temperature": "86°F", "feels_like": "–", "humidity": "70%", "wind": "15 mph", "precipitation": "0.08 in", "conditions": "Thunderstorm"}, "night": {"temperature": "81°F", "feels_like": "–", "humidity": "81%", "wind": "13 mph", "precipitation": "0.00 in", "conditions": "Snow"}},
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-24", "label": "Dec 24", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 24", "Dec 25", "Dec 26", "Dec 27", "Dec 28", "Dec 29", "Dec 30"], "day": [null, null, null, null, null, 85.8, null], "night": [null, null, null, null, null, 81, 79.7], "summary": "Day and night temperature, Dec 24 to Dec 30, MET Norway. Day 86°F to 86°F, night 80°F to 81°F."}
+          }
+        ]
+      }
+    },
+    {
+      "id": 5881576,
+      "name": "Pago Pago",
+      "admin1": "Eastern District",
+      "country": "American Samoa",
+      "lat": -14.27806,
+      "lon": -170.7025,
+      "timezone": "Pacific/Pago_Pago",
+      "latest": [
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-28", "temperature_c": null, "feels_like_c": null, "humidity_pct": 78, "wind_speed_ms": 4.1, "precipitation_mm": 7.9, "weather_code": "unknown_day"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-28", "temperature_c": null, "feels_like_c": null, "humidity_pct": 85, "wind_speed_ms": 2.4, "precipitation_mm": 0, "weather_code": "fair_polartwilight"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-28", "temperature_c": null, "feels_like_c": 33.3, "humidity_pct": 77, "wind_speed_ms": 3.9, "precipitation_mm": 8.3, "weather_code": "999"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-28", "temperature_c": 26.1, "feels_like_c": 29.4, "humidity_pct": 86, "wind_speed_ms": 2.6, "precipitation_mm": 0, "weather_code": "2"}
+      ],
+      "readings": [
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-28", "temperature_c": null, "feels_like_c": null, "humidity_pct": 78, "wind_speed_ms": 4.1, "precipitation_mm": 7.9, "weather_code": "unknown_day"},
+        {"source": "met-norway", "slot": "night", "local_date": "2026-12-28", "temperature_c": null, "feels_like_c": null, "humidity_pct": 85, "wind_speed_ms": 2.4, "precipitation_mm": 0, "weather_code": "fair_polartwilight"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-28", "temperature_c": null, "feels_like_c": 33.3, "humidity_pct": 77, "wind_speed_ms": 3.9, "precipitation_mm": 8.3, "weather_code": "999"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-28", "temperature_c": 26.1, "feels_like_c": 29.4, "humidity_pct": 86, "wind_speed_ms": 2.6, "precipitation_mm": 0, "weather_code": "2"},
+        {"source": "met-norway", "slot": "day", "local_date": "2026-12-25", "temperature_c": 30.1, "feels_like_c": null, "humidity_pct": 75, "wind_speed_ms": 4.7, "precipitation_mm": 0, "weather_code": "cloudy"},
+        {"source": "open-meteo", "slot": "day", "local_date": "2026-12-25", "temperature_c": 30.5, "feels_like_c": 35.5, "humidity_pct": 74, "wind_speed_ms": 4.5, "precipitation_mm": 0, "weather_code": "3"},
+        {"source": "open-meteo", "slot": "night", "local_date": "2026-12-25", "temperature_c": 25.5, "feels_like_c": 28.8, "humidity_pct": 88, "wind_speed_ms": 2.1, "precipitation_mm": 1.4, "weather_code": "61"}
+      ],
+      "expected": {
+        "headline": [
+          {"unit": "C", "temperature": "–", "condition": "", "caption": "Open-Meteo and MET Norway · Day (12pm), Dec 28"},
+          {"unit": "F", "temperature": "–", "condition": "", "caption": "Open-Meteo and MET Norway · Day (12pm), Dec 28"}
+        ],
+        "history": [
+          {
+            "period": "7d",
+            "source": "avg",
+            "unit": "C",
+            "from": "2026-12-22",
+            "to": "2026-12-28",
+            "tiles": [
+              {"label": "Day high", "value": "30°C", "caption": "Dec 25"},
+              {"label": "Night low", "value": "26°C", "caption": "Dec 25"},
+              {"label": "Day average", "value": "30°C", "caption": "1 day"},
+              {"label": "Night average", "value": "26°C", "caption": "2 days"}
+            ],
+            "table": [
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "33°C", "humidity": "78%", "wind": "14 km/h", "precipitation": "8.1 mm", "conditions": "–"}, "night": {"temperature": "26°C", "feels_like": "29°C", "humidity": "86%", "wind": "9 km/h", "precipitation": "0 mm", "conditions": "Partly cloudy"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "30°C", "feels_like": "36°C", "humidity": "75%", "wind": "17 km/h", "precipitation": "0 mm", "conditions": "Cloudy"}, "night": {"temperature": "26°C", "feels_like": "29°C", "humidity": "88%", "wind": "8 km/h", "precipitation": "1.4 mm", "conditions": "Rain"}}
+            ],
+            "chart": {"labels": ["Dec 25", "Dec 26", "Dec 27", "Dec 28"], "day": [30.3, null, null, null], "night": [25.5, null, null, 26.1], "summary": "Day and night temperature, Dec 22 to Dec 28, Average. Day 30°C to 30°C, night 26°C to 26°C."}
+          },
+          {
+            "period": "7d",
+            "source": "open-meteo",
+            "unit": "C",
+            "from": "2026-12-22",
+            "to": "2026-12-28",
+            "tiles": [
+              {"label": "Day high", "value": "31°C", "caption": "Dec 25"},
+              {"label": "Night low", "value": "26°C", "caption": "Dec 25"},
+              {"label": "Day average", "value": "31°C", "caption": "1 day"},
+              {"label": "Night average", "value": "26°C", "caption": "2 days"}
+            ],
+            "table": [
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "33°C", "humidity": "77%", "wind": "14 km/h", "precipitation": "8.3 mm", "conditions": "–"}, "night": {"temperature": "26°C", "feels_like": "29°C", "humidity": "86%", "wind": "9 km/h", "precipitation": "0 mm", "conditions": "Partly cloudy"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "31°C", "feels_like": "36°C", "humidity": "74%", "wind": "16 km/h", "precipitation": "0 mm", "conditions": "Cloudy"}, "night": {"temperature": "26°C", "feels_like": "29°C", "humidity": "88%", "wind": "8 km/h", "precipitation": "1.4 mm", "conditions": "Rain"}}
+            ],
+            "chart": {"labels": ["Dec 25", "Dec 26", "Dec 27", "Dec 28"], "day": [30.5, null, null, null], "night": [25.5, null, null, 26.1], "summary": "Day and night temperature, Dec 22 to Dec 28, Open-Meteo. Day 31°C to 31°C, night 26°C to 26°C."}
+          },
+          {
+            "period": "7d",
+            "source": "met-norway",
+            "unit": "C",
+            "from": "2026-12-22",
+            "to": "2026-12-28",
+            "tiles": [
+              {"label": "Day high", "value": "30°C", "caption": "Dec 25"},
+              {"label": "Night low", "value": "–", "caption": ""},
+              {"label": "Day average", "value": "30°C", "caption": "1 day"},
+              {"label": "Night average", "value": "–", "caption": ""}
+            ],
+            "table": [
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "–", "humidity": "78%", "wind": "15 km/h", "precipitation": "7.9 mm", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "85%", "wind": "9 km/h", "precipitation": "0 mm", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "30°C", "feels_like": "–", "humidity": "75%", "wind": "17 km/h", "precipitation": "0 mm", "conditions": "Cloudy"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 25", "Dec 26", "Dec 27", "Dec 28"], "day": [30.1, null, null, null], "night": [null, null, null, null], "summary": "Day and night temperature, Dec 22 to Dec 28, MET Norway. Day 30°C to 30°C, night no readings."}
+          },
+          {
+            "period": "7d",
+            "source": "avg",
+            "unit": "F",
+            "from": "2026-12-22",
+            "to": "2026-12-28",
+            "tiles": [
+              {"label": "Day high", "value": "87°F", "caption": "Dec 25"},
+              {"label": "Night low", "value": "78°F", "caption": "Dec 25"},
+              {"label": "Day average", "value": "87°F", "caption": "1 day"},
+              {"label": "Night average", "value": "78°F", "caption": "2 days"}
+            ],
+            "table": [
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "92°F", "humidity": "78%", "wind": "9 mph", "precipitation": "0.32 in", "conditions": "–"}, "night": {"temperature": "79°F", "feels_like": "85°F", "humidity": "86%", "wind": "6 mph", "precipitation": "0.00 in", "conditions": "Partly cloudy"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "87°F", "feels_like": "96°F", "humidity": "75%", "wind": "10 mph", "precipitation": "0.00 in", "conditions": "Cloudy"}, "night": {"temperature": "78°F", "feels_like": "84°F", "humidity": "88%", "wind": "5 mph", "precipitation": "0.06 in", "conditions": "Rain"}}
+            ],
+            "chart": {"labels": ["Dec 25", "Dec 26", "Dec 27", "Dec 28"], "day": [86.5, null, null, null], "night": [77.9, null, null, 79], "summary": "Day and night temperature, Dec 22 to Dec 28, Average. Day 87°F to 87°F, night 78°F to 79°F."}
+          },
+          {
+            "period": "7d",
+            "source": "open-meteo",
+            "unit": "F",
+            "from": "2026-12-22",
+            "to": "2026-12-28",
+            "tiles": [
+              {"label": "Day high", "value": "87°F", "caption": "Dec 25"},
+              {"label": "Night low", "value": "78°F", "caption": "Dec 25"},
+              {"label": "Day average", "value": "87°F", "caption": "1 day"},
+              {"label": "Night average", "value": "78°F", "caption": "2 days"}
+            ],
+            "table": [
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "92°F", "humidity": "77%", "wind": "9 mph", "precipitation": "0.33 in", "conditions": "–"}, "night": {"temperature": "79°F", "feels_like": "85°F", "humidity": "86%", "wind": "6 mph", "precipitation": "0.00 in", "conditions": "Partly cloudy"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "87°F", "feels_like": "96°F", "humidity": "74%", "wind": "10 mph", "precipitation": "0.00 in", "conditions": "Cloudy"}, "night": {"temperature": "78°F", "feels_like": "84°F", "humidity": "88%", "wind": "5 mph", "precipitation": "0.06 in", "conditions": "Rain"}}
+            ],
+            "chart": {"labels": ["Dec 25", "Dec 26", "Dec 27", "Dec 28"], "day": [86.9, null, null, null], "night": [77.9, null, null, 79], "summary": "Day and night temperature, Dec 22 to Dec 28, Open-Meteo. Day 87°F to 87°F, night 78°F to 79°F."}
+          },
+          {
+            "period": "7d",
+            "source": "met-norway",
+            "unit": "F",
+            "from": "2026-12-22",
+            "to": "2026-12-28",
+            "tiles": [
+              {"label": "Day high", "value": "86°F", "caption": "Dec 25"},
+              {"label": "Night low", "value": "–", "caption": ""},
+              {"label": "Day average", "value": "86°F", "caption": "1 day"},
+              {"label": "Night average", "value": "–", "caption": ""}
+            ],
+            "table": [
+              {"date": "2026-12-28", "label": "Dec 28", "day": {"temperature": "–", "feels_like": "–", "humidity": "78%", "wind": "9 mph", "precipitation": "0.31 in", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "85%", "wind": "5 mph", "precipitation": "0.00 in", "conditions": "Mostly clear"}},
+              {"date": "2026-12-27", "label": "Dec 27", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-26", "label": "Dec 26", "day": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}},
+              {"date": "2026-12-25", "label": "Dec 25", "day": {"temperature": "86°F", "feels_like": "–", "humidity": "75%", "wind": "11 mph", "precipitation": "0.00 in", "conditions": "Cloudy"}, "night": {"temperature": "–", "feels_like": "–", "humidity": "–", "wind": "–", "precipitation": "–", "conditions": "–"}}
+            ],
+            "chart": {"labels": ["Dec 25", "Dec 26", "Dec 27", "Dec 28"], "day": [86.2, null, null, null], "night": [null, null, null, null], "summary": "Day and night temperature, Dec 22 to Dec 28, MET Norway. Day 86°F to 86°F, night no readings."}
+          }
+        ]
+      }
+    }
+  ]
+}

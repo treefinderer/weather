@@ -116,15 +116,15 @@ The app must match the code named here. If this section and the code differ, the
 3. **Headline reading** (`summary` in `cities.js`): the newest date, with day newer than night on the same date.
    - The temperature is the average for that date and slot.
    - The condition is Open-Meteo's if its code maps to a label, otherwise MET Norway's; with neither, it is left out.
-   - The caption reads "Average of Open-Meteo and MET Norway · Day (12pm), Dec 29", or names the one source with a temperature.
+   - The caption reads "Average of Open-Meteo and MET Norway · Day (12pm), Dec 29", or names the one source with a temperature. When neither has a temperature, the value is "–" and the caption names the sources with a reading, without "Average of" ("Open-Meteo and MET Norway · …").
 4. **Tiles** (`renderStats`): Day high, Night low, Day average and Night average over the whole period for the chosen source. High and low show their date, the newest on a tie. Averages show the number of days with a value ("1 day", "12 days").
-5. **Table dates:** every date from the newest to the oldest with a reading, including empty dates between.
+5. **Table dates:** every date from the newest to the oldest with a reading from either source, whichever is chosen, including empty dates between.
 6. **Formatting** (`Wx.fmt`): a missing value is "–".
    - Temperature: whole °C, or °F = C × 9/5 + 32.
    - Wind: m/s × 3.6 as whole km/h, or × 2.236936 as whole mph with °F.
    - Precipitation: mm to at most 1 decimal without a trailing zero ("0.4 mm", "3 mm"), or mm ÷ 25.4 to 2 decimals in inches with °F.
    - Humidity: whole %. Dates: "Oct 24", in English whatever the phone's language.
-7. **Rounding** follows JavaScript: halves round up (2.5 → 3, −2.5 → −2), and zero never shows a minus sign. Numbers are parsed as 64-bit doubles.
+7. **Rounding** follows JavaScript: halves round up (2.5 → 3, −2.5 → −2), and zero never shows a minus sign. Numbers are parsed as 64-bit doubles. Inches round the double's exact value, as `toFixed(2)` does (3.683 mm is 0.14499… in, so "0.14 in").
 8. **Chart values** are in the user's unit to 1 decimal. The spoken summary rounds those chart values again, as `summary` in `history.js` does, so it can differ by a degree from a tile on both platforms.
 9. **Conditions:** the same code tables as `Wx.condition` in `common.js`, including `_day`, `_night` and `_polartwilight` suffixes. An unknown code is "–".
 

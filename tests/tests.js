@@ -6425,8 +6425,83 @@
     eq("3 demo: a 404 city is left out as couldn't load", txt("left"), "Left out: Lisbon (couldn't load).");
   }
 
+  // Android parity (spec 0013). tests/fixtures/android-parity.json is also read by the app's unit tests, so it isn't inline.
+  // Feeds its readings to the real page and compares what the page shows with its expected values, which were taken from
+  // the website. When the website's rules change on purpose, update the fixture; the app's tests then fail until it follows.
+  async function androidParity() {
+    const FIX = await (await fetch("fixtures/android-parity.json", { cache: "no-store" })).json();
+    const rowOf = c => ({ id: c.id, name: c.name, admin1: c.admin1, country: c.country, lat: c.lat, lon: c.lon, timezone: c.timezone });
+    const cityOf = chain => FIX.cities.find(c => c.id === (ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id") || [])[1]);
+    const text = (root, sel) => { const e = root.querySelector(sel); return e ? e.textContent : ""; };
+    // Compares two lists item by item, so a failure names the first difference.
+    const same = (name, actual, expected) => {
+      const i = Array.from({ length: Math.max(actual.length, expected.length) }).findIndex((x, n) => JSON.stringify(actual[n]) !== JSON.stringify(expected[n]));
+      ok(name, i < 0 && expected.length > 0, "item " + i + ": got " + JSON.stringify(actual[i]) + ", expected " + JSON.stringify(expected[i]));
+    };
+    const load = async unit => {
+      clock.now = Date.parse(FIX.now);
+      sb.replies["auth.getSession"] = { data: { session: { user: { id: "u1", email: "ann@example.com" } } }, error: null };
+      sb.replies["profiles.select"] = { data: { unit }, error: null };
+      sb.replies["user_cities.select"] = { data: FIX.cities.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: rowOf(c) })), error: null };
+      sb.replies["latest_readings.select"] = { data: FIX.cities.flatMap(c => c.latest.map(r => Object.assign({ city_id: c.id }, r))), error: null };
+      sb.replies["cities.select"] = chain => ({ data: rowOf(cityOf(chain)), error: null });
+      // Like the server, only the asked dates are returned, so the period's own dates are checked too.
+      sb.replies["readings.select"] = chain => pages(cityOf(chain).readings.filter(r =>
+        r.local_date >= ops(chain, "gte")[0][1] && r.local_date <= ops(chain, "lte")[0][1]))(chain);
+      await loadPage(1280);
+      chart.made = [];   // an earlier page's charts were never destroyed
+    };
+    const headline = (c, unit) => {
+      const card = doc.querySelector('button[data-history="' + c.id + '"]').closest(".city-card");
+      return { unit, temperature: text(card, ".city-temp"), condition: text(card, ".city-cond"), caption: text(card, ".city-summary > .city-caption") };
+    };
+    const slot = td => ({ temperature: td[0], feels_like: td[1], humidity: td[2], wind: td[3], precipitation: td[4], conditions: td[5] });
+    const history = async (c, want) => {
+      sb.calls = [];
+      win.location.hash = "#history/" + c.id + "/" + want.period + "/" + want.source;
+      await wait(150);
+      const asked = sbCalls("readings.select").map(x => x.args[0])[0];
+      const temp = liveCharts().find(x => x.canvas.id === "history-temp-chart");
+      return {
+        period: want.period, source: want.source, unit: want.unit,
+        // A period already loaded is served from memory, without a new query.
+        from: asked ? ops(asked, "gte")[0][1] : want.from, to: asked ? ops(asked, "lte")[0][1] : want.to,
+        tiles: [...doc.querySelectorAll("#history-stats > li")].slice(0, 4).map(li => ({ label: text(li, ".stat-label"), value: text(li, ".stat-value"), caption: text(li, ".stat-caption") })),
+        table: [...doc.querySelectorAll("#history-table tbody tr")].map(tr => {
+          const td = [...tr.querySelectorAll("td")].map(e => e.textContent);
+          return { date: tr.dataset.date, label: text(tr, "th"), day: slot(td.slice(0, 6)), night: slot(td.slice(6, 12)) };
+        }),
+        chart: { labels: temp.config.data.labels, day: temp.config.data.datasets[0].data, night: temp.config.data.datasets[1].data,
+          summary: temp.canvas.getAttribute("aria-label") }
+      };
+    };
+
+    ok("the fixture has 'latest' as the latest_readings view gives it: each source and slot's newest reading", FIX.cities.every(c =>
+      c.latest.every(l => c.readings.some(r => JSON.stringify(r) === JSON.stringify(l))) &&
+      c.readings.every(r => c.latest.some(l => l.source === r.source && l.slot === r.slot && l.local_date >= r.local_date))));
+    ok("every city has expected values for the three sources in °C and °F", FIX.cities.every(c => ["avg", "open-meteo", "met-norway"].every(source =>
+      ["C", "F"].every(unit => c.expected.headline.some(h => h.unit === unit) && c.expected.history.some(h => h.source === source && h.unit === unit)))));
+    for (const unit of ["C", "F"]) {
+      await load(unit);
+      same("headlines, °" + unit, FIX.cities.map(c => headline(c, unit)), FIX.cities.map(c => c.expected.headline.find(h => h.unit === unit)));
+      for (const c of FIX.cities) {
+        for (const want of c.expected.history.filter(h => h.unit === unit)) {
+          const id = [c.name, want.period, want.source, "°" + unit].join(" ") + ": ";
+          const got = await history(c, want);
+          eq(id + "dates asked for", got.from + " to " + got.to, want.from + " to " + want.to);
+          same(id + "tiles", got.tiles, want.tiles);
+          same(id + "table", got.table, want.table);
+          same(id + "chart labels", got.chart.labels, want.chart.labels);
+          same(id + "chart day line", got.chart.day, want.chart.day);
+          same(id + "chart night line", got.chart.night, want.chart.night);
+          eq(id + "chart summary", got.chart.summary, want.chart.summary);
+        }
+      }
+    }
+  }
+
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity], ["Android parity (0013)", androidParity]];
 
   async function run() {
     const saved = {};
