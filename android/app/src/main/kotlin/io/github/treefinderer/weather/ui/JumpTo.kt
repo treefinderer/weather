@@ -20,7 +20,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,9 +68,11 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
     var top: LayoutCoordinates? = null
     private val coordinates = mutableMapOf<Place, LayoutCoordinates>()
     private val focus = mutableMapOf<Place, FocusRequester>()
+    private var width by mutableIntStateOf(0)
 
     fun put(place: Place, at: LayoutCoordinates) {
         coordinates[place] = at
+        if (place == Place.Period) width = at.size.width
     }
 
     fun focus(place: Place) = focus.getOrPut(place) { FocusRequester() }
@@ -79,24 +85,35 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
     }
 
     /**
-     * What is at the top of the screen: the last place above it, as its number in [Place.ALL], and how far the page is
-     * past it. Empty at the start of the page. It is also asked for when the page is already gone, and then keeps its answer.
+     * What is at the top of the screen: the last place above it, as its number in [Place.ALL], how far the page is past
+     * it, and the page's width. Empty at the start of the page. Kept for turning the phone; an app that Android has
+     * closed starts without it. Asked for when the page is already gone, it is what [keep] saw last.
      */
     fun save(): List<Int> {
-        if (top?.isAttached == true) {
-            saved = Place.ALL.indices
-                .mapNotNull { i -> scrollFor(Place.ALL[i])?.let { listOf(i, scroll.value - it) } }
-                .filter { (_, past) -> past >= 0 }
-                .minByOrNull { (_, past) -> past }.orEmpty()
-        }
+        val now = laidOutWidth()
+        if (now != null && (saved.isEmpty() || saved[2] == now)) look(now)
         return saved
     }
 
-    /** Puts what [save] saw back at the top, now that a turned phone has given everything above it another height. */
-    suspend fun restore() {
-        val (place, past) = saved.ifEmpty { return }
-        repeat(2) { withFrameNanos {} }
-        scrollFor(Place.ALL[place])?.let { scroll.scrollTo(it + past) }
+    private fun look(width: Int) {
+        saved = Place.ALL.indices
+            .mapNotNull { i -> scrollFor(Place.ALL[i])?.let { listOf(i, scroll.value - it, width) } }
+            .filter { (_, past) -> past >= 0 }
+            .minByOrNull { (_, past) -> past }.orEmpty()
+    }
+
+    private fun laidOutWidth(): Int? = coordinates[Place.Period]?.takeIf { it.isAttached && top?.isAttached == true }?.size?.width
+
+    /**
+     * Follows the page as it scrolls or gets another height, because [save] is also called too late to look. When a
+     * turned phone gives it another width, and everything above another height, what was at the top is put back there.
+     */
+    suspend fun keep() = snapshotFlow { Triple(scroll.value, scroll.maxValue, width) }.collect {
+        val now = laidOutWidth() ?: return@collect
+        saved.takeIf { it.isNotEmpty() && it[2] != now }?.let { (place, past) ->
+            scrollFor(Place.ALL[place])?.let { scroll.dispatchRawDelta((it + past - scroll.value).toFloat()) }
+        }
+        look(now)
     }
 
     /** Scrolls [place] to [gap] under the bar, then focuses it, for the eye and for the reader. */

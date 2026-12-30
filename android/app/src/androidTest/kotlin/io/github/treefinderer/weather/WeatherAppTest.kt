@@ -52,6 +52,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.children
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -494,25 +495,90 @@ class WeatherAppTest {
     fun turningThePhoneKeepsTheSectionAtTheTop() {
         start()
         openOslo()
-        fun gap() = (row("Air quality").getUnclippedBoundsInRoot().top - compose.onNode(hasScrollAction()).getUnclippedBoundsInRoot().top).value
+        jumpPast("Air quality")
+        val upright = gapTo("Air quality")
+        turn(landscape = true)
+        assertEquals(upright, gapTo("Air quality"), 2f)
+        turn(landscape = false)
+        assertEquals(upright, gapTo("Air quality"), 2f)
+    }
+
+    /** A place kept by an earlier turn must not come back after the page has moved on. */
+    @Test
+    fun backFromAboutKeepsThePlaceAfterATurn() {
+        start()
+        openOslo()
+        jumpPast("Air quality")
+        turn(landscape = true)
+        turn(landscape = false)
+        assertAboutKeeps("Humidity")
+
+        // Turned while About is open, it is still the latest place.
+        val before = gapTo("Humidity")
+        visitAbout { turn(landscape = true) }
+        assertEquals(before, gapTo("Humidity"), 2f)
+        turn(landscape = false)
+
+        // The start of the page is a place too.
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        visitAbout()
+        assertEquals(0f, compose.onNode(hasScrollAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 0f)
+    }
+
+    /** The same for one kept by a visit to another app. */
+    @Test
+    fun backFromAboutKeepsThePlaceAfterAnotherApp() {
+        start()
+        openOslo()
+        jumpPast("Air quality")
+        activity.moveToState(Lifecycle.State.CREATED)
+        activity.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertAboutKeeps("Humidity")
+    }
+
+    private fun assertAboutKeeps(name: String) {
+        jumpPast(name)
+        val before = gapTo(name)
+        visitAbout()
+        assertEquals(before, gapTo(name), 2f)
+    }
+
+    private fun visitAbout(there: () -> Unit = {}) {
+        described("More options").performClick()
+        button("About").performClick()
+        text("Average is calculated by this app.").assertExists()
+        there()
+        described("Back").performClick()
+        compose.waitForIdle()
+    }
+
+    /** Jumps to the section, then scrolls a little on. */
+    private fun jumpPast(name: String) {
         button("Jump to").performClick()
-        sheetRow("Air quality").performScrollTo().performClick()
+        sheetRow(name).performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         compose.waitForIdle()
-        assertEquals(8f, gap(), 2f)
+        assertEquals(8f, gapTo(name), 2f)
         compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100f) }
         compose.waitForIdle()
-        val upright = gap()
-        for (way in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE to Configuration.ORIENTATION_LANDSCAPE, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT to Configuration.ORIENTATION_PORTRAIT)) {
-            activity.onActivity { it.requestedOrientation = way.first }
-            compose.waitUntil(10_000) {
-                var turned = false
-                activity.onActivity { turned = it.resources.configuration.orientation == way.second }
-                turned
-            }
-            compose.waitForIdle()
-            assertEquals(upright, gap(), 2f)
+    }
+
+    /** From the bar to the section's header, in dp. */
+    private fun gapTo(name: String) =
+        (row(name).getUnclippedBoundsInRoot().top - compose.onNode(hasScrollAction()).getUnclippedBoundsInRoot().top).value
+
+    private fun turn(landscape: Boolean) {
+        val (asked, expected) =
+            if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE to Configuration.ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT to Configuration.ORIENTATION_PORTRAIT
+        activity.onActivity { it.requestedOrientation = asked }
+        compose.waitUntil(10_000) {
+            var turned = false
+            activity.onActivity { turned = it.resources.configuration.orientation == expected }
+            turned
         }
+        compose.waitForIdle()
     }
 
     private fun sheetRow(name: String) =

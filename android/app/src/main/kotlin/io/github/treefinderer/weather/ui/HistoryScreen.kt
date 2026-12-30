@@ -73,7 +73,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
     val view = LocalView.current
     val saver = Saver<Places, List<Int>>({ it.save() }) { Places(scroll, gap, view, it) }
     val places = rememberSaveable(scroll, gap, view, saver = saver) { Places(scroll, gap, view, emptyList()) }
-    LaunchedEffect(places) { places.restore() }
+    LaunchedEffect(places) { places.keep() }
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
     val loaded = ui.content?.takeIf { it.table.isNotEmpty() }
