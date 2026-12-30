@@ -30,10 +30,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -66,7 +70,10 @@ private const val LOAD_FAILED = "Couldn't load the history. Check your connectio
 fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onExitDemo: (() -> Unit)?) {
     val scroll = rememberScrollState()
     val gap = with(LocalDensity.current) { 8.dp.toPx() }
-    val places = remember(scroll, gap) { Places(scroll, gap) }
+    val view = LocalView.current
+    val saver = Saver<Places, List<Int>>({ it.save() }) { Places(scroll, gap, view, it) }
+    val places = rememberSaveable(scroll, gap, view, saver = saver) { Places(scroll, gap, view, emptyList()) }
+    LaunchedEffect(places) { places.restore() }
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
     val loaded = ui.content?.takeIf { it.table.isNotEmpty() }
@@ -121,7 +128,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
 private fun PeriodMenu(period: Period, onPeriod: (Period) -> Unit, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val surface = MaterialTheme.colorScheme.surface
-    ExposedDropdownMenuBox(open, { open = it }, modifier) {
+    ExposedDropdownMenuBox(open, { open = it }) {
         OutlinedTextField(
             value = period.label,
             onValueChange = {},
@@ -130,7 +137,7 @@ private fun PeriodMenu(period: Period, onPeriod: (Period) -> Unit, modifier: Mod
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             shape = MaterialTheme.shapes.small,
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = surface, unfocusedContainerColor = surface),
-            modifier = Modifier.fillMaxWidth().focusRing(MaterialTheme.shapes.small).menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            modifier = modifier.fillMaxWidth().focusRing(MaterialTheme.shapes.small).menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(open, { open = false }) {
             Period.entries.forEach {

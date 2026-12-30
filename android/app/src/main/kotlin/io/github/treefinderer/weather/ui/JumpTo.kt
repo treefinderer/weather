@@ -1,5 +1,7 @@
 package io.github.treefinderer.weather.ui
 
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
@@ -29,9 +31,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -47,10 +52,14 @@ sealed interface Place {
     data object Period : Place
     data class OfSection(val id: SectionId) : Place
     data object Readings : Place
+
+    companion object {
+        val ALL = listOf(Period) + SectionId.entries.map(::OfSection) + Readings
+    }
 }
 
 /** Where each [Place] is on the page, so it can be scrolled to and focused. [gap] stays above it. */
-class Places(private val scroll: ScrollState, private val gap: Float) {
+class Places(private val scroll: ScrollState, private val gap: Float, private val view: View, private var saved: List<Int>) {
     /** The start of the page's content. */
     var top: LayoutCoordinates? = null
     private val coordinates = mutableMapOf<Place, LayoutCoordinates>()
@@ -62,27 +71,68 @@ class Places(private val scroll: ScrollState, private val gap: Float) {
 
     fun focus(place: Place) = focus.getOrPut(place) { FocusRequester() }
 
+    /** The scroll that puts [place] under the bar. Null when it isn't on the page. */
+    private fun scrollFor(place: Place): Int? {
+        val start = top?.takeIf { it.isAttached } ?: return null
+        val at = coordinates[place]?.takeIf { it.isAttached } ?: return null
+        return (start.localPositionOf(at, Offset.Zero).y - gap).toInt()
+    }
+
+    /**
+     * What is at the top of the screen: the last place above it, as its number in [Place.ALL], and how far the page is
+     * past it. Empty at the start of the page. It is also asked for when the page is already gone, and then keeps its answer.
+     */
+    fun save(): List<Int> {
+        if (top?.isAttached == true) {
+            saved = Place.ALL.indices
+                .mapNotNull { i -> scrollFor(Place.ALL[i])?.let { listOf(i, scroll.value - it) } }
+                .filter { (_, past) -> past >= 0 }
+                .minByOrNull { (_, past) -> past }.orEmpty()
+        }
+        return saved
+    }
+
+    /** Puts what [save] saw back at the top, now that a turned phone has given everything above it another height. */
+    suspend fun restore() {
+        val (place, past) = saved.ifEmpty { return }
+        repeat(2) { withFrameNanos {} }
+        scrollFor(Place.ALL[place])?.let { scroll.scrollTo(it + past) }
+    }
+
     /** Scrolls [place] to [gap] under the bar, then focuses it, for the eye and for the reader. */
     suspend fun goTo(place: Place) {
         // A section that was just opened gets its room first.
         repeat(2) { withFrameNanos {} }
-        fun target(): Int? {
-            val start = top?.takeIf { it.isAttached } ?: return null
-            val at = coordinates[place]?.takeIf { it.isAttached } ?: return null
-            return (start.localPositionOf(at, Offset.Zero).y - gap).toInt().coerceAtLeast(0)
-        }
-        scroll.animateScrollTo(target() ?: return, if (animated) tween(250) else snap())
+        scroll.animateScrollTo(scrollFor(place) ?: return, if (animated) tween(250) else snap())
         // What opened or was drawn on the way can have moved it.
-        target()?.let { scroll.scrollTo(it) }
+        scrollFor(place)?.let { scroll.scrollTo(it) }
         runCatching { focus(place).requestFocus() }
+        // The reader can only go to what the scrolled page has on the screen.
+        withFrameNanos {}
+        moveReaderTo(place)
+    }
+
+    /**
+     * Moves a screen reader, when there is one. Keyboard focus isn't enough: after a window closes, TalkBack goes back
+     * to the last element it was on, unless one already has the reader's own focus.
+     */
+    private fun moveReaderTo(place: Place) {
+        val root = (view as? RootForTest)?.semanticsOwner?.unmergedRootSemanticsNode ?: return
+        val node = generateSequence(listOf(root)) { level -> level.flatMap { it.children }.ifEmpty { null } }
+            .flatten().find { it.config.getOrNull(PlaceKey) == place } ?: return
+        view.accessibilityNodeProvider?.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
     }
 }
 
-/** Marks a control as [place]. It takes focus after a jump, also when the phone is used by touch. */
+/** Finds a [Place] again among what a screen reader can be on. */
+private val PlaceKey = SemanticsPropertyKey<Place>("Place")
+
+/** Marks a control as [place]. Goes on the element that speaks. It takes focus after a jump, also when the phone is used by touch. */
 fun Modifier.place(places: Places, place: Place): Modifier = this
     .onGloballyPositioned { places.put(place, it) }
     .focusRequester(places.focus(place))
     .focusProperties { canFocus = true }
+    .semantics { set(PlaceKey, place) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
