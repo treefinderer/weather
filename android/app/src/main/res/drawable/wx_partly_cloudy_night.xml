@@ -1,0 +1,25 @@
+<!-- Converted from assets/wx-partly-cloudy-night.svg. Keep the two in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <group android:translateX="0.6" android:translateY="1.6">
+        <group android:scaleX="0.55" android:scaleY="0.55" android:translateX="4.25" android:translateY="3.7">
+            <path
+                android:pathData="M24.69 18.48A10 10 0 1 1 14.7 6A8 8 0 0 0 24.69 18.48Z"
+                android:fillColor="#FFD25A"
+                android:strokeColor="#B97F00"
+                android:strokeWidth="3.64"
+                android:strokeLineJoin="round" />
+        </group>
+        <group android:scaleX="0.75" android:scaleY="0.75" android:translateX="6.5" android:translateY="7.5">
+            <path
+                android:pathData="M9 25H24A5 5 0 0 0 22.94 15.11A7 7 0 0 0 9.07 15A5 5 0 0 0 9 25Z"
+                android:fillColor="#D5DCE4"
+                android:strokeColor="#5E6B7A"
+                android:strokeWidth="2.67"
+                android:strokeLineJoin="round" />
+        </group>
+    </group>
+</vector>

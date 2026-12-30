@@ -1,0 +1,27 @@
+<!-- Converted from assets/wx-partly-cloudy-day.svg. Keep the two in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <group android:translateX="0.6" android:translateY="1.6">
+        <path
+            android:pathData="M12.5 2.5V5M2.5 12.5H5M20 12.5H22.5M5.43 5.43L7.2 7.2M17.8 7.2L19.57 5.43M5.43 19.57L7.2 17.8"
+            android:strokeColor="#D97706"
+            android:strokeWidth="2"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M7.5 12.5A5 5 0 1 1 17.5 12.5A5 5 0 1 1 7.5 12.5Z"
+            android:fillColor="#FFC21A"
+            android:strokeColor="#D97706"
+            android:strokeWidth="2" />
+        <group android:scaleX="0.75" android:scaleY="0.75" android:translateX="6.5" android:translateY="7.5">
+            <path
+                android:pathData="M9 25H24A5 5 0 0 0 22.94 15.11A7 7 0 0 0 9.07 15A5 5 0 0 0 9 25Z"
+                android:fillColor="#D5DCE4"
+                android:strokeColor="#5E6B7A"
+                android:strokeWidth="2.67"
+                android:strokeLineJoin="round" />
+        </group>
+    </group>
+</vector>

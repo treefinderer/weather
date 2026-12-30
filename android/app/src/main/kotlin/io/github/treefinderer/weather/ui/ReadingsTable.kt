@@ -1,0 +1,172 @@
+package io.github.treefinderer.weather.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.treefinderer.weather.R
+import io.github.treefinderer.weather.calc.Cells
+import io.github.treefinderer.weather.calc.NONE
+import io.github.treefinderer.weather.calc.TableRow
+import io.github.treefinderer.weather.model.Slot
+import java.time.LocalDate
+
+/** Dates that open to show their other fields. [stacked] puts labels and values on lines of their own. */
+@Composable
+fun ReadingsTable(rows: List<TableRow>, open: Set<LocalDate>, onToggle: (LocalDate) -> Unit, stacked: Boolean) = Column {
+    if (!stacked) {
+        val header = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+        // Each row says its slots itself.
+        Columns("", Slot.DAY.label, Slot.NIGHT.label, header, header, Modifier.padding(top = 8.dp, bottom = 4.dp).clearAndSetSemantics {}, muted = true)
+    }
+    rows.forEachIndexed { i, row ->
+        if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = WxTheme.colors.chartGrid)
+        DateRow(row, row.date in open && !row.isEmpty, { onToggle(row.date) }, stacked)
+    }
+}
+
+@Composable
+private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacked: Boolean) = Column(Modifier.fillMaxWidth()) {
+    val date = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val button = if (row.isEmpty) Modifier else Modifier
+        .focusRing(RectangleShape, inside = true)
+        .clickable(onClickLabel = if (isOpen) "collapse" else "expand", role = Role.Button, onClick = onToggle)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(button)
+            .semantics(mergeDescendants = true) {
+                contentDescription = rowDescription(row)
+                if (!row.isEmpty) stateDescription = if (isOpen) "Expanded" else "Collapsed"
+            }
+            .heightIn(min = 48.dp),
+    ) {
+        val silent = Modifier.clearAndSetSemantics {}
+        if (stacked) {
+            Column(silent.weight(1f).padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(row.label, Modifier.weight(1f), style = date)
+                    if (!row.isEmpty) Chevron(isOpen)
+                }
+                LabelValue(Slot.DAY.label, row.day.temperature)
+                LabelValue(Slot.NIGHT.label, row.night.temperature)
+            }
+        } else {
+            Columns(row.label, row.day.temperature, row.night.temperature, date, MaterialTheme.typography.bodyMedium, modifier = silent) {
+                if (!row.isEmpty) Chevron(isOpen)
+            }
+        }
+    }
+    AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) {
+        if (stacked) {
+            Column(Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp)) {
+                SlotDetails(Slot.DAY, row.day)
+                SlotDetails(Slot.NIGHT, row.night)
+            }
+        } else {
+            Column(Modifier.padding(bottom = 8.dp)) {
+                row.day.details.zip(row.night.details) { (label, day), (_, night) ->
+                    val value = MaterialTheme.typography.bodyMedium
+                    Columns(
+                        label, day, night, value, value, mutedLabel = true,
+                        modifier = Modifier.padding(vertical = 4.dp).clearAndSetSemantics {
+                            contentDescription = "$label. Day ${spoken(day)}. Night ${spoken(night)}"
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Label 88dp and chevron 20dp, both growing with the text, and the rest shared by Day and Night. */
+@Composable
+private fun Columns(
+    label: String,
+    day: String,
+    night: String,
+    labelStyle: TextStyle,
+    valueStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    muted: Boolean = false,
+    mutedLabel: Boolean = muted,
+    chevron: @Composable () -> Unit = {},
+) = Row(modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    val strong = MaterialTheme.colorScheme.onSurface
+    Text(label, Modifier.width(88.dp * scale), style = labelStyle, color = if (mutedLabel) soft else strong)
+    listOf(day, night).forEach {
+        Text(it, Modifier.weight(1f), textAlign = TextAlign.End, style = valueStyle, color = if (muted || it == NONE) soft else strong)
+    }
+    // 16dp and the gap before it make the 20dp the chevron needs.
+    Row(Modifier.width(16.dp).wrapContentWidth(Alignment.End, unbounded = true)) { chevron() }
+}
+
+/** One slot's fields under each other, each one spoken with its slot. */
+@Composable
+private fun SlotDetails(slot: Slot, cells: Cells) {
+    Text(slot.label, Modifier.padding(top = 8.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+    cells.details.forEach { (label, value) ->
+        LabelValue(label, value, Modifier.clearAndSetSemantics { contentDescription = "$label. ${slot.label} ${spoken(value)}" })
+    }
+}
+
+/** A label and its value on one line, or the value on the next line when they don't fit. The value is always on the right. */
+@Composable
+private fun LabelValue(label: String, value: String, modifier: Modifier = Modifier) {
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.bodyMedium
+    Layout(
+        content = {
+            Text(label, style = style, color = soft)
+            Text(value, textAlign = TextAlign.End, style = style, color = if (value == NONE) soft else MaterialTheme.colorScheme.onSurface)
+        },
+        modifier = modifier.fillMaxWidth().padding(top = 4.dp),
+    ) { texts, constraints ->
+        val (name, shown) = texts.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val oneLine = name.width + 12.dp.roundToPx() + shown.width <= constraints.maxWidth
+        layout(constraints.maxWidth, if (oneLine) maxOf(name.height, shown.height) else name.height + shown.height) {
+            name.placeRelative(0, 0)
+            shown.placeRelative(constraints.maxWidth - shown.width, if (oneLine) 0 else name.height)
+        }
+    }
+}
+
+/** Points down when closed and up when open. */
+@Composable
+private fun Chevron(isOpen: Boolean) =
+    Icon(painterResource(R.drawable.ic_expand), null, Modifier.size(20.dp).rotate(if (isOpen) 180f else 0f), MaterialTheme.colorScheme.onSurfaceVariant)

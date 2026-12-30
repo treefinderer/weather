@@ -1,0 +1,33 @@
+<!-- Converted from assets/logo.svg. Keep the two in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:pathData="M7.5 0H24.5A7.5 7.5 0 0 1 32 7.5V24.5A7.5 7.5 0 0 1 24.5 32H7.5A7.5 7.5 0 0 1 0 24.5V7.5A7.5 7.5 0 0 1 7.5 0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="32"
+                android:endY="32"
+                android:startColor="#3D8BFF"
+                android:endColor="#2449C9" />
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M6.5 10.5A4.5 4.5 0 1 1 15.5 10.5A4.5 4.5 0 1 1 6.5 10.5Z"
+        android:fillColor="#FFD25E" />
+    <path
+        android:pathData="M6 23.5L12 18.5L17 21L25.5 12.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M22.9 12.5A2.6 2.6 0 1 1 28.1 12.5A2.6 2.6 0 1 1 22.9 12.5Z"
+        android:fillColor="#FFFFFF" />
+</vector>

@@ -1,0 +1,23 @@
+<!-- Converted from assets/wx-cloudy.svg. Keep the two in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <group android:scaleX="0.7" android:scaleY="0.7" android:translateX="10" android:translateY="1">
+        <path
+            android:pathData="M9 25H24A5 5 0 0 0 22.94 15.11A7 7 0 0 0 9.07 15A5 5 0 0 0 9 25Z"
+            android:fillColor="#A3AFBD"
+            android:strokeColor="#5E6B7A"
+            android:strokeWidth="2.86"
+            android:strokeLineJoin="round" />
+    </group>
+    <group android:scaleX="0.95" android:scaleY="0.95" android:translateX="-1.5" android:translateY="2">
+        <path
+            android:pathData="M9 25H24A5 5 0 0 0 22.94 15.11A7 7 0 0 0 9.07 15A5 5 0 0 0 9 25Z"
+            android:fillColor="#D5DCE4"
+            android:strokeColor="#5E6B7A"
+            android:strokeWidth="2.1"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
