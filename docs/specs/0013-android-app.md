@@ -32,22 +32,12 @@ The owner can open a native Android app, sign in or explore the demo, and see th
 - One shared fixture and one new test group in `tests/`, so the app and the website are checked against the same expected values.
 
 **Out**
-- Every item in the roadmap below, including changing the unit, custom date ranges and the period averages chart.
+- Every item in spec 0029, including changing the unit, custom date ranges and the period averages chart.
 - The website's per-source readings on city cards. The app shows only the card's headline reading; History has each source.
 - Offline storage of readings, widgets, push notifications, Android CI, release signing, tablet layouts.
 - Any change to the published website, `supabase/` or `.github/workflows/`.
 
-**Later slices, in proposed order** (each gets the next free spec number when it starts)
-
-| # | Slice |
-|---|---|
-| 1 | Add and remove cities, with live search |
-| 2 | Settings: °C/°F, change password; native sign-up and reset request |
-| 3 | More history: custom range, averages chart, wind and humidity, compare cities, source agreement |
-| 4 | Air quality, UV and pollen, sea temperature, rain and snow, sunshine, daylight |
-| 5 | Satellite pictures and live webcam |
-| 6 | Email notification settings and alerts |
-| 7 | Week story, good days, city game, chat assistant |
+**Later slices** are the six phases of [spec 0029](0029-android-parity.md).
 
 ## Behavior
 
