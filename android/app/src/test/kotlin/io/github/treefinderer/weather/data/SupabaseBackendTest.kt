@@ -108,6 +108,20 @@ class SupabaseBackendTest {
         }
     }
 
+    /** The text version one of the app (commit a6dde04) wrote for a sign-in, with made-up tokens and a time long past. */
+    private val versionOneSession = """{"access_token":"access-1","refresh_token":"refresh-1","provider_refresh_token":null,"provider_token":null,"expires_in":3600,"token_type":"bearer","user":{"app_metadata":null,"aud":"authenticated","confirmation_sent_at":null,"confirmed_at":null,"created_at":null,"email":"person@example.com","email_confirmed_at":null,"factors":[],"id":"11111111-2222-3333-4444-555555555555","identities":null,"last_sign_in_at":null,"phone":null,"role":null,"updated_at":null,"user_metadata":null,"phone_change_sent_at":null,"new_phone":null,"email_change_sent_at":null,"new_email":null,"invited_at":null,"recovery_sent_at":null,"phone_confirmed_at":null,"action_link":null,"is_anonymous":null,"is_sso_user":null,"banned_until":null,"deleted_at":null},"type":"","expiresAt":"2026-01-01T00:00:00Z"}"""
+
+    @Test
+    fun `a session stored by version one is still read`() = runTest {
+        val world = World(this, versionOneSession)
+        assertTrue(world.backend.restoreSession())
+        world.server.respondTo = { if (it.isRefresh) json(sessionJson("access-2", "refresh-2")) else json("[]") }
+        world.backend.account.cities().last()
+        // It had ended, so its refresh token is what gets a new one.
+        assertTrue(world.server.requests.first().isRefresh)
+        assertEquals("Bearer access-2", world.server.requests.first { it.isRead }.headers[HttpHeaders.Authorization])
+    }
+
     @Test
     fun `offline keeps the session`() = runTest {
         val world = World(this, ended())
