@@ -159,6 +159,8 @@ class CalculationTest {
         assertTrue(roomy.size > 3 && roomy.zipWithNext().all { (a, b) -> b.left - a.left >= 46f })
         assertEquals(listOf(0, 30), dateLabels(List(31) { 110f }, x, 300f, 16f).map { it.index })
         assertEquals(1, dateLabels(listOf(30f), x, 300f, 16f).size)
+        // Never on top of each other.
+        assertEquals(listOf(DateLabel(30, 150f)), dateLabels(List(31) { 150f }, x, 300f, 16f))
     }
 
     // --- Sections (spec 0029) ---

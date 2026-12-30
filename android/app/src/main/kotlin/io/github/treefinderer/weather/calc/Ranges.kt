@@ -34,6 +34,9 @@ fun checkRange(from: LocalDate?, to: LocalDate?, today: LocalDate): RangeCheck =
     else -> RangeCheck.Valid(DateRange(from, to))
 }
 
+/** Before a week's first date. The axis leaves it out where it doesn't fit. */
+const val WEEK_OF = "Week of "
+
 private val monthFormat = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 
 /** One week or month of an averages chart. [start] can be before the period, whose own dates are [dates]. */
@@ -44,7 +47,7 @@ internal class Buckets(range: DateRange) {
     val weekly = range.days <= 120
     val list: List<Bucket> = range.dates
         .groupBy { if (weekly) it.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) else it.withDayOfMonth(1) }
-        .map { (start, dates) -> Bucket(start, if (weekly) "Week of ${Format.day(start)}" else monthFormat.format(start), dates) }
+        .map { (start, dates) -> Bucket(start, if (weekly) "$WEEK_OF${Format.day(start)}" else monthFormat.format(start), dates) }
 
     companion object {
         /** Shorter periods have no averages. */

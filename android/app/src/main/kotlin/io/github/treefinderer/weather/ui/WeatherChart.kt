@@ -56,7 +56,9 @@ import io.github.treefinderer.weather.calc.Mark
 import io.github.treefinderer.weather.calc.Plot
 import io.github.treefinderer.weather.calc.Series
 import io.github.treefinderer.weather.calc.SeriesStyle
+import io.github.treefinderer.weather.calc.WEEK_OF
 import io.github.treefinderer.weather.calc.dateLabels
+import io.github.treefinderer.weather.calc.endsFit
 import java.time.LocalDate
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -176,6 +178,9 @@ private class Widths(private val texts: List<TextLayoutResult>) : AbstractList<F
 
 private val PLOT_GAP = 12.dp
 
+/** Between two dates on the axis. */
+private val LABEL_GAP = 16.dp
+
 /** The height of each plot, by how many the chart has. */
 @Composable
 fun plotHeight(chart: Chart, single: Dp = 180.dp): Dp {
@@ -272,7 +277,6 @@ private class ChartLayout(
     class Place(val plot: Plot, val label: TextLayoutResult?, val labelTop: Float, val top: Float, val ticks: List<TextLayoutResult>)
 
     val dates = chart.dates
-    val dateTexts = Texts(dates.indices.map(chart::label)) { measurer.measure(it, axisStyle) }
     val textHeight = measurer.measure("Dec 28", axisStyle).size.height
     val places: List<Place>
     val height: Float
@@ -295,6 +299,10 @@ private class ChartLayout(
     /** The width of the axis labels, shared so the plots line up. */
     val left = (places.maxOf { place -> place.ticks.maxOfOrNull { it.size.width } ?: 0 }) + 8 * density
     val plotWidth = width - left
+    val dateTexts = dates.indices.map(chart::label).let { labels ->
+        fun texts(of: List<String>) = Texts(of) { measurer.measure(it, axisStyle) }
+        texts(labels).takeIf { endsFit(Widths(it), plotWidth, LABEL_GAP.value * density) } ?: texts(labels.map { it.removePrefix(WEEK_OF) })
+    }
 
     /** Room for a picked marker at either end. Bars have their own space instead. */
     private val inset = 7 * density
@@ -327,7 +335,7 @@ private fun Drawing(layout: ChartLayout, picked: Int) {
             place.label?.let { drawText(it, topLeft = Offset(0f, place.labelTop)) }
             gridlines(layout, place, grid, zero)
         }
-        dateLabels(Widths(layout.dateTexts), layout::x, layout.plotWidth, 16.dp.toPx()).forEach {
+        dateLabels(Widths(layout.dateTexts), layout::x, layout.plotWidth, LABEL_GAP.toPx()).forEach {
             drawText(layout.dateTexts[it.index], topLeft = Offset(layout.left + it.left, layout.height - layout.textHeight))
         }
         fun guide() {
