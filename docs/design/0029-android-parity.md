@@ -110,7 +110,7 @@ Build it once, in phase 1, to take **one to four plots that share dates and one 
 - **Plot label:** when there are two or more plots, or the axis needs a unit, `bodySmall` 500 text above the plot, left: "Precipitation, mm". Axis labels are then plain numbers. Dates show only under the last plot. 12dp between plots.
 - **Y axis:** at most 6 steps. Charts said to start at 0 always do.
 - **Dates:** Daylight, Sunshine and Rain and snow use every date of the period. The others use the table's dates.
-- **Readout:** the date, then one line per series with its real sample, using the website's tooltip text (section 4). Missing values say "Not recorded" on Sunshine and Rain and snow, and "–" elsewhere.
+- **Readout:** the date, then one line per series with its real sample, using the website's tooltip text (section 4). Missing values say "Not recorded" on Sunshine and for Precipitation, and "–" elsewhere. Snowfall has no line on a day without a value, as in the website's tooltip.
 - **TalkBack:** one stop per chart, not per plot, speaking the website's summary sentence, with "Next date" and "Previous date".
 - **Drawn only near the screen:** draw a chart when it is within one screen height of the visible area. Until then keep an empty box of exactly its height, so nothing jumps. A closed section makes no chart at all.
 - **1 to 3 recorded days:** the axis still covers the whole period, so the points sit where they belong. Markers grow to 8dp. A lone point has no line or fill, only a 1dp stem down to the axis. The newest recorded day is already selected, so the readout shows a number and not an empty hint. A period of 1 date centres its point or bar, with one date label.

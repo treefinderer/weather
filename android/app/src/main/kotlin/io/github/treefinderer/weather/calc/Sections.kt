@@ -305,14 +305,15 @@ private class Sections(private val group: Grouped) {
         fun days(count: Int, word: String) = "$count $word ${if (count == 1) "day" else "days"}"
 
         val byDate = list.associateBy { it.date }
-        fun line(name: String, style: SeriesStyle, value: (DailyPrecipitation) -> Double?, inch: Double, text: (Double) -> String): Series {
+        fun line(name: String, style: SeriesStyle, value: (DailyPrecipitation) -> Double?, inch: Double, missing: String?, text: (Double) -> String): Series {
             val stored = everyDate.map { date -> byDate[date]?.let(value) }
-            return Series(name, style, stored.map { it?.div(if (fahrenheit) inch else 1.0) }, stored.map { it?.let(text) ?: NOT_RECORDED })
+            return Series(name, style, stored.map { it?.div(if (fahrenheit) inch else 1.0) }, stored.map { it?.let(text) ?: missing })
         }
         fun axis(series: Series, atLeast: Double) =
             ticksFromZero(maxOf(atLeast, series.values.filterNotNull().maxOrNull() ?: 0.0), roundSteps(if (fahrenheit) 0.05 else 0.5), text = ::plainNumber)
-        val rain = line("Precipitation", SeriesStyle.PRECIPITATION, { it.precipitationMm }, 25.4) { Format.precipitation(it, unit) }
-        val snowfall = line("Snowfall", SeriesStyle.SNOW, { it.snowCm }, 2.54) { Format.snow(it, unit) }
+        val rain = line("Precipitation", SeriesStyle.PRECIPITATION, { it.precipitationMm }, 25.4, NOT_RECORDED) { Format.precipitation(it, unit) }
+        // Like the website's tooltip, the readout has no snow line for a day without a value.
+        val snowfall = line("Snowfall", SeriesStyle.SNOW, { it.snowCm }, 2.54, missing = null) { Format.snow(it, unit) }
         val snowy = list.any { it.snowCm != null && it.snowCm >= 0.1 }
         return Section(
             SectionId.PRECIPITATION,

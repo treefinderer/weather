@@ -203,7 +203,7 @@ private fun SampleText(text: String, color: Color, band: AqiBand? = null, sample
 /** The picked date's values. The longest texts hold its space, so the page doesn't move when a date is picked. */
 @Composable
 private fun ChartReadout(chart: Chart, picked: LocalDate?) = Box {
-    val longest = remember(chart) { chart.series.map { series -> series.texts.maxByOrNull { it.length }.orEmpty() } }
+    val longest = remember(chart) { chart.series.map { series -> series.texts.filterNotNull().maxByOrNull { it.length } } }
     ReadoutLine(chart, "Dec 28", longest, chart.series.map { if (it.bands != null) AqiBand.GOOD else null }, chart.marks.firstOrNull()?.index, Modifier.alpha(0f).clearAndSetSemantics {})
     val index = chart.dates.indexOf(picked)
     if (index < 0) {
@@ -224,16 +224,16 @@ private fun ChartReadout(chart: Chart, picked: LocalDate?) = Box {
 
 /** "Dec 29. Day (12pm) -2°C. Night (12am) no reading". */
 internal fun readoutDescription(chart: Chart, index: Int): String = (
-    listOf(Format.day(chart.dates[index])) + chart.series.map { "${it.name} ${spoken(it.texts[index])}" } +
+    listOf(Format.day(chart.dates[index])) + chart.series.mapNotNull { series -> series.texts[index]?.let { "${series.name} ${spoken(it)}" } } +
         chart.marks.filter { it.index == index }.map { it.name }
     ).joinToString(". ")
 
 @Composable
-private fun ReadoutLine(chart: Chart, date: String, texts: List<String>, bands: List<AqiBand?>, index: Int?, modifier: Modifier) = FlowRow(
+private fun ReadoutLine(chart: Chart, date: String, texts: List<String?>, bands: List<AqiBand?>, index: Int?, modifier: Modifier) = FlowRow(
     modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
 ) {
     val color = MaterialTheme.colorScheme.onSurface
     Text(date, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color)
-    chart.series.forEachIndexed { i, series -> SampleText("${series.name} ${texts[i]}", color, bands[i]) { SeriesSample(series.style) } }
+    chart.series.forEachIndexed { i, series -> texts[i]?.let { SampleText("${series.name} $it", color, bands[i]) { SeriesSample(series.style) } } }
     chart.marks.filter { it.index == index }.forEach { SampleText(it.name, color) { MarkSample(it.highest) } }
 }

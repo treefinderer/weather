@@ -3,6 +3,7 @@ package io.github.treefinderer.weather.ui
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
+import java.security.MessageDigest
 
 /** Welcome says and shows what `screen-landing` in the website's index.html does. */
 class WelcomeContentTest {
@@ -48,5 +49,14 @@ class WelcomeContentTest {
         val badged = WelcomeContent.FEATURES.filter { it.badge != null }
         assertEquals(listOf("Your cities", "From above", "Live view", "Email"), badged.map { it.eyebrow })
         assertEquals(setOf("On the website for now"), badged.map { it.badge }.toSet())
+    }
+
+    @Test
+    fun `the webcam drawing is a copy of the website's as it is now`() {
+        val hash = MessageDigest.getInstance("SHA-256").digest(File(System.getProperty("websiteWebcam")!!).readBytes()).joinToString("") { "%02x".format(it) }
+        assertEquals(
+            "assets/feature-webcam.svg changed. Bring res/drawable/feature_webcam.xml in step with it, then put the new hash here.",
+            "f3656b43ad0d89c69302768f5f8012a80eebafa301ce61814a8c6b627cdce95c", hash,
+        )
     }
 }

@@ -58,6 +58,9 @@ class HistoryViewModel(
     private val cityId: Long,
     private val saved: SavedStateHandle,
 ) : ViewModel() {
+    /** The user opened or closed a row of this period. */
+    private var rowsTouched = false
+
     private class Rows(val rows: HistoryRows, val range: DateRange)
 
     private val _ui = MutableStateFlow(
@@ -114,6 +117,7 @@ class HistoryViewModel(
         saved[PERIOD] = period.name
         saved[PAGE] = 0
         rows = null
+        rowsTouched = false
         _ui.update { HistoryUi(city = it.city, period = period, source = it.source, openSections = it.openSections) }
         load(refresh = false)
     }
@@ -135,8 +139,9 @@ class HistoryViewModel(
         openNewest()
     }
 
-    fun toggleDate(date: LocalDate) = _ui.update {
-        it.copy(openDates = if (date in it.openDates) it.openDates - date else it.openDates + date)
+    fun toggleDate(date: LocalDate) {
+        rowsTouched = true
+        _ui.update { it.copy(openDates = if (date in it.openDates) it.openDates - date else it.openDates + date) }
     }
 
     fun selectChartDate(id: SectionId, date: LocalDate?) = _ui.update { it.copy(chartDates = it.chartDates + (id to date)) }
@@ -181,14 +186,15 @@ class HistoryViewModel(
                 when (reply) {
                     is Loaded.Success -> {
                         loaded = true
-                        val first = rows == null
+                        val wasEmpty = _ui.value.content?.table.isNullOrEmpty()
                         val weather = reply.value.weather
                         partFailed = before != null && weather.lost(before)
-                        rows = Rows(reply.value.copy(weather = weather.keeping(before)), range)
+                        rows = Rows(reply.value.copy(weather = weather.keeping(before, range)), range)
                         // On a refresh the progress line runs until the last part is here.
                         _ui.update { it.copy(status = HistoryStatus.READY) }
                         redraw()
-                        if (first) openNewest()
+                        // The first rows can be air rows that arrive after an empty list of readings.
+                        if (wasEmpty && !rowsTouched) openNewest()
                     }
                     is Loaded.SessionEnded -> app.sessionEnded()
                     is Loaded.Gone -> end(HistoryStatus.GONE)
@@ -229,13 +235,23 @@ class HistoryViewModel(
         ui.copy(openDates = setOfNotNull(ui.content?.page(ui.page)?.firstOrNull()?.date))
     }
 
-    private fun <T> Part<T>.orEarlier(earlier: Part<T>): Part<T> =
-        if (earlier is Part.Ready && (this is Part.Loading || this is Part.Failed)) earlier else this
+    private fun <T> Part<T>.orEarlier(earlier: Part<T>, inRange: (T) -> T): Part<T> =
+        if (earlier is Part.Ready && (this is Part.Loading || this is Part.Failed)) Part.Ready(inRange(earlier.value)) else this
 
-    /** A refresh keeps the parts it had until newer ones arrive, and when those fail. */
-    private fun Weather.keeping(before: Weather?): Weather = if (before == null) this else Weather(
-        air.orEarlier(before.air), sea.orEarlier(before.sea), precipitation.orEarlier(before.precipitation), sunshine.orEarlier(before.sunshine),
-    )
+    /**
+     * A refresh keeps the parts it had until newer ones arrive, and when those fail. After midnight in the city the period
+     * has moved on, so rows outside [range] are left out.
+     */
+    private fun Weather.keeping(before: Weather?, range: DateRange): Weather {
+        if (before == null) return this
+        val dates = range.from..range.to
+        return Weather(
+            air = air.orEarlier(before.air) { kept -> kept.copy(rows = kept.rows.filter { it.date in dates }) },
+            sea = sea.orEarlier(before.sea) { kept -> kept.filter { it.date in dates } },
+            precipitation = precipitation.orEarlier(before.precipitation) { kept -> kept.filter { it.date in dates } },
+            sunshine = sunshine.orEarlier(before.sunshine) { kept -> kept.filter { it.date in dates } },
+        )
+    }
 
     /** Whether a part that [before] had couldn't be read again. */
     private fun Weather.lost(before: Weather): Boolean = listOf(

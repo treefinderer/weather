@@ -115,6 +115,7 @@ Spec 0019 changes only the emails.
 | Sunshine | `daily_sunshine`, `latest_sunshine` | `sunshine_s` |
 
 - History filters by city and inclusive dates and pages by 1,000, as for readings. Daylight needs no request: it is calculated from `lat`. Wind and humidity are already loaded.
+- **UV columns:** the website reads `air_quality` again without the UV and pollen columns if the server lacks them. The app doesn't, because the live schema has them.
 - **Rules:** `history.js` (`airTile`, `airChart`, `airCells`, `uvpSeries`, `uvpTile`, `uvpChart`, `seaTile`, `seaChart`, `precipTiles`, `precipChart`, `sunTiles`, `sunChart`, `windTile`, `humidityTile`, `readingChart`, `daylightChart`, `renderDaily`), `cities.js` (`airLine`, `uvpChip`, `seaLine`, `sunLine`, `entry`) and `common.js` (`aqi`, `uv`, `pollen`, `sunshine`, `daylight`).
 - **Table:** AQI and PM2.5 join each date's opened fields. Dates with only an air row are now listed, as on the website, and can be opened (0013 kept rows without readings closed).
 - **Demo:** fields `air`, `sea`, `sunshine` (cards) and `air`, `sea`, `precip`, `sunshine` (history). A missing or null field follows `showDemo` and `loadDemo`.
@@ -125,7 +126,7 @@ Spec 0019 changes only the emails.
 Owner, 2026-12-30: "i don't like the front page of app. it only shows login window. Make it look similar to web app with the screenshots"
 
 - **The app opens on Welcome when signed out,** not on Sign in. Wording, order and pictures are those of `screen-landing` in `index.html`: hero, the six feature sections, "How it works" and the closing section.
-- **Pictures** are the website's own files, `assets/shots/` and `assets/feature-webcam.svg`, packed into the app by the build from that folder, so there is one copy in the repo. They load without a connection. The website files don't change.
+- **Pictures** are the website's own files, `assets/shots/` and `assets/feature-webcam.svg`, packed into the app by the build from that folder, so there is one copy in the repo. They load without a connection. The website files don't change. The exception is the webcam drawing: Android can't draw SVG, so `res/drawable/feature_webcam.xml` is a converted copy, and a unit test fails when the SVG changes until the copy is reviewed.
 - **Honest about what the app has:** a section whose feature isn't in the app yet carries the badge "On the website for now". Each phase removes its badges: phase 4 Your cities, phase 5 From above and Live view, phase 6 Email.
 - **Buttons:** "Get started" opens the website until phase 4, with "Opens the website." under it. "Explore a demo account" opens the demo. "Sign in" opens the Sign in screen, which keeps its form and loses the demo button.
 - **Where it leads:** a stored session still opens Your cities, with no Welcome in between. Sign out and Exit demo return to Welcome. "Please sign in again." opens Sign in directly. Back on Sign in goes to Welcome; Back on Welcome leaves the app.

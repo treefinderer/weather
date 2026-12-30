@@ -7,6 +7,10 @@ import io.github.treefinderer.weather.Samples
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.model.CityList
+import io.github.treefinderer.weather.model.Slot
+import io.github.treefinderer.weather.model.SeaReading
+import io.github.treefinderer.weather.model.AirReading
+import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.DailySunshine
 import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Period
@@ -303,5 +307,65 @@ class HistoryViewModelTest {
         val lisbon = HistoryViewModel(app, Samples.lisbon.id, SavedStateHandle())
         assertEquals(setOf(SectionId.AIR), lisbon.ui.value.openSections)
         assertEquals(setOf(SectionId.AIR), history(app()).ui.value.openSections)
+    }
+
+    @Test
+    fun `after midnight, a kept part loses the day that left the period`() = test {
+        val first = today.minusDays(29)
+        val history = HistoryViewModel(app(), Samples.oslo.id, SavedStateHandle())
+        backend.account.onWeather = { request ->
+            val all = Samples.weather(request.from, request.to)
+            // The first day has the period's highest values.
+            flowOf(
+                all.copy(
+                    air = Part.Ready(AirPeriod(listOf(AirReading(Slot.DAY, first, 300.0, 9.0, 12.0, null, null, null), AirReading(Slot.DAY, today, 30.0, 3.0, 1.0, null, null, null)))),
+                    sea = Part.Ready(listOf(SeaReading(Slot.DAY, first, 25.0), SeaReading(Slot.DAY, today, 8.0))),
+                ),
+            )
+        }
+        advanceUntilIdle()
+        assertEquals("300 Extremely poor", history.ui.value.weather.getValue(SectionId.AIR).key)
+        assertEquals(first, history.ui.value.content!!.table.last().date)
+
+        now = now.plusSeconds(24 * 3600)
+        backend.account.onWeather = { flowOf(Weather(Part.Failed, Part.Failed, Part.Failed, Part.Failed)) }
+        history.refresh()
+        advanceUntilIdle()
+        val ui = history.ui.value
+        assertTrue(ui.refreshFailed)
+        assertEquals(first.plusDays(1), ui.content!!.table.last().date)
+        assertEquals("30 Fair", ui.weather.getValue(SectionId.AIR).key)
+        assertEquals("8°C", ui.weather.getValue(SectionId.SEA).key)
+    }
+
+    @Test
+    fun `the newest date opens when only later air rows bring one`() = test {
+        backend.account.onHistory = { Loaded.Success(emptyList()) }
+        backend.account.onWeather = { flow { delay(1_000); emit(Samples.weather(it.from, it.to)) } }
+        val history = HistoryViewModel(app(), Samples.oslo.id, SavedStateHandle())
+        testScheduler.advanceTimeBy(500)
+        assertTrue(history.ui.value.content!!.table.isEmpty())
+        assertEquals(emptySet<LocalDate>(), history.ui.value.openDates)
+        advanceUntilIdle()
+        assertEquals(setOf(today), history.ui.value.openDates)
+    }
+
+    @Test
+    fun `later parts leave the rows alone once the user opened or closed one`() = test {
+        val works = backend.account.onHistory
+        val history = history()
+        history.toggleDate(today)
+        assertEquals(emptySet<LocalDate>(), history.ui.value.openDates)
+        // The table empties, then fills again from air rows.
+        backend.account.onHistory = { Loaded.Success(emptyList()) }
+        backend.account.onWeather = { flow { emit(Weather(air = Part.Ready(AirPeriod(emptyList())))); delay(1_000); emit(Samples.weather(it.from, it.to)) } }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals(emptySet<LocalDate>(), history.ui.value.openDates)
+        // A new period starts afresh.
+        backend.account.onHistory = works
+        history.setPeriod(Period.WEEK)
+        advanceUntilIdle()
+        assertEquals(setOf(today), history.ui.value.openDates)
     }
 }

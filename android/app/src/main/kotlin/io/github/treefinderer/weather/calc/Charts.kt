@@ -8,12 +8,13 @@ enum class SeriesStyle { DAY, NIGHT, SEA_DAY, SEA_NIGHT, DAYLIGHT, SUNSHINE, UV,
 /**
  * One line or row of bars. [values] go with the chart's dates, in the user's unit, null where there is a gap. [texts] are
  * the values as the readout says them, and [bands] the air quality swatch beside each.
+ * A null text leaves the whole line out of the readout.
  */
 data class Series(
     val name: String,
     val style: SeriesStyle,
     val values: List<Double?>,
-    val texts: List<String>,
+    val texts: List<String?>,
     val bands: List<AqiBand?>? = null,
 )
 

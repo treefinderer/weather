@@ -133,7 +133,8 @@ class ParityTest {
         assertEquals("$where message", expected.string("message"), if (shown.id == SectionId.DAYLIGHT) shown.notes.single() else shown.message.orEmpty())
         assertEquals("$where spoken", expected.string("spoken"), shown.chart?.summary.orEmpty())
 
-        val missing = if (shown.id == SectionId.SUNSHINE || shown.id == SectionId.PRECIPITATION) "Not recorded" else NONE
+        // The website leaves out a line without a value. The app does too for daily totals, and says a dash elsewhere (design brief 0029).
+        val missing = if (shown.id == SectionId.SUNSHINE || shown.id == SectionId.PRECIPITATION) null else NONE
         val lines = expected["lines"].objects().map { line ->
             val texts = line.getValue("texts").jsonArray.map { if (it is JsonNull) missing else it.jsonPrimitive.content }
             Triple(line.string("label").removePrefix("Sea · "), numbers(line["values"]), texts)
@@ -145,7 +146,7 @@ class ParityTest {
             Triple(mark.name, at.mapIndexed { i, on -> if (on) chart.series[0].values[i] else null }, at.map { if (it) mark.name else NONE })
         }
         // Browser and phone calculate daylight within a billionth of an hour of each other, not to the last digit.
-        fun List<Triple<String, List<Double?>, List<String>>>.close() =
+        fun List<Triple<String, List<Double?>, List<String?>>>.close() =
             if (shown.id != SectionId.DAYLIGHT) this else map { line -> line.copy(second = line.second.map { it?.let { hours -> Math.round(hours * 1e9) / 1e9 } }) }
         assertEquals("$where lines", lines.close(), (series + marks).close())
     }

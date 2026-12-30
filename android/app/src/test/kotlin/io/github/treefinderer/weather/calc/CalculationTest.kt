@@ -15,6 +15,7 @@ import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.SourceChoice
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
+import io.github.treefinderer.weather.ui.readoutDescription
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -270,5 +271,15 @@ class CalculationTest {
         assertEquals(30, chart(1).dates.size)
         assertEquals(listOf("0.0 h", "Not recorded"), chart(1).series.single().texts.takeLast(2))
         assertEquals(listOf(today.minusDays(2), today.minusDays(1)), chart(2).recorded)
+    }
+
+    @Test
+    fun `a day without a snowfall value has no snow line, as on the website`() {
+        val days = listOf(DailyPrecipitation(today.minusDays(1), 1.0, null), DailyPrecipitation(today.minusDays(2), 2.0, 3.0))
+        val chart = content(week, weather = Weather(precipitation = Part.Ready(days))).section(SectionId.PRECIPITATION)!!.chart!!
+        assertEquals(
+            listOf("Dec 27. Precipitation 2 mm. Snowfall 3 cm", "Dec 28. Precipitation 1 mm", "Dec 29. Precipitation Not recorded"),
+            (4..6).map { readoutDescription(chart, it) },
+        )
     }
 }
