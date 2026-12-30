@@ -201,10 +201,8 @@ private fun GapDays(agreement: SourceAgreement, all: Boolean, onAll: () -> Unit,
                 CompositionLocalProvider(LocalRippleConfiguration provides NoFocusFill) {
                     OutlinedAction(
                         day.text, { onDay(day.date) },
-                        Modifier.place(places, Place.GapDay(day.date)).semantics {
-                            contentDescription = day.text.replace(" · ", ", ")
-                            onClick("show this day in the table", null)
-                        },
+                        Modifier.place(places, Place.GapDay(day.date)).semantics { onClick("show this day in the table", null) },
+                        spoken = day.text.replace(" · ", ", "),
                         icon = { GapSample() },
                     )
                 }

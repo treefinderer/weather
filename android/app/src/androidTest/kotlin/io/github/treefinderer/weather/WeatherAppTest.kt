@@ -819,7 +819,7 @@ class WeatherAppTest {
         compose.waitForIdle()
     }
 
-    private fun gapButton(date: LocalDate) = compose.onNode(hasContentDescription("${Format.day(date)}, ", substring = true) and hasClickAction() and hasText("°C", substring = true))
+    private fun gapButton(date: LocalDate) = compose.onNode(hasContentDescription("${Format.day(date)}, 5.0°C") and hasClickAction())
     private fun tableRow(date: LocalDate) = described("${Format.day(date)}. Day (12pm)")
     private fun scrolled() = compose.onNode(hasScrollAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 

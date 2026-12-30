@@ -132,7 +132,8 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
         Spacer(Modifier.height(12.dp))
         if (fit == Fit.STACKED) SourceRadios(ui.source, actions::setSource) else SourceSegments(ui.source, actions::setSource)
         if (ui.choices.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
+            // The field has 8dp over its edge for its label.
+            Spacer(Modifier.height(4.dp))
             Choice(
                 "Compare with", ui.choices.find { it.id == ui.comparisonId }?.place ?: "None",
                 listOf("None" to { actions.setComparison(null) }) + ui.choices.map { it.place to { actions.setComparison(it.id) } },

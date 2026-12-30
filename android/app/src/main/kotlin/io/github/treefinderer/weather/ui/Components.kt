@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -174,6 +175,7 @@ fun OutlinedAction(
     enabled: Boolean = true,
     /** Over the page's content, so it needs a fill and a shadow. */
     pinned: Boolean = false,
+    spoken: String = text,
     icon: (@Composable () -> Unit)? = null,
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -192,7 +194,7 @@ fun OutlinedAction(
             icon()
             Spacer(Modifier.width(8.dp))
         }
-        ButtonText(text)
+        ButtonText(text, if (spoken == text) Modifier else Modifier.clearAndSetSemantics { contentDescription = spoken })
     }
 }
 
@@ -208,7 +210,7 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 }
 
 @Composable
-private fun ButtonText(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+private fun ButtonText(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
 
 /** A shadow in light, a hairline edge in dark. */
 @Composable
