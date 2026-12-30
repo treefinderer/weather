@@ -1,0 +1,52 @@
+package io.github.treefinderer.weather.calc
+
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/** Round temperature gridlines covering every value: 4 to 6 of them, lowest first. */
+fun temperatureTicks(values: List<Double>): List<Int> {
+    if (values.isEmpty()) return emptyList()
+    var low = values.min()
+    var high = values.max()
+    if (low == high) {
+        low -= 2
+        high += 2
+    }
+    // 50 is only for a year of extremes in °F.
+    for (step in listOf(1, 2, 5, 10, 20, 50)) {
+        var first = floor(low / step).toInt()
+        var last = ceil(high / step).toInt()
+        if (last - first > 5) continue
+        // Too few lines: add one on the side where the values come closest to the edge.
+        while (last - first < 3) if (high / step - last > first - low / step) last++ else first--
+        return (first..last).map { it * step }
+    }
+    return listOf(floor(low).toInt(), ceil(high).toInt())
+}
+
+/** A date label's index and where its text starts. */
+data class DateLabel(val index: Int, val left: Float)
+
+/**
+ * Which dates to name under the chart: always the first and the last, and between them as many evenly spaced ones as
+ * fit with [gap] between texts. [x] is a date's centre, [widths] each date's text width, and texts stay within 0..[right].
+ */
+fun dateLabels(widths: List<Float>, x: (Int) -> Float, right: Float, gap: Float, most: Int = 7): List<DateLabel> {
+    val last = widths.lastIndex
+    if (last < 0) return emptyList()
+    if (last == 0) return listOf(DateLabel(0, 0f))
+    for (count in minOf(most, widths.size) downTo 3) {
+        val labels = (0 until count).map { i ->
+            val index = (i.toDouble() * last / (count - 1)).roundToInt()
+            val left = when (index) {
+                0 -> 0f
+                last -> right - widths[last]
+                else -> x(index) - widths[index] / 2
+            }
+            DateLabel(index, left)
+        }
+        if (labels.zipWithNext().all { (a, b) -> a.left + widths[a.index] + gap <= b.left }) return labels
+    }
+    return listOf(DateLabel(0, 0f), DateLabel(last, right - widths[last]))
+}
