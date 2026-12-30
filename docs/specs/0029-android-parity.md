@@ -22,7 +22,6 @@ The Android app does everything a visitor, a demo visitor or a signed-in user ca
 
 | What | Why |
 |---|---|
-| Landing page | It sells the site to visitors; the app opens on Sign in |
 | Setting a new password from a reset email | Owner decision, 2026-11-08 |
 | Email confirmation and unsubscribe links | They arrive by email and must work without the app |
 | Links to a city's History, including those in digest emails | They keep opening the website. App links would need a verification file at the domain root, outside this repo |
@@ -48,6 +47,7 @@ Taken from the code on this branch and `CHANGELOG.md`. "Done" is spec 0013.
 | City card: day and night readings from each source | 0002 | 1 |
 | History: "Average of the sources available for each reading." by the temperature chart | 0003 | 1 |
 | Credits: Copernicus air quality and marine data | 0015, 0022 | 1 |
+| Welcome page: the website's front page, with its screenshots | 0005, 0011, 0014 | 1 |
 | Custom date range | 0003 | 2 |
 | Weekly or monthly averages chart | 0003 | 2 |
 | Compare with a second city, on every chart and tile that supports it; Difference tile | 0018, 0020, 0023, 0024, 0027 | 2 |
@@ -68,12 +68,12 @@ Taken from the code on this branch and `CHANGELOG.md`. "Done" is spec 0013.
 | Range alerts: list, add, delete | 0004 | 6 |
 | Chat assistant with its daily limit | 0012 | 6 |
 
-Specs 0011 and 0014 are landing page only. Spec 0019 changes only the emails.
+Spec 0019 changes only the emails.
 
 ## Rules for every phase
 
 - **The website's code wins.** The files named below define calculations, wording, limits and empty messages. If this spec or a web spec differs from them, follow the code and correct the spec.
-- **Order:** 0013 merges first. Each phase then has its own branch from `main` (`feature/0029-1-weather-data` and so on), review, QA, installable APK and owner phone check, and merges before the next starts. The APK installs over the previous one and keeps the sign-in.
+- **Order:** each phase has its own branch from `main` (phase 1: from the 0013 branch, see the owner decision) (`feature/0029-1-weather-data` and so on), review, QA, installable APK and owner phone check, and merges before the next starts. The APK installs over the previous one and keeps the sign-in.
 - **Reads fail softly.** Optional data never blocks cities or readings. A failed part shows its own website message, or nothing where the website shows nothing. Refresh tries it again.
 - **Late replies** for an earlier city, period, comparison or account are ignored.
 - **Demo** stays read-only and uses only `GET /functions/v1/demo`. Its replies already carry everything phases 1 to 3 and 5 need, so no function changes. It shows no search, Remove, Settings or chat.
@@ -119,6 +119,17 @@ Specs 0011 and 0014 are landing page only. Spec 0019 changes only the emails.
 - **Table:** AQI and PM2.5 join each date's opened fields. Dates with only an air row are now listed, as on the website, and can be opened (0013 kept rows without readings closed).
 - **Demo:** fields `air`, `sea`, `sunshine` (cards) and `air`, `sea`, `precip`, `sunshine` (history). A missing or null field follows `showDemo` and `loadDemo`.
 - **Chart component:** built here to take a second city's lines, so phase 2 doesn't rebuild it.
+
+### Welcome page (added and approved by the owner, 2026-12-30)
+
+Owner, 2026-12-30: "i don't like the front page of app. it only shows login window. Make it look similar to web app with the screenshots"
+
+- **The app opens on Welcome when signed out,** not on Sign in. Wording, order and pictures are those of `screen-landing` in `index.html`: hero, the six feature sections, "How it works" and the closing section.
+- **Pictures** are the website's own files, `assets/shots/` and `assets/feature-webcam.svg`, packed into the app by the build from that folder, so there is one copy in the repo. They load without a connection. The website files don't change.
+- **Honest about what the app has:** a section whose feature isn't in the app yet carries the badge "On the website for now". Each phase removes its badges: phase 4 Your cities, phase 5 From above and Live view, phase 6 Email.
+- **Buttons:** "Get started" opens the website until phase 4, with "Opens the website." under it. "Explore a demo account" opens the demo. "Sign in" opens the Sign in screen, which keeps its form and loses the demo button.
+- **Where it leads:** a stored session still opens Your cities, with no Welcome in between. Sign out and Exit demo return to Welcome. "Please sign in again." opens Sign in directly. Back on Sign in goes to Welcome; Back on Welcome leaves the app.
+- **Check:** UI tests cover these routes, both button targets, the badges and spoken picture descriptions. Screenshots match the brief in light, dark and 320dp at 200% font.
 
 ## Phase 2: ranges and comparing (medium)
 
@@ -214,4 +225,4 @@ By phase:
 
 All six phases and the design brief approved, in this order. Satellite pictures on city cards sit behind "Show details". New web specs carry one line, "Android: same / later / not needed".
 
-Spec 0013 still merges first, once the owner confirms its phone check.
+The welcome page was approved the same day. Phase 1 is built on top of the unmerged 0013 branch, and the owner checks both on the phone together. Nothing merges to `main` before the owner confirms both checks. From phase 2, each phase starts from `main`.

@@ -284,6 +284,21 @@ Empty and failed messages are the website's: "No air quality index recorded for 
 
 Add the website's two paragraphs, "Air quality from Open-Meteo (CC BY 4.0), using Copernicus Atmosphere Monitoring Service data." and "Sea temperature from Open-Meteo Marine (CC BY 4.0), generated using E.U. Copernicus Marine Service information.", and link rows "Copernicus Atmosphere Monitoring Service" and "E.U. Copernicus Marine Service".
 
+### Welcome (added 2026-12-30)
+
+The website's front page at phone width, in native parts. One vertical scroll.
+
+- **Top bar:** logo and "Weather Insights" left, text button "Sign in" right, always visible. In Stacked, the wordmark hides as in 0013.
+- **Hero,** on `surface`, centred: "Weather, remembered." (40 / 44sp, 700, may wrap), the website's sentence (`bodyLarge`, muted), filled "Get started" with "Opens the website." under it (`bodySmall`, muted), outlined "Explore a demo account", then the hero picture. A demo error shows under its button.
+- **Feature sections,** alternating `background` and `surface` bands, 40dp above and below: picture, 20dp, eyebrow (`labelLarge`, `primary`), title (26 / 32sp, 700), text (`bodyLarge`, muted), credit links where the website has them, badge. All centred, as on the website.
+- **Pictures:** full content width at their own shape (hero 15:8, others 4:3), 18dp corners, 1dp `outlineVariant` edge in dark. They keep their colours in dark mode. TalkBack reads the website's alt text; the webcam drawing is silent.
+- **Badge:** "On the website for now", `bodySmall` 500, `onSurface` on `surfaceVariant`, fully round. The Email section shows this one badge until phase 6, then the website's.
+- **How it works** has the website's three numbered steps, one under another. **Closing:** logo, title, text, filled "Get started", text buttons "Sign in" and "About".
+- **Wide:** picture and text side by side. No parallax, fades or moving pictures.
+- **Headings** for TalkBack: hero title, each section title, "How it works", closing title.
+- **Sign in** keeps its form, gains a Back arrow, and loses the demo button and About.
+- **New wording:** "Opens the website.", "On the website for now".
+
 ## 5. Phase 2: ranges and comparing
 
 - **Custom range:** a fifth Period option. Choosing it opens, under Period, the label "Custom range (local dates)", read-only fields "From" and "To" side by side (Stacked: one above the other) and an outlined "Apply". A field opens the system date picker, with days after today in the city disabled. The website's four messages show above Apply in the error style, and the old content stays until Apply succeeds. After that, Period reads "Custom range" and the fields stay.
