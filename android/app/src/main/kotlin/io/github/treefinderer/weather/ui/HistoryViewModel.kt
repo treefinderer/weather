@@ -166,6 +166,7 @@ class HistoryViewModel(
         otherJob?.cancel()
         rows = null
         other = Part.Loading
+        clearMark()
         _ui.update { it.copy(comparison = null, status = status, refreshing = false, refreshFailed = false, content = null) }
     }
 
@@ -222,7 +223,6 @@ class HistoryViewModel(
     fun setComparison(id: Long?) {
         // Choosing a city that failed tries it again.
         if (id == otherId && other !is Part.Failed) return
-        clearMark()
         changeOther(id, null)
     }
 
@@ -232,6 +232,7 @@ class HistoryViewModel(
         otherId = id
         saved[COMPARE] = id
         other = Part.Loading
+        clearMark()
         _ui.update { it.copy(comparisonId = id, comparisonEnded = ended) }
         loadOther()
         redraw()

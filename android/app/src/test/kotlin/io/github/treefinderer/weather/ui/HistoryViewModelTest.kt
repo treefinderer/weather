@@ -641,6 +641,50 @@ class HistoryViewModelTest {
         gone("period") { history.setPeriod(Period.WEEK) }
     }
 
+    private fun HistoryViewModel.assertNoMark() {
+        assertNull(ui.value.marked)
+        assertNull(ui.value.wayBack)
+    }
+
+    @Test
+    fun `the mark and the way back go when the city leaves the list`() = test {
+        val history = withFarDay()
+        history.showDay(SectionId.AGREEMENT, far, 0f)
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.drop(1))) }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals(HistoryStatus.GONE, history.ui.value.status)
+        history.assertNoMark()
+    }
+
+    @Test
+    fun `the mark and the way back go when the second city leaves the list`() = test {
+        val history = withFarDay()
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        history.showDay(SectionId.AGREEMENT, far, 0f)
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.filter { it.city.id != lisbon })) }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals(HistoryStatus.READY, history.ui.value.status)
+        assertNull(history.ui.value.comparisonId)
+        history.assertNoMark()
+    }
+
+    @Test
+    fun `the mark and the way back go when the demo no longer has the second city`() = test {
+        val history = withFarDay()
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        history.showDay(SectionId.AGREEMENT, far, 0f)
+        val before = backend.account.onHistory
+        backend.account.onHistory = { if (it.cityId == lisbon) Loaded.Gone else before(it) }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals("Couldn't load Lisbon's readings.", history.ui.value.comparisonMessage)
+        history.assertNoMark()
+    }
+
     @Test
     fun `the averages and the source agreement keep their picked dates over a redraw`() = test {
         val history = withFarDay()
