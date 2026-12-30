@@ -1,4 +1,7 @@
 <resources>
     <!-- The page colour (ui/Theme.kt), for the window before Compose draws. -->
     <color name="page">#F5F5F7</color>
+    <!-- The system's date picker. -->
+    <color name="accent">#0066CC</color>
+    <color name="date_header">#0071E3</color>
 </resources>

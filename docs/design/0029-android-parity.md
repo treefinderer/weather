@@ -304,7 +304,7 @@ The website's front page at phone width, in native parts. One vertical scroll.
 - **Custom range:** a fifth Period option. Choosing it opens, under Period, the label "Custom range (local dates)", read-only fields "From" and "To" side by side (Stacked: one above the other) and an outlined "Apply". A field opens the system date picker, with days after today in the city disabled. The website's four messages show above Apply in the error style, and the old content stays until Apply succeeds. After that, Period reads "Custom range" and the fields stay.
 - **Compare with:** a dropdown under Source, "None" first, then full city names. Under it in `bodySmall`: "Loading Oslo…", "No readings for Oslo in this period." or, in `error`, "Couldn't load Oslo's readings.". The three owner's rows still start on the first screen of a 360 × 800dp phone.
 - **Difference:** a fifth tile, full width under the four, with a `chartCompare` sample and the website's text ("Oslo 1.4°C warmer"). It wraps.
-- **Closed rows** keep showing the main city only. Facts add the website's compare line under the value: "Oslo 12.3 mm · 5 of 6 days".
+- **Closed rows** keep showing the main city only. Sunshine and Rain and snow add the website's compare line directly under the caption, closed and open, and in the row's spoken text: "Oslo 12.3 mm · 5 of 6 days".
 
 **Comparing without colour.** The plot label or line sample always names the city or slot in words.
 
@@ -316,10 +316,10 @@ The website's front page at phone width, in native parts. One vertical scroll.
 | Rain and snow | One plot per city with the same scale, main city first, each labelled "Oslo · Precipitation, mm". Snow the same way. The second city's bars are `chartCompare` |
 | Sea, averages, source agreement | Not compared, as on the website |
 
-Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "Oslo · Day (12pm)".
+Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "Oslo · Day (12pm)", and on Sunshine "Oslo · Sunshine", as in the website's tooltip (its legend says only "Oslo"). A plot that has both a slot and a unit joins them: "Day (12pm), km/h". Two cities with the same name get their country or region, as on the website, and a second city's daylight shows before its readings arrive, because it needs only its latitude.
 
-- **Averages:** a section "Weekly averages" or "Monthly averages", only for periods over 31 days. Caption "Day and night temperature", no key number. The same lines as the temperature chart, markers always shown, and labels as the website's ("Week of Oct 5").
-- **Source agreement:** key number "Average gap", caption "Average gap · 2 days over 3°C". Open: the website's hint; facts Largest gap and Warmer source; legend; one plot with a 1.5dp `chartText` line at 0, axis "+2°" and "−2°"; and 12dp `chartGap` diamonds with a card-colour ring on large days. Then "Days over 3°C" (a heading) and a wrapping row of outlined 48dp buttons, "◆ Oct 24 · 3.6°C", the 10 newest, then "Show all 14". Each has the TalkBack hint "Shows this day in the table". Tapping the chart only selects a date; the buttons jump, so a tap never throws you down the page.
+- **Averages:** a section "Weekly averages" or "Monthly averages", only for periods over 31 days. Caption "Day and night temperature", no key number. The same lines as the temperature chart, markers always shown, labels as the website's ("Week of Oct 5"), and the readout "12.3°C".
+- **Source agreement:** key number "Average gap", caption "Average gap · 2 days over 3°C", or "Average gap · No day over 3°C". Open: the website's hint; facts Largest gap and Warmer source; legend; one plot with a 1.5dp `chartText` line at 0, axis "+2°" and "−2°"; and 12dp `chartGap` diamonds with a card-colour ring on large days. Then "Days over 3°C" (a heading) and a wrapping row of outlined 48dp buttons, "◆ Oct 24 · 3.6°C", the 10 newest, then "Show all 14". Each has the TalkBack hint "Double-tap to show this day in the table". The readout doesn't name the diamond: the website's tooltip leaves it out too. Tapping the chart only selects a date; the buttons jump, so a tap never throws you down the page.
 - No large day, or no paired reading: the website's two messages.
 
 ## 6. Phase 3: story, good days and the game
@@ -461,7 +461,7 @@ Every phase: light and dark at 360dp / 100%, 320dp / 200%, and landscape; a grey
 Approving the brief approves these. Everything else is the website's text, sometimes with its label and date joined by " · ".
 
 - **Phase 1:** "Jump to", "Period and source", "Sun and air", "Temperature" (as a group name), "Rain, wind and sea", "Loading…", "Peak" (short for "Air quality peak" and "UV and pollen peak"), "Show details", "Hide details", and "Air quality" as a section name.
-- **Phase 2:** "Back to Source agreement" (and each other section's name).
+- **Phase 2:** "Back to Source agreement" (and each other section's name), the date fields' "Nov 30, 2026" and, for TalkBack only, "choose a date" and "show this day in the table".
 - **Phase 3:** "Explore", "Show Dec 24 in the table", "Good running days" (and the other activities), "12 of 28", "3 of 12", "Previous good day", "Next good day".
 - **Phase 4:** "Remove Oslo?", "Its range alerts are deleted too. You can add the city again later.", "Cancel", "Removing…", "Signed in as", "Show password", "Hide password", "The link opens the website, where you choose a new password.", "The connection was lost. Checking whether that worked…", "Couldn't check whether that worked. Try again when you're online.", "Your account may already exist. Check your email before you try again.", "Your password may have changed. Try both the next time you sign in."
 - **Phase 5:** "Show picture".

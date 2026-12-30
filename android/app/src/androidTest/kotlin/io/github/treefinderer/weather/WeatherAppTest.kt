@@ -12,6 +12,7 @@ import android.graphics.BitmapFactory
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
+import android.widget.DatePicker
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.Role
@@ -54,6 +55,13 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.UiController
+import androidx.test.espresso.ViewAction
+import androidx.test.espresso.action.ViewActions
+import androidx.test.espresso.matcher.RootMatchers
+import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
+import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.treefinderer.weather.calc.Format
@@ -79,9 +87,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
-/** The screens on a device, with made-up data (spec 0013, criteria 9 and 11, and spec 0029, phase 1). */
+/** The screens on a device, with made-up data (spec 0013, criteria 9 and 11, and spec 0029, phases 1 and 2). */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class WeatherAppTest {
@@ -355,8 +365,11 @@ class WeatherAppTest {
     fun theFirstTimeOnlyTemperatureIsOpenAndTheOthersShowTheirNumbers() {
         start()
         openOslo()
-        SectionId.entries.forEach { row(it.title).assertExists() }
-        assertEquals(listOf("Day and night temperature"), SectionId.entries.map { it.title }.filter { row(it).state() == "Expanded" })
+        // Averages are only for periods over 31 days.
+        val shown = SectionId.entries.filter { it != SectionId.AVERAGES }.map { it.title }
+        shown.forEach { row(it).assertExists() }
+        row("Weekly averages").assertDoesNotExist()
+        assertEquals(listOf("Day and night temperature"), shown.filter { row(it).state() == "Expanded" })
         listOf("Sun and air", "Temperature", "Rain, wind and sea").forEach { compose.onNode(hasText(it) and isHeading()).assertExists() }
         assertTrue(row("Daylight").spoken().matches(Regex("Daylight\\. \\dh \\d\\dm\\. Dec 29, .+ since Dec 28")))
         assertTrue(row("Sunshine").spoken().matches(Regex("Sunshine\\. [\\d.]+ h\\. Sunshine total, \\d+ of 29 days recorded")))
@@ -442,7 +455,30 @@ class WeatherAppTest {
 
     /** TalkBack follows its own focus, not the keyboard's. What TalkBack itself does when a window closes needs a check by hand. */
     @Test
-    fun aJumpAndANewPageMoveTheScreenReader() {
+    fun aJumpAndANewPageMoveTheScreenReader() = withTouchExploration {
+        start()
+        openOslo()
+        val places = listOf(
+            "Air quality" to row("Air quality"), "Daily readings" to text("Daily readings"),
+            "Period and source" to compose.onNode(hasText("Period") and hasClickAction()), "Humidity" to row("Humidity"),
+        )
+        places.forEach { (name, element) ->
+            button("Jump to").performClick()
+            sheetRow(name).performScrollTo().performClick()
+            assertReaderOn(name, element)
+        }
+        choosePeriod("Last 90 days")
+        listOf("Older", "Newer").forEach {
+            button(it).performScrollTo().performClick()
+            assertReaderOn("Daily readings after $it", text("Daily readings"))
+            // Away again, so the next one has to move it.
+            button("Jump to").performClick()
+            sheetRow("Daylight").performScrollTo().performClick()
+            assertReaderOn("Daylight", row("Daylight"))
+        }
+    }
+
+    private fun withTouchExploration(body: () -> Unit) {
         val automation = instrumentation.uiAutomation
         val before = automation.serviceInfo.flags
         fun touchExploration(on: Boolean) {
@@ -452,26 +488,7 @@ class WeatherAppTest {
         }
         touchExploration(true)
         try {
-            start()
-            openOslo()
-            val places = listOf(
-                "Air quality" to row("Air quality"), "Daily readings" to text("Daily readings"),
-                "Period and source" to compose.onNode(hasText("Period") and hasClickAction()), "Humidity" to row("Humidity"),
-            )
-            places.forEach { (name, element) ->
-                button("Jump to").performClick()
-                sheetRow(name).performScrollTo().performClick()
-                assertReaderOn(name, element)
-            }
-            choosePeriod("Last 90 days")
-            listOf("Older", "Newer").forEach {
-                button(it).performScrollTo().performClick()
-                assertReaderOn("Daily readings after $it", text("Daily readings"))
-                // Away again, so the next one has to move it.
-                button("Jump to").performClick()
-                sheetRow("Daylight").performScrollTo().performClick()
-                assertReaderOn("Daylight", row("Daylight"))
-            }
+            body()
         } finally {
             touchExploration(false)
         }
@@ -783,6 +800,208 @@ class WeatherAppTest {
     private fun passwordField() =
         compose.onNode(hasSetTextAction() and hasText("Password")).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
+    // --- Ranges and comparing (spec 0029, phase 2) ---
+
+    private val far = today.minusDays(40)
+
+    /** Lisbon is 3°C warmer than Oslo, and Oslo's sources are far apart on 12 days, one of them on the table's second page. */
+    private fun withGapsAndWarmLisbon() {
+        val gaps = (0L..10L).map { today.minusDays(it) }.toSet() + far
+        backend.account.onHistory = { request ->
+            val rows = Samples.readings(request.from, request.to)
+            Loaded.Success(if (request.cityId == Samples.lisbon.id) rows.map { it.copy(temperatureC = it.temperatureC!! + 3) } else Samples.withGaps(rows, gaps))
+        }
+    }
+
+    private fun compare(city: String) {
+        compose.onNode(hasText("Compare with") and hasClickAction()).performScrollTo().performClick()
+        button(city).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun gapButton(date: LocalDate) = compose.onNode(hasContentDescription("${Format.day(date)}, ", substring = true) and hasClickAction() and hasText("°C", substring = true))
+    private fun tableRow(date: LocalDate) = described("${Format.day(date)}. Day (12pm)")
+    private fun scrolled() = compose.onNode(hasScrollAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+    @Test
+    fun aCustomRangeIsPickedCheckedAndApplied() {
+        start()
+        openOslo()
+        text("Custom range (local dates)").assertDoesNotExist()
+        choosePeriod("Custom range")
+        compose.onNodeWithContentDescription("From, Nov 30, 2026").performScrollTo().performClick()
+        pickDate(LocalDate.of(2026, 12, 29))
+        compose.onNodeWithContentDescription("To, Dec 29, 2026").performClick()
+        pickDate(LocalDate.of(2026, 12, 28))
+        button("Apply").performScrollTo().performClick()
+        text("The start date must be on or before the end date.").assertIsDisplayed()
+        text("Days 1–30 of 30").assertExists()
+        compose.onNodeWithContentDescription("From, Dec 29, 2026").performScrollTo().performClick()
+        pickDate(LocalDate.of(2025, 11, 1))
+        button("Apply").performClick()
+        text("Choose a range of at most 366 days.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("From, Nov 1, 2025").performScrollTo().performClick()
+        pickDate(LocalDate.of(2026, 11, 20))
+        button("Apply").performClick()
+        text("Choose a range of at most 366 days.").assertDoesNotExist()
+        text("Days 1–31 of 39").assertExists()
+        text("Custom range").assertExists()
+        row("Weekly averages").performScrollTo().performClick()
+        described("Weekly average temperature, Nov 20 to Dec 28, Average.").performScrollTo().assertIsDisplayed()
+
+        activity.recreate()
+        compose.onNodeWithContentDescription("From, Nov 20, 2026").assertExists()
+        text("Days 1–31 of 39").assertExists()
+        choosePeriod("Last 7 days")
+        text("Custom range (local dates)").assertDoesNotExist()
+        text("Days 1–7 of 7").assertExists()
+    }
+
+    /** Sets the system's date picker, which allows nothing after today in the city, and closes it. */
+    private fun pickDate(date: LocalDate) {
+        compose.waitForIdle()
+        onView(isAssignableFrom(DatePicker::class.java)).inRoot(RootMatchers.isDialog()).perform(object : ViewAction {
+            override fun getConstraints() = isAssignableFrom(DatePicker::class.java)
+            override fun getDescription() = "pick $date"
+            override fun perform(controller: UiController, view: View) {
+                val picker = view as DatePicker
+                assertEquals(today, Instant.ofEpochMilli(picker.maxDate).atZone(ZoneId.systemDefault()).toLocalDate())
+                picker.updateDate(date.year, date.monthValue - 1, date.dayOfMonth)
+                controller.loopMainThreadUntilIdle()
+            }
+        })
+        onView(withId(android.R.id.button1)).inRoot(RootMatchers.isDialog()).perform(ViewActions.click())
+        // The dialog ran on the real clock. On the test's own, the next click on the same field would come too soon to count.
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun comparingAddsTheSecondCityEverywhereAndNoneRemovesIt() {
+        withGapsAndWarmLisbon()
+        start()
+        openOslo()
+        compare("Lisbon, Portugal")
+        described("Difference, Lisbon ").performScrollTo().assertIsDisplayed()
+        assertTrue(row("Sunshine").spoken().matches(Regex("Sunshine\\. .* h\\. Sunshine total, .* recorded\\. Lisbon [\\d.]+ h, \\d+ of 29 days")))
+        assertTrue(row("Rain and snow").spoken().contains(". Lisbon "))
+        assertFalse(row("Wind").spoken().contains("Lisbon"))
+        text("Compare with").assertExists()
+        val others = listOf("Daylight", "Sunshine", "Air quality", "UV and pollen", "Rain and snow", "Wind", "Humidity")
+        others.forEach { row(it).performScrollTo().performClick() }
+        val charts = listOf("Daylight: ", "Sunshine, ", "European AQI, ", "UV and pollen, ", "Day and night temperature, ", "Rain and snow, ", "Wind, ", "Humidity, ")
+        fun chartOf(name: String) = compose.onNode(hasContentDescription(name, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+        charts.forEach { assertTrue(it, chartOf(it).performScrollTo().assertIsDisplayed().spoken().contains("Lisbon: ")) }
+        // The readout names each city, on a real canvas with both.
+        chart().performScrollTo().performTouchInput { click(centerRight.copy(x = right - 8)) }
+        described("Dec 29. Oslo · Day (12pm) ").assertExists()
+        choosePeriod("Last 12 months")
+        charts.forEach { chartOf(it).performScrollTo().assertIsDisplayed() }
+
+        compare("None")
+        described("Difference").assertDoesNotExist()
+        assertFalse(row("Sunshine").spoken().contains("Lisbon"))
+    }
+
+    @Test
+    fun theDemoEndsAComparisonWithACityItDoesNotHave() {
+        backend.demo.onHistory = { if (it.cityId == Samples.lisbon.id) Loaded.Gone else Loaded.Success(Samples.readings(it.from, it.to)) }
+        start(signedIn = false)
+        button("Explore a demo account").performScrollTo().performClick()
+        openOslo()
+        compare("Lisbon, Portugal")
+        text("Couldn't load Lisbon's readings.").performScrollTo().assertIsDisplayed()
+        text("None").assertExists()
+        described("Difference").assertDoesNotExist()
+        text("Daily readings").assertExists()
+    }
+
+    @Test
+    fun oneCityHasNothingToCompareWith() {
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.take(1))) }
+        start()
+        openOslo()
+        text("Compare with").assertDoesNotExist()
+    }
+
+    private fun openAgreement() {
+        withGapsAndWarmLisbon()
+        start()
+        openOslo()
+        choosePeriod("Last 90 days")
+        row("Source agreement").performScrollTo().performClick()
+        text("Days over 3°C").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aLargeGapDayOpensItsRowOnAnotherPageAndBackReturns() {
+        openAgreement()
+        gapButton(far).assertDoesNotExist()
+        button("Show all 12").performScrollTo().performClick()
+        button("Show all 12").assertDoesNotExist()
+        compose.waitForIdle()
+        // The day that took the button's place.
+        gapButton(today.minusDays(10)).assertIsFocused()
+        gapButton(far).performScrollTo()
+        listOf<() -> Unit>({ button("Back to Source agreement").performClick() }, ::pressBack).forEach { goBack ->
+            val before = scrolled()
+            gapButton(far).performClick()
+            compose.waitForIdle()
+            text("Days 32–62 of 90").assertExists()
+            assertEquals("Expanded", tableRow(far).assertIsDisplayed().assertIsFocused().state())
+            button("Back to Source agreement").assertIsDisplayed()
+            goBack()
+            compose.waitForIdle()
+            gapButton(far).assertIsDisplayed().assertIsFocused()
+            assertEquals(before, scrolled(), 2f)
+            button("Back to Source agreement").assertDoesNotExist()
+            text("Days 32–62 of 90").assertExists()
+        }
+        // The next Back leaves.
+        pressBack()
+        text("Your cities").assertIsDisplayed()
+    }
+
+    @Test
+    fun theWayBackGoesWithANewPageOrAnotherJumpAndOutlivesATurn() {
+        openAgreement()
+        fun open() {
+            gapButton(today.minusDays(3)).performScrollTo().performClick()
+            button("Back to Source agreement").assertIsDisplayed()
+        }
+        open()
+        turn(landscape = true)
+        button("Back to Source agreement").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        gapButton(today.minusDays(3)).assertIsDisplayed().assertIsFocused()
+        turn(landscape = false)
+        open()
+        button("Older").performScrollTo().performClick()
+        button("Back to Source agreement").assertDoesNotExist()
+        open()
+        button("Jump to").performClick()
+        sheetRow("Weekly averages").assertExists()
+        sheetRow("Humidity").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        button("Back to Source agreement").assertDoesNotExist()
+        // It would hide the end of the page.
+        open()
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+        val end = button("Older").getUnclippedBoundsInRoot().bottom
+        assertTrue(end <= button("Back to Source agreement").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun theTableJumpAndTheWayBackMoveTheScreenReader() = withTouchExploration {
+        openAgreement()
+        val day = today.minusDays(9)
+        gapButton(day).performScrollTo().performClick()
+        assertReaderOn("the marked row", tableRow(day))
+        button("Back to Source agreement").performClick()
+        assertReaderOn("the day's button", gapButton(day))
+    }
+
     // --- Every screen ---
 
     @Test
@@ -826,7 +1045,10 @@ class WeatherAppTest {
         described("details, Oslo").performScrollTo().performClick()
         assertAllStops("Your cities")
         compose.onNode(hasText("Oslo, Oslo, Norway") and hasClickAction()).performScrollTo().performClick()
-        SectionId.entries.forEach { if (row(it.title).state() == "Collapsed") row(it.title).performScrollTo().performClick() }
+        choosePeriod("Last 90 days")
+        compare("Lisbon, Portugal")
+        choosePeriod("Custom range")
+        (SectionId.entries.map { it.title } - "Averages" + "Weekly averages").forEach { if (row(it).state() == "Collapsed") row(it).performScrollTo().performClick() }
         assertAllStops("History")
         button("Jump to").performClick()
         assertAllStops("Jump to")

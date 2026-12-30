@@ -98,7 +98,7 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
 
     /** [above], or as near to it as keeps all of [place] on the screen, which can have been turned since. */
     private fun onScreen(place: Place, above: Float): Float =
-        above.coerceAtMost(scroll.viewportSize - (coordinates[place]?.size?.height ?: 0) - gap).coerceAtLeast(minOf(above, gap))
+        above.coerceAtMost((scroll.viewportSize - (coordinates[place]?.size?.height ?: 0)).toFloat()).coerceAtLeast(minOf(above, gap))
 
     /**
      * What is at the top of the screen: the last place above it, as its number in [Place.ALL], how far the page is past

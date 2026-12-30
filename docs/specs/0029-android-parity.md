@@ -139,6 +139,7 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 - **Phone:** tapping a large-gap mark on the chart selects that date; the buttons below it jump to the table. The system date picker replaces the date fields, limited to today in the city. The website's four range messages still apply. "Compare with" is hidden with fewer than two cities.
 - **Jump to a date:** opens the right table page, opens and marks the row, and moves TalkBack focus to it. Back returns to the card.
 - **Demo:** a compared city is a second `demo` history request. A 404 ends the comparison.
+- **Difference from the website:** signed in, when the second city's readings can't be loaded, the website still tries its sunshine and rain totals. The app asks for those only after the readings, so it shows none of them, with "Couldn't load Oslo's readings.". Refresh, or choosing the city again, retries.
 
 ## Phase 3: story, good days and the game (medium)
 

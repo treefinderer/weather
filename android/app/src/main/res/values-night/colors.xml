@@ -1,3 +1,5 @@
 <resources>
     <color name="page">#000000</color>
+    <!-- The system's date picker. -->
+    <color name="accent">#2997FF</color>
 </resources>
