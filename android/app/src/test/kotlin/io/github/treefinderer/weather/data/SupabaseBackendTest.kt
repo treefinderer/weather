@@ -206,7 +206,7 @@ class SupabaseBackendTest {
             when {
                 it.url.encodedPath.endsWith("/token") -> json(sessionJson("new-1", "new-refresh-1"))
                 it.isRead -> json("[]")
-                else -> { delay(1_000); json("""{"code":"session_not_found","message":"Session not found"}""", 403) }
+                else -> { delay(1_000); json("""{"code":403,"error_code":"session_not_found","msg":"Session not found"}""", 403) }
             }
         }
         val signingOut = async { world.backend.signOut() }

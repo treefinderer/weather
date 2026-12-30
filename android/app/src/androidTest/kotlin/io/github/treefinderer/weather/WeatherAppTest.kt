@@ -299,6 +299,17 @@ class WeatherAppTest {
         text("Tap the chart to see a date.").assertExists()
     }
 
+    @Test
+    fun twelveMonthsDrawTheWholeYear() {
+        start()
+        openOslo()
+        choosePeriod("Last 12 months")
+        text("Days 1–31 of 365").assertExists()
+        // Drawing 365 dates, gaps included, on a real canvas.
+        chart().performScrollTo().assertIsDisplayed()
+        described("Day and night temperature, Dec 30 to Dec 29, Average.").assertExists()
+    }
+
     /** What the readout and the table's row say for a date. */
     private fun readout(date: LocalDate): String {
         val shown = Samples.readings(date, date).groupBy { it.slot }.mapValues { Format.temperature(it.value.first().temperatureC, TemperatureUnit.C) }
