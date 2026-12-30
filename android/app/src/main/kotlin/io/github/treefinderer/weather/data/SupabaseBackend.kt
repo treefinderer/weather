@@ -10,6 +10,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.AuthErrorCode
 import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.logging.LogLevel
@@ -49,6 +50,9 @@ private const val READING_COLUMNS =
 private const val PAGE_SIZE = 1000
 private const val MAX_PAGES = 10
 
+/** The most a sign-out may take once it is its turn. A sign-in waits for it, so it is shorter than [REPLY_TIMEOUT]. */
+private val SIGN_OUT_TIMEOUT = 10.seconds
+
 /** A session this close to its end is refreshed before it is used. */
 private const val REFRESH_SECONDS_BEFORE_END = 60L
 
@@ -66,6 +70,19 @@ internal class SupabaseBackend(
     private val now: () -> Instant = Instant::now,
     background: CoroutineDispatcher = Dispatchers.Default,
 ) : Backend {
+    /** Set from the moment of signing out until it is done: a session that arrives in between isn't stored. */
+    @Volatile
+    private var signingOut = false
+
+    /** Counts refreshes that got no usable reply, so callers that waited for one don't each wait for their own. */
+    @Volatile
+    private var failedRefreshes = 0
+
+    private val storage = object : SessionManager by sessions {
+        override suspend fun saveSession(session: UserSession) {
+            if (!signingOut) sessions.saveSession(session)
+        }
+    }
     private val client: SupabaseClient = createSupabaseClient(SupabaseConfig.URL, SupabaseConfig.ANON_KEY) {
         httpEngine = engine
         coroutineDispatcher = background
@@ -73,7 +90,7 @@ internal class SupabaseBackend(
         // Its error messages can include the user's email address.
         defaultLogLevel = LogLevel.NONE
         install(Auth) {
-            sessionManager = sessions
+            sessionManager = storage
             codeVerifierCache = MemoryCodeVerifierCache()
             autoLoadFromStorage = false
             alwaysAutoRefresh = false
@@ -94,8 +111,9 @@ internal class SupabaseBackend(
     }
 
     override suspend fun signIn(email: String, password: String): SignInResult = try {
-        withTimeout(REPLY_TIMEOUT) {
-            sessionLock.withLock {
+        // The time starts after the wait, so a sign-out that is still running doesn't use it up.
+        sessionLock.withLock {
+            withTimeout(REPLY_TIMEOUT) {
                 auth.signInWith(Email) {
                     this.email = email
                     this.password = password
@@ -134,48 +152,65 @@ internal class SupabaseBackend(
     }
 
     override suspend fun signOut() = withContext(NonCancellable) {
+        signingOut = true
         // Off the disk first, so the session is gone even if the app is closed during the call.
         runCatching { sessions.deleteSession() }
-        // An ended token can't sign out the website's sessions.
-        freshen(save = false)
+        // One lock for all of it: a sign-in made meanwhile comes after, and keeps its session.
         sessionLock.withLock {
             try {
-                withTimeout(REPLY_TIMEOUT) { auth.signOut(SignOutScope.GLOBAL) }
+                // Again, for a refresh that was already saving.
+                runCatching { sessions.deleteSession() }
+                withTimeout(SIGN_OUT_TIMEOUT) {
+                    // An ended token can't sign out the website's sessions.
+                    val session = auth.currentSessionOrNull()
+                    if (session != null && !session.isUsable()) refresh(session)
+                    auth.signOut(SignOutScope.GLOBAL)
+                }
             } catch (_: Exception) {
                 // The phone's session is removed below either way.
+            } finally {
+                try {
+                    auth.clearSession()
+                } finally {
+                    signingOut = false
+                }
             }
-            auth.clearSession()
         }
     }
+
+    private fun UserSession.isUsable(): Boolean =
+        Instant.ofEpochMilli(expiresAt.toEpochMilliseconds()).isAfter(now().plusSeconds(REFRESH_SECONDS_BEFORE_END))
 
     /**
      * Makes sure there is a session that hasn't ended, refreshing it when needed. [rejected] is an access token the
      * server has just refused.
      */
-    private suspend fun freshen(rejected: String? = null, save: Boolean = true): Loaded<Unit> = sessionLock.withLock {
-        val session = auth.currentSessionOrNull() ?: return@withLock Loaded.SessionEnded
-        val ends = Instant.ofEpochMilli(session.expiresAt.toEpochMilliseconds())
-        if (session.accessToken != rejected && ends.isAfter(now().plusSeconds(REFRESH_SECONDS_BEFORE_END))) {
-            return@withLock Loaded.Success(Unit)
-        }
-        // Not cancellable: leaving a screen mid-refresh would lose the new token after the old one was used up.
-        withContext(NonCancellable) {
-            try {
-                withTimeout(REPLY_TIMEOUT) {
-                    auth.importSession(auth.refreshSession(session.refreshToken), autoRefresh = false)
-                    if (!save) sessions.deleteSession()
-                }
-                Loaded.Success(Unit)
-            } catch (e: RestException) {
-                if (e.statusCode in 400..499 && e.statusCode != 408 && e.statusCode != 429) {
-                    auth.clearSession()
-                    Loaded.SessionEnded
-                } else {
-                    Loaded.Failed
-                }
-            } catch (_: Exception) {
-                Loaded.Failed
+    private suspend fun freshen(rejected: String? = null): Loaded<Unit> {
+        val failedBefore = failedRefreshes
+        return sessionLock.withLock {
+            val session = auth.currentSessionOrNull()
+            when {
+                session == null -> Loaded.SessionEnded
+                session.accessToken != rejected && session.isUsable() -> Loaded.Success(Unit)
+                // The refresh this caller was waiting for failed. A later call tries again.
+                failedRefreshes != failedBefore -> Loaded.Failed
+                // Not cancellable: leaving a screen mid-refresh would lose the new token after the old one was used up.
+                else -> withContext(NonCancellable) { refresh(session) }
             }
+        }
+    }
+
+    /** Swaps the session for a new one. Call it with [sessionLock] held. */
+    private suspend fun refresh(session: UserSession): Loaded<Unit> = try {
+        withTimeout(REPLY_TIMEOUT) { auth.importSession(auth.refreshSession(session.refreshToken), autoRefresh = false) }
+        Loaded.Success(Unit)
+    } catch (e: Exception) {
+        if (e is RestException && e.statusCode in 400..499 && e.statusCode != 408 && e.statusCode != 429) {
+            auth.clearSession()
+            Loaded.SessionEnded
+        } else {
+            failedRefreshes++
+            Loaded.Failed
         }
     }
 

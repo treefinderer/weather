@@ -17,13 +17,18 @@ import java.time.Instant
 class MockServer(dispatcher: CoroutineDispatcher) {
     var respondTo: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { json("[]") }
 
+    /** Every request as it arrives. The engine's own history leaves out the ones still waiting for a reply. */
+    val requests = mutableListOf<HttpRequestData>()
+
     val engine = MockEngine(
         MockEngineConfig().apply {
             this.dispatcher = dispatcher
-            addHandler { respondTo(it) }
+            addHandler {
+                requests += it
+                respondTo(it)
+            }
         },
     )
-    val requests: List<HttpRequestData> get() = engine.requestHistory
 
     fun paths() = requests.map { it.url.encodedPath }
 }

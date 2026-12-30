@@ -58,6 +58,7 @@ The owner can open a native Android app, sign in or explore the demo, and see th
   - Wrong details: "Email or password is incorrect." The email stays and the password clears.
   - Unconfirmed: "Please confirm your email first."
   - Network failure or no reply in 20 seconds: "Can't reach the server. Check your connection and try again."
+  - Status 502, 503 or 504: the same "Can't reach the server…" message, as on the website.
   - Any other server error: the server's message.
   - Empty field (app only): "Enter your email and password.", with no request.
 - While signing in, the button is disabled and reads "Signing in…".

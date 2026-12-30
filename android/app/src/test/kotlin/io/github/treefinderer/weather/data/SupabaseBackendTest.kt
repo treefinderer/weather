@@ -6,6 +6,7 @@ import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
@@ -171,6 +172,104 @@ class SupabaseBackendTest {
             assertNull(world.store.text)
             assertEquals(Loaded.SessionEnded, world.backend.account.cities())
         }
+    }
+
+    @Test
+    fun `a sign-in made during a sign-out keeps its own session`() = runTest {
+        val world = World(this, ended())
+        world.backend.restoreSession()
+        world.server.respondTo = {
+            when {
+                it.isRefresh -> { delay(3_000); json(sessionJson("old-2", "old-refresh-2")) }
+                it.url.encodedPath.endsWith("/token") -> json(sessionJson("new-1", "new-refresh-1"))
+                it.isRead -> json("[]")
+                else -> json("", 204)
+            }
+        }
+        val signingOut = async { world.backend.signOut() }
+        testScheduler.runCurrent()
+        assertEquals(SignInResult.Success, world.backend.signIn("other@example.com", "Secret12345"))
+        signingOut.await()
+
+        val signedOut = world.server.requests.filter { it.url.encodedPath.endsWith("/logout") }.map { it.headers[HttpHeaders.Authorization] }
+        assertEquals("only the old session", listOf("Bearer old-2"), signedOut)
+        assertTrue("new-refresh-1" in world.store.text.orEmpty())
+        assertTrue(world.backend.account.cities() is Loaded.Success)
+        assertEquals("Bearer new-1", world.server.requests.last().headers[HttpHeaders.Authorization])
+    }
+
+    @Test
+    fun `a sign-out the server no longer knows leaves a waiting sign-in alone`() = runTest {
+        val world = World(this, live())
+        world.backend.restoreSession()
+        world.server.respondTo = {
+            when {
+                it.url.encodedPath.endsWith("/token") -> json(sessionJson("new-1", "new-refresh-1"))
+                it.isRead -> json("[]")
+                else -> { delay(1_000); json("""{"code":"session_not_found","message":"Session not found"}""", 403) }
+            }
+        }
+        val signingOut = async { world.backend.signOut() }
+        testScheduler.runCurrent()
+        assertEquals(SignInResult.Success, world.backend.signIn("other@example.com", "Secret12345"))
+        signingOut.await()
+        testScheduler.advanceUntilIdle()
+        assertTrue("new-refresh-1" in world.store.text.orEmpty())
+        assertTrue(world.backend.account.cities() is Loaded.Success)
+    }
+
+    @Test
+    fun `a sign-out without replies holds up a sign-in for 10 seconds, outside its own 20`() = runTest {
+        listOf(live(), ended()).forEach { stored ->
+            val world = World(this, stored)
+            world.backend.restoreSession()
+            world.server.respondTo = {
+                if (it.url.parameters["grant_type"] == "password") { delay(15_000); json(sessionJson("new-1", "new-refresh-1")) } else awaitCancellation()
+            }
+            val start = currentTime
+            val signingOut = async { world.backend.signOut() }
+            testScheduler.runCurrent()
+            assertEquals(SignInResult.Success, world.backend.signIn("other@example.com", "Secret12345"))
+            assertEquals(25_000, currentTime - start)
+            signingOut.await()
+            assertTrue("new-refresh-1" in world.store.text.orEmpty())
+        }
+    }
+
+    @Test
+    fun `a refresh that ends during a sign-out isn't stored`() = runTest {
+        val world = World(this, ended())
+        world.backend.restoreSession()
+        world.server.respondTo = {
+            when {
+                it.isRefresh -> { delay(3_000); json(sessionJson("access-2", "refresh-2")) }
+                it.url.encodedPath.endsWith("/logout") -> { delay(5_000); json("", 204) }
+                else -> json("[]")
+            }
+        }
+        val load = async { world.backend.account.history(1, from, to) }
+        testScheduler.runCurrent()
+        load.cancel()
+        val signingOut = async { world.backend.signOut() }
+        testScheduler.advanceTimeBy(5_000)
+        assertEquals("the sign-out is waiting for its reply", "/auth/v1/logout", world.server.paths().last())
+        assertNull(world.store.text)
+        signingOut.await()
+        assertNull(world.store.text)
+    }
+
+    @Test
+    fun `requests waiting for one refresh share its failure, and a later one tries again`() = runTest {
+        val world = World(this, ended())
+        world.backend.restoreSession()
+        world.server.respondTo = { awaitCancellation() }
+        assertEquals(Loaded.Failed, world.backend.account.cities())
+        assertEquals(20_000, currentTime)
+        assertEquals(1, world.server.requests.size)
+
+        world.server.respondTo = { if (it.isRefresh) json(sessionJson("access-2", "refresh-2")) else json("[]") }
+        assertTrue(world.backend.account.cities() is Loaded.Success)
+        assertEquals(2, world.server.requests.count { it.isRefresh })
     }
 
     // --- Queries ---
