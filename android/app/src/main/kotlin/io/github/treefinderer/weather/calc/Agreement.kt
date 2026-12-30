@@ -120,6 +120,7 @@ internal fun sourceAgreement(input: HistoryInput, newestFirst: List<LocalDate>):
                 "largest ${size(largest.celsius)} on ${Format.day(largest.date)} at ${if (largest.slot == Slot.DAY) "noon" else "night"}. " +
                 (if (warmer == null) "Neither source ran warmer on average." else "$warmer ran warmer.") + " $over.",
             marks = large.reversed().map { Mark("Over $limit", index.getValue(it.date), highest = false, value = tenths(it.celsius) / 10.0) },
+            zeroLine = true,
         ),
     )
     return SourceAgreement(

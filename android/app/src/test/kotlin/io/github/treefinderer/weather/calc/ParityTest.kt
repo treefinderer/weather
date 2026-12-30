@@ -134,7 +134,7 @@ class ParityTest {
         checkChart(where, expected, shown)
     }
 
-    /** The spoken sentence and the lines, in any order: comparing, the app has other plots than the website. */
+    /** The spoken sentence and the lines. Comparing, the app has other plots than the website, so only then in any order. */
     private fun checkChart(where: String, expected: JsonObject, shown: Section) {
         assertEquals("$where spoken", expected.string("spoken"), shown.chart?.summary.orEmpty())
 
@@ -153,7 +153,9 @@ class ParityTest {
         // Browser and phone calculate daylight within a billionth of an hour of each other, not to the last digit.
         fun List<Triple<String, List<Double?>, List<String?>>>.close() =
             if (shown.id != SectionId.DAYLIGHT) this else map { line -> line.copy(second = line.second.map { it?.let { hours -> Math.round(hours * 1e9) / 1e9 } }) }
-        assertEquals("$where lines", lines.close().sortedBy { it.first }, (series + marks).close().sortedBy { it.first })
+        val comparing = chart?.series.orEmpty().any { it.compared }
+        fun List<Triple<String, List<Double?>, List<String?>>>.ordered() = if (comparing) sortedBy { it.first } else this
+        assertEquals("$where lines", lines.close().ordered(), (series + marks).close().ordered())
     }
 
     /** The website's tiles, put together from a section's number, captions and facts. */

@@ -23,13 +23,17 @@ data class Series(
 /** One plot of a chart. [label] names what it measures where the axis needs it. */
 data class Plot(val series: List<Series>, val axis: List<Tick>, val label: String? = null)
 
-/** A named day, such as the shortest. It stands at [value], or on the first line when that is null. */
+/**
+ * A named day, such as the shortest. It stands on the first line. With a [value] it stands there instead, marks a large gap
+ * between the sources, and only repeats what the readout says.
+ */
 data class Mark(val name: String, val index: Int, val highest: Boolean, val value: Double? = null)
 
 /**
  * A chart of one or more plots that share their dates, oldest first. [summary] is the sentence a screen reader hears.
  * [bars] draws bars instead of lines. A second city adds its series to the same plots, or plots of its own.
  * [labels] name the points when they are weeks or months, and [alwaysMarkers] keeps every marker, however many points.
+ * [zeroLine] draws the line at 0 stronger.
  */
 data class Chart(
     val dates: List<LocalDate>,
@@ -39,6 +43,7 @@ data class Chart(
     val marks: List<Mark> = emptyList(),
     val labels: List<String>? = null,
     val alwaysMarkers: Boolean = false,
+    val zeroLine: Boolean = false,
 ) {
     /** What a point is called on the axis and in the readout. */
     fun label(index: Int): String = labels?.get(index) ?: Format.day(dates[index])

@@ -49,7 +49,7 @@ data class TableRow(val date: LocalDate, val label: String, val day: Cells, val 
 /**
  * Everything History shows for one period and source. [table] is newest first, and empty when nothing was recorded.
  * [waiting] means it is empty so far, but air rows can still come. [difference] is the fifth tile while comparing.
- * [averages], for periods over 31 days, and then [agreement] follow the temperature section.
+ * [averages] is only for periods over 31 days.
  */
 data class HistoryContent(
     val tiles: List<Tile>,
@@ -60,6 +60,10 @@ data class HistoryContent(
     val averages: Section? = null,
     val agreement: SourceAgreement? = null,
 ) {
+    /** Every section in its order on the page: [averages] and [agreement] follow the temperature. */
+    val everySection: List<Section> =
+        sections.flatMap { if (it.id == SectionId.TEMPERATURE) listOfNotNull(it, averages, agreement?.section) else listOf(it) }
+
     val pages: Int get() = maxOf(1, (table.size + TABLE_ROWS - 1) / TABLE_ROWS)
 
     fun page(index: Int): List<TableRow> = table.drop(index * TABLE_ROWS).take(TABLE_ROWS)
