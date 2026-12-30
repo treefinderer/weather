@@ -226,4 +226,4 @@ By phase:
 
 All six phases and the design brief approved, in this order. Satellite pictures on city cards sit behind "Show details". New web specs carry one line, "Android: same / later / not needed".
 
-The welcome page was approved the same day. Phase 1 is built on top of the unmerged 0013 branch, and the owner checks both on the phone together. Nothing merges to `main` before the owner confirms both checks. From phase 2, each phase starts from `main`.
+The welcome page was approved the same day. Phase 1 is built on top of the unmerged 0013 branch, and the owner checks both on the phone together. Nothing merges to `main` before the owner confirms both checks. Later the same day the owner asked for phase 2 to start in parallel: its branch starts from phase 1's, takes in phase 1's last fixes, and merges only after phase 1 has. From phase 3, each phase starts from `main`.
