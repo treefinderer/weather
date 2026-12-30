@@ -220,8 +220,9 @@ private fun Picture(shot: Shot) = BoxWithConstraints {
     val picture by produceState<ImageBitmap?>(null, shot.file, width, near) {
         value = if (near) withContext(Dispatchers.IO) { assets.picture(shot.file, width) } else null
     }
+    // Merged, because the cropped image counts as something inside: without it this is a group, not a stop for a screen reader.
     Box(
-        Modifier.nearScreen { near = it }.framed(shot.aspect).semantics {
+        Modifier.nearScreen { near = it }.framed(shot.aspect).semantics(mergeDescendants = true) {
             contentDescription = shot.alt
             role = Role.Image
         },

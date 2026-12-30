@@ -1,12 +1,19 @@
 package io.github.treefinderer.weather
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -34,6 +41,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -42,6 +50,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.children
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -429,6 +440,147 @@ class WeatherAppTest {
         compose.onNode(hasText("Period") and hasClickAction()).assertIsDisplayed()
     }
 
+    /** TalkBack follows its own focus, not the keyboard's. What TalkBack itself does when a window closes needs a check by hand. */
+    @Test
+    fun aJumpAndANewPageMoveTheScreenReader() {
+        val automation = instrumentation.uiAutomation
+        val before = automation.serviceInfo.flags
+        fun touchExploration(on: Boolean) {
+            automation.serviceInfo = automation.serviceInfo.apply { flags = if (on) before or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE else before }
+            val manager = application.getSystemService(AccessibilityManager::class.java)
+            compose.waitUntil(5_000) { manager.isTouchExplorationEnabled == on }
+        }
+        touchExploration(true)
+        try {
+            start()
+            openOslo()
+            val places = listOf(
+                "Air quality" to row("Air quality"), "Daily readings" to text("Daily readings"),
+                "Period and source" to compose.onNode(hasText("Period") and hasClickAction()), "Humidity" to row("Humidity"),
+            )
+            places.forEach { (name, element) ->
+                button("Jump to").performClick()
+                sheetRow(name).performScrollTo().performClick()
+                assertReaderOn(name, element)
+            }
+            choosePeriod("Last 90 days")
+            listOf("Older", "Newer").forEach {
+                button(it).performScrollTo().performClick()
+                assertReaderOn("Daily readings after $it", text("Daily readings"))
+                // Away again, so the next one has to move it.
+                button("Jump to").performClick()
+                sheetRow("Daylight").performScrollTo().performClick()
+                assertReaderOn("Daylight", row("Daylight"))
+            }
+        } finally {
+            touchExploration(false)
+        }
+    }
+
+    /** Asks the screen itself: Compose tells Android about the reader's focus only when a real screen reader is on. */
+    private fun assertReaderOn(name: String, element: SemanticsNodeInteraction) {
+        fun composeView(view: View): View? =
+            if (view is RootForTest) view else (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::composeView)
+        fun isOn(): Boolean {
+            val id = element.fetchSemanticsNode().id
+            var on = false
+            activity.onActivity { on = composeView(it.window.decorView)!!.accessibilityNodeProvider.createAccessibilityNodeInfo(id)?.isAccessibilityFocused == true }
+            return on
+        }
+        compose.waitUntil("the reader is on $name", 5_000) { isOn() }
+        element.assertIsDisplayed()
+    }
+
+    @Test
+    fun turningThePhoneKeepsTheSectionAtTheTop() {
+        start()
+        openOslo()
+        jumpPast("Air quality")
+        val upright = gapTo("Air quality")
+        turn(landscape = true)
+        assertEquals(upright, gapTo("Air quality"), 2f)
+        turn(landscape = false)
+        assertEquals(upright, gapTo("Air quality"), 2f)
+    }
+
+    /** A place kept by an earlier turn must not come back after the page has moved on. */
+    @Test
+    fun backFromAboutKeepsThePlaceAfterATurn() {
+        start()
+        openOslo()
+        jumpPast("Air quality")
+        turn(landscape = true)
+        turn(landscape = false)
+        assertAboutKeeps("Humidity")
+
+        // Turned while About is open, it is still the latest place.
+        val before = gapTo("Humidity")
+        visitAbout { turn(landscape = true) }
+        assertEquals(before, gapTo("Humidity"), 2f)
+        turn(landscape = false)
+
+        // The start of the page is a place too.
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        visitAbout()
+        assertEquals(0f, compose.onNode(hasScrollAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 0f)
+    }
+
+    /** The same for one kept by a visit to another app. */
+    @Test
+    fun backFromAboutKeepsThePlaceAfterAnotherApp() {
+        start()
+        openOslo()
+        jumpPast("Air quality")
+        activity.moveToState(Lifecycle.State.CREATED)
+        activity.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertAboutKeeps("Humidity")
+    }
+
+    private fun assertAboutKeeps(name: String) {
+        jumpPast(name)
+        val before = gapTo(name)
+        visitAbout()
+        assertEquals(before, gapTo(name), 2f)
+    }
+
+    private fun visitAbout(there: () -> Unit = {}) {
+        described("More options").performClick()
+        button("About").performClick()
+        text("Average is calculated by this app.").assertExists()
+        there()
+        described("Back").performClick()
+        compose.waitForIdle()
+    }
+
+    /** Jumps to the section, then scrolls a little on. */
+    private fun jumpPast(name: String) {
+        button("Jump to").performClick()
+        sheetRow(name).performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        assertEquals(8f, gapTo(name), 2f)
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100f) }
+        compose.waitForIdle()
+    }
+
+    /** From the bar to the section's header, in dp. */
+    private fun gapTo(name: String) =
+        (row(name).getUnclippedBoundsInRoot().top - compose.onNode(hasScrollAction()).getUnclippedBoundsInRoot().top).value
+
+    private fun turn(landscape: Boolean) {
+        val (asked, expected) =
+            if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE to Configuration.ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT to Configuration.ORIENTATION_PORTRAIT
+        activity.onActivity { it.requestedOrientation = asked }
+        compose.waitUntil(10_000) {
+            var turned = false
+            activity.onActivity { turned = it.resources.configuration.orientation == expected }
+            turned
+        }
+        compose.waitForIdle()
+    }
+
     private fun sheetRow(name: String) =
         compose.onNode(hasContentDescription(name, substring = true) and hasClickAction() and hasAnyAncestor(isDialog()))
 
@@ -663,6 +815,49 @@ class WeatherAppTest {
                 node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
             assertTrue("$screen: a control without a name at ${node.boundsInRoot}", name.any { it.isNotBlank() })
         }
+    }
+
+    /** A screen reader skips over text whose element isn't a stop, and can lose its place around it (docs/qa/0029-android-parity.md). */
+    @Test
+    fun everythingSpokenIsAStopForAScreenReader() {
+        start(signedIn = false)
+        assertAllStops("Welcome")
+        button("Explore a demo account").performScrollTo().performClick()
+        described("details, Oslo").performScrollTo().performClick()
+        assertAllStops("Your cities")
+        compose.onNode(hasText("Oslo, Oslo, Norway") and hasClickAction()).performScrollTo().performClick()
+        SectionId.entries.forEach { if (row(it.title).state() == "Collapsed") row(it.title).performScrollTo().performClick() }
+        assertAllStops("History")
+        button("Jump to").performClick()
+        assertAllStops("Jump to")
+    }
+
+    /** Goes down the [screen] and looks at what Android tells a screen reader about each part of it. */
+    private fun assertAllStops(screen: String) {
+        compose.waitForIdle()
+        val scroll = compose.onAllNodes(hasScrollAction()).onLast()
+        fun range() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        // Not when it is there already: the sheet would close.
+        if (range().value() > 0f) scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        val skipped = mutableSetOf<String>()
+        var stops = 0
+        fun look(node: AccessibilityNodeInfoCompat, inStop: Boolean) {
+            val isStop = node.isScreenReaderFocusable || node.isFocusable || node.isClickable
+            if (isStop) stops++
+            val says = node.text ?: node.contentDescription
+            // A named list isn't a stop: its name is said with its first item.
+            if (!isStop && !inStop && node.collectionInfo == null && node.isVisibleToUser && !says.isNullOrBlank()) skipped += says.toString()
+            for (i in 0 until node.childCount) node.getChild(i)?.let { look(it, inStop || isStop) }
+        }
+        do {
+            compose.waitForIdle()
+            instrumentation.uiAutomation.waitForIdle(100, 5_000)
+            look(AccessibilityNodeInfoCompat.wrap(instrumentation.uiAutomation.rootInActiveWindow), false)
+            val more = range().value() < range().maxValue()
+            if (more) scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 600f) }
+        } while (more)
+        assertTrue("$screen has $stops stops", stops > 5)
+        assertEquals(screen, emptySet<String>(), skipped)
     }
 
     @Test
