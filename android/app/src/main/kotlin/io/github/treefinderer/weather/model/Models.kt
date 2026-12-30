@@ -35,6 +35,7 @@ data class City(
     val admin1: String? = null,
     val country: String? = null,
     val timezone: String? = null,
+    val lat: Double? = null,
 ) {
     /** "Oslo, Oslo, Norway", skipping empty parts. */
     val place: String get() = listOf(name, admin1, country).filterNot { it.isNullOrEmpty() }.joinToString(", ")
@@ -53,6 +54,61 @@ data class Reading(
     val weatherCode: String? = null,
 )
 
-data class CityWithLatest(val city: City, val latest: List<Reading>)
+/** Air quality, UV and pollen at one time. UV and pollen are null when they weren't recorded. */
+data class AirReading(
+    val slot: Slot,
+    val date: LocalDate,
+    val aqi: Double? = null,
+    val pm25: Double? = null,
+    val uv: Double? = null,
+    val alder: Double? = null,
+    val birch: Double? = null,
+    val grass: Double? = null,
+)
+
+/** The sea's temperature at one time. Null means not coastal. */
+data class SeaReading(val slot: Slot, val date: LocalDate, val temperatureC: Double?)
+
+/** One finished day's rain and snow. */
+data class DailyPrecipitation(val date: LocalDate, val precipitationMm: Double?, val snowCm: Double?)
+
+/** One finished day's bright sun. */
+data class DailySunshine(val date: LocalDate, val seconds: Double?)
+
+/** One optional part of a city's weather, which loads and fails apart from the rest. */
+sealed interface Part<out T> {
+    data object Loading : Part<Nothing>
+    data object Failed : Part<Nothing>
+
+    /** The server doesn't have it, so nothing about it shows. */
+    data object NotOffered : Part<Nothing>
+    data class Ready<T>(val value: T) : Part<T>
+}
+
+/** A period's air rows. [hasUv] is false when they came without the UV and pollen fields. */
+data class AirPeriod(val rows: List<AirReading>, val hasUv: Boolean = true)
+
+/** The optional parts of one city's period. */
+data class Weather(
+    val air: Part<AirPeriod> = Part.Loading,
+    val sea: Part<List<SeaReading>> = Part.Loading,
+    val precipitation: Part<List<DailyPrecipitation>> = Part.Loading,
+    val sunshine: Part<List<DailySunshine>> = Part.Loading,
+)
+
+/** One city's period: the readings, and what has arrived of the rest. */
+data class HistoryRows(val readings: List<Reading>, val weather: Weather = Weather())
+
+/** The newest row of an optional table. [row] is null when the city has none yet. */
+data class Latest<T>(val row: T?)
+
+/** A card's optional rows. Null while one hasn't arrived, or when it failed. */
+data class CardWeather(
+    val air: Latest<AirReading>? = null,
+    val sea: Latest<SeaReading>? = null,
+    val sunshine: Latest<DailySunshine>? = null,
+)
+
+data class CityWithLatest(val city: City, val latest: List<Reading>, val weather: CardWeather = CardWeather())
 
 data class CityList(val unit: TemperatureUnit, val cities: List<CityWithLatest>)

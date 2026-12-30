@@ -15,14 +15,19 @@ import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.logging.LogLevel
 import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.request.SelectRequestBuilder
+import io.github.treefinderer.weather.model.CardWeather
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.CityWithLatest
-import io.github.treefinderer.weather.model.Reading
+import io.github.treefinderer.weather.model.HistoryRows
+import io.github.treefinderer.weather.model.Latest
+import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.TemperatureUnit
+import io.github.treefinderer.weather.model.Weather
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.statement.bodyAsText
@@ -33,6 +38,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -47,6 +55,13 @@ internal val REPLY_TIMEOUT = 20.seconds
 
 private const val READING_COLUMNS =
     "source, slot, local_date, temperature_c, feels_like_c, humidity_pct, wind_speed_ms, precipitation_mm, weather_code"
+private const val AIR_COLUMNS = "local_date, slot, european_aqi, pm2_5_ugm3, uv_index, alder_pollen, birch_pollen, grass_pollen"
+private const val SEA_COLUMNS = "local_date, slot, sea_surface_temperature_c"
+private const val PRECIPITATION_COLUMNS = "local_date, precip_mm, snow_cm"
+private const val SUNSHINE_COLUMNS = "local_date, sunshine_s"
+
+/** PostgREST's and Postgres's codes for a table that isn't there. */
+private val MISSING_TABLE = setOf("PGRST205", "42P01")
 private const val PAGE_SIZE = 1000
 private const val MAX_PAGES = 10
 
@@ -245,7 +260,32 @@ internal class SupabaseBackend(
         private suspend fun select(table: String, columns: String, query: SelectRequestBuilder.() -> Unit = {}) =
             parseJson(client.postgrest.from(table).select(Columns.raw(columns), query).data).objects()
 
-        override suspend fun cities(): Loaded<CityList> = coroutineScope {
+        /**
+         * The optional reads start once the required ones have worked. Their session is then known to be good, so they
+         * don't each try to refresh it, and nothing extra is asked when the screen can't show it.
+         */
+        override fun cities(): Flow<Loaded<CityList>> = channelFlow {
+            val reply = loadCities()
+            send(reply)
+            if (reply !is Loaded.Success) return@channelFlow
+            var list = reply.value
+            val lock = Mutex()
+            fun read(table: String, columns: String, place: (CityWithLatest, JsonObject?) -> CardWeather) = launch {
+                val rows = authorized { select(table, "city_id, $columns") }
+                if (rows is Loaded.SessionEnded) return@launch send(rows)
+                if (rows !is Loaded.Success) return@launch
+                val byCity = rows.value.associateBy { it.long("city_id") }
+                lock.withLock {
+                    list = list.copy(cities = list.cities.map { it.copy(weather = place(it, byCity[it.city.id])) })
+                    send(Loaded.Success(list))
+                }
+            }
+            read("latest_air_quality", AIR_COLUMNS) { card, row -> card.weather.copy(air = Latest(row?.toAir())) }
+            read("latest_sea_temperature", SEA_COLUMNS) { card, row -> card.weather.copy(sea = Latest(row?.toSea())) }
+            read("latest_sunshine", SUNSHINE_COLUMNS) { card, row -> card.weather.copy(sunshine = Latest(row?.toSunshine())) }
+        }
+
+        private suspend fun loadCities(): Loaded<CityList> = coroutineScope {
             val unit = async { unit() }
             val followed = async {
                 authorized { userId ->
@@ -277,31 +317,68 @@ internal class SupabaseBackend(
             return if (unit == "F") TemperatureUnit.F else TemperatureUnit.C
         }
 
-        override suspend fun history(cityId: Long, from: LocalDate, to: LocalDate): Loaded<List<Reading>> {
-            val all = mutableListOf<Reading>()
-            for (page in 0 until MAX_PAGES) {
-                val start = page.toLong() * PAGE_SIZE
-                val rows = authorized {
-                    select("readings", READING_COLUMNS) {
-                        filter {
-                            eq("city_id", cityId)
-                            gte("local_date", from.toString())
-                            lte("local_date", to.toString())
-                        }
-                        // source and slot make the order total, so pages can't overlap.
-                        order("local_date", Order.DESCENDING)
-                        order("source", Order.ASCENDING)
-                        order("slot", Order.ASCENDING)
-                        range(start, start + PAGE_SIZE - 1)
-                    }
-                }
-                when (rows) {
-                    is Loaded.Success -> all += rows.value.mapNotNull { it.toReading() }
-                    is Loaded.Failed, is Loaded.SessionEnded, is Loaded.Gone -> return rows
-                }
-                if (rows.value.size < PAGE_SIZE) break
+        /** The optional reads start after the readings, for the same reason as in [cities]. */
+        override fun history(cityId: Long, from: LocalDate, to: LocalDate): Flow<Loaded<HistoryRows>> = channelFlow {
+            val period = CityPeriod(cityId, from, to)
+            val readings = when (val reply = period.rows("readings", READING_COLUMNS, "source", "slot")) {
+                is Loaded.Success -> reply.value.mapNotNull { it.toReading() }
+                is Loaded.Failed, is Loaded.SessionEnded, is Loaded.Gone -> return@channelFlow send(reply)
             }
-            return Loaded.Success(all)
+            var weather = Weather()
+            send(Loaded.Success(HistoryRows(readings, weather)))
+            val lock = Mutex()
+            fun <T> read(table: String, columns: String, vararg thenBy: String, map: (List<JsonObject>) -> T, place: (Part<T>) -> Weather) = launch {
+                var missing = false
+                val part = when (val reply = period.rows(table, columns, *thenBy) { missing = true }) {
+                    is Loaded.Success -> Part.Ready(map(reply.value))
+                    is Loaded.SessionEnded -> return@launch send(reply)
+                    is Loaded.Failed, is Loaded.Gone -> if (missing) Part.NotOffered else Part.Failed
+                }
+                lock.withLock {
+                    weather = place(part)
+                    send(Loaded.Success(HistoryRows(readings, weather)))
+                }
+            }
+            read("air_quality", AIR_COLUMNS, "slot", map = { it.toAirPeriod() }) { weather.copy(air = it) }
+            read("sea_temperature", SEA_COLUMNS, "slot", map = { rows -> rows.mapNotNull { it.toSea() } }) { weather.copy(sea = it) }
+            read("daily_precip", PRECIPITATION_COLUMNS, map = { rows -> rows.mapNotNull { it.toPrecipitation() } }) { weather.copy(precipitation = it) }
+            read("daily_sunshine", SUNSHINE_COLUMNS, map = { rows -> rows.mapNotNull { it.toSunshine() } }) { weather.copy(sunshine = it) }
+        }
+
+        private inner class CityPeriod(val cityId: Long, val from: LocalDate, val to: LocalDate) {
+            /**
+             * Every row of [table] in the period, newest date first. [thenBy] names the columns that, after the date, make
+             * the order total, so pages can't overlap. [onMissing] hears that the server has no such table.
+             */
+            suspend fun rows(table: String, columns: String, vararg thenBy: String, onMissing: () -> Unit = {}): Loaded<List<JsonObject>> {
+                val all = mutableListOf<JsonObject>()
+                for (page in 0 until MAX_PAGES) {
+                    val start = page.toLong() * PAGE_SIZE
+                    val rows = authorized {
+                        try {
+                            select(table, columns) {
+                                filter {
+                                    eq("city_id", cityId)
+                                    gte("local_date", from.toString())
+                                    lte("local_date", to.toString())
+                                }
+                                order("local_date", Order.DESCENDING)
+                                thenBy.forEach { order(it, Order.ASCENDING) }
+                                range(start, start + PAGE_SIZE - 1)
+                            }
+                        } catch (e: PostgrestRestException) {
+                            if (e.code in MISSING_TABLE) onMissing()
+                            throw e
+                        }
+                    }
+                    when (rows) {
+                        is Loaded.Success -> all += rows.value
+                        is Loaded.Failed, is Loaded.SessionEnded, is Loaded.Gone -> return rows
+                    }
+                    if (rows.value.size < PAGE_SIZE) break
+                }
+                return Loaded.Success(all)
+            }
         }
     }
 }

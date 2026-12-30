@@ -2,16 +2,23 @@ package io.github.treefinderer.weather.ui
 
 import androidx.lifecycle.SavedStateHandle
 import io.github.treefinderer.weather.FakeBackend
+import io.github.treefinderer.weather.FakeSections
 import io.github.treefinderer.weather.Samples
+import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.model.CityList
+import io.github.treefinderer.weather.model.DailySunshine
+import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Period
 import io.github.treefinderer.weather.model.SourceChoice
 import io.github.treefinderer.weather.model.TemperatureUnit
+import io.github.treefinderer.weather.model.Weather
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -22,6 +29,7 @@ import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -35,6 +43,7 @@ class HistoryViewModelTest {
     private var now = Instant.parse("2026-12-29T10:30:00Z")
     private val today = LocalDate.of(2026, 12, 29)
     private val backend = FakeBackend().apply { hasSession = true }
+    private val sections = FakeSections()
     private val requests get() = backend.account.historyRequests
 
     @Before
@@ -45,7 +54,7 @@ class HistoryViewModelTest {
 
     private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher, testBody = body)
 
-    private fun TestScope.app() = AppViewModel(backend, SavedStateHandle()) { now }.also { advanceUntilIdle() }
+    private fun TestScope.app() = AppViewModel(backend, SavedStateHandle(), sections) { now }.also { advanceUntilIdle() }
 
     private fun TestScope.history(app: AppViewModel = app(), saved: SavedStateHandle = SavedStateHandle()) =
         HistoryViewModel(app, Samples.oslo.id, saved).also { advanceUntilIdle() }
@@ -85,13 +94,14 @@ class HistoryViewModelTest {
         advanceUntilIdle()
         history.setPage(2)
         assertEquals(setOf(LocalDate.of(2026, 10, 28)), history.ui.value.openDates)
-        history.selectChartDate(today)
+        history.selectChartDate(SectionId.TEMPERATURE, today)
+        history.selectChartDate(SectionId.WIND, today.minusDays(3))
         val before = requests.size
         history.setSource(SourceChoice.MET_NORWAY)
         val ui = history.ui.value
         assertEquals(before, requests.size)
         assertEquals(0, ui.page)
-        assertNull(ui.chartDate)
+        assertTrue(ui.chartDates.isEmpty())
         assertEquals("Partly cloudy", ui.content!!.table.first().day.conditions)
         assertEquals(setOf(today), ui.openDates)
     }
@@ -163,7 +173,7 @@ class HistoryViewModelTest {
     fun `after a restart it waits for the list and restores the period, source and page`() = test {
         val saved = SavedStateHandle(mapOf("period" to "QUARTER", "source" to "OPEN_METEO", "page" to 2))
         backend.account.onCities = { delay(1_000); Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
-        val app = AppViewModel(backend, SavedStateHandle()) { now }
+        val app = AppViewModel(backend, SavedStateHandle(), sections) { now }
         testScheduler.advanceTimeBy(100)
         val history = history(app, saved)
         val ui = history.ui.value
@@ -183,5 +193,115 @@ class HistoryViewModelTest {
         history.shown()
         advanceUntilIdle()
         assertEquals(2, requests.size)
+    }
+
+    // --- Optional parts (spec 0029) ---
+
+    private val HistoryUi.weather get() = content!!.sections.associateBy { it.id }
+
+    @Test
+    fun `the readings show first, and each part when it arrives`() = test {
+        val all = Samples.weather(today.minusDays(29), today)
+        backend.account.onWeather = {
+            flow {
+                delay(1_000)
+                emit(Weather(sunshine = all.sunshine))
+                delay(1_000)
+                emit(all)
+            }
+        }
+        val app = app()
+        val history = HistoryViewModel(app, Samples.oslo.id, SavedStateHandle())
+        testScheduler.advanceTimeBy(500)
+        var ui = history.ui.value
+        assertEquals(HistoryStatus.READY, ui.status)
+        assertNotNull(ui.weather.getValue(SectionId.WIND).chart)
+        assertTrue(ui.weather.getValue(SectionId.SUNSHINE).loading)
+        testScheduler.advanceTimeBy(1_000)
+        ui = history.ui.value
+        assertNotNull(ui.weather.getValue(SectionId.SUNSHINE).chart)
+        assertTrue(ui.weather.getValue(SectionId.AIR).loading)
+        assertNull(ui.weather[SectionId.SEA])
+        advanceUntilIdle()
+        assertTrue(history.ui.value.weather.values.none { it.loading })
+        assertNotNull(history.ui.value.weather[SectionId.SEA])
+    }
+
+    @Test
+    fun `a refresh keeps a part whose read fails, says so, and a later one clears it`() = test {
+        val history = history()
+        val works = backend.account.onWeather
+        val before = history.ui.value.weather.getValue(SectionId.AIR)
+        backend.account.onWeather = { flowOf(Weather(), Samples.weather(it.from, it.to).copy(air = Part.Failed)) }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals(before, history.ui.value.weather.getValue(SectionId.AIR))
+        assertTrue(history.ui.value.refreshFailed)
+        assertFalse(history.ui.value.refreshing)
+        backend.account.onWeather = works
+        history.refresh()
+        advanceUntilIdle()
+        assertFalse(history.ui.value.refreshFailed)
+    }
+
+    @Test
+    fun `a part that failed at first is read again by Refresh`() = test {
+        val works = backend.account.onWeather
+        backend.account.onWeather = { flowOf(Samples.weather(it.from, it.to).copy(sunshine = Part.Failed)) }
+        val history = history()
+        assertTrue(history.ui.value.weather.getValue(SectionId.SUNSHINE).failed)
+        assertFalse("its own row says it", history.ui.value.refreshFailed)
+        backend.account.onWeather = works
+        history.refresh()
+        advanceUntilIdle()
+        assertNotNull(history.ui.value.weather.getValue(SectionId.SUNSHINE).chart)
+    }
+
+    @Test
+    fun `a late part of an earlier period is ignored`() = test {
+        val history = history()
+        backend.account.onWeather = { request ->
+            flow {
+                if (request.from == today.minusDays(89)) withContext(NonCancellable) { delay(5_000) }
+                emit(Samples.weather(request.from, request.to))
+            }
+        }
+        history.setPeriod(Period.QUARTER)
+        testScheduler.advanceTimeBy(100)
+        history.setPeriod(Period.WEEK)
+        advanceUntilIdle()
+        assertEquals(7, history.ui.value.weather.getValue(SectionId.SUNSHINE).chart!!.dates.size)
+        assertEquals(7, history.ui.value.content!!.table.size)
+    }
+
+    @Test
+    fun `each chart keeps its own date, and a few recorded days start picked`() = test {
+        backend.account.onWeather = {
+            flowOf(Samples.weather(it.from, it.to).copy(sunshine = Part.Ready(listOf(DailySunshine(today.minusDays(1), 60.0), DailySunshine(today.minusDays(3), 0.0)))))
+        }
+        val history = history()
+        fun picked(id: SectionId) = history.ui.value.let { it.chartDate(id, it.weather.getValue(id).chart!!) }
+        assertEquals(today.minusDays(1), picked(SectionId.SUNSHINE))
+        assertNull(picked(SectionId.AIR))
+        history.selectChartDate(SectionId.AIR, today)
+        history.selectChartDate(SectionId.SUNSHINE, null)
+        assertEquals(today, picked(SectionId.AIR))
+        assertNull(picked(SectionId.SUNSHINE))
+        assertNull(picked(SectionId.WIND))
+    }
+
+    @Test
+    fun `open sections are remembered for other cities, periods and a new start`() = test {
+        val app = app()
+        val oslo = history(app)
+        assertEquals(setOf(SectionId.TEMPERATURE), oslo.ui.value.openSections)
+        oslo.setSectionOpen(SectionId.AIR, true)
+        oslo.setSectionOpen(SectionId.TEMPERATURE, false)
+        advanceUntilIdle()
+        oslo.setPeriod(Period.WEEK)
+        assertEquals(setOf(SectionId.AIR), oslo.ui.value.openSections)
+        val lisbon = HistoryViewModel(app, Samples.lisbon.id, SavedStateHandle())
+        assertEquals(setOf(SectionId.AIR), lisbon.ui.value.openSections)
+        assertEquals(setOf(SectionId.AIR), history(app()).ui.value.openSections)
     }
 }

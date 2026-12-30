@@ -1,5 +1,8 @@
 package io.github.treefinderer.weather.calc
 
+import io.github.treefinderer.weather.model.AirReading
+import io.github.treefinderer.weather.model.HistoryRows
+import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Provider
 import io.github.treefinderer.weather.model.Reading
 import io.github.treefinderer.weather.model.Slot
@@ -21,30 +24,33 @@ data class Cells(
     val wind: String,
     val precipitation: String,
     val conditions: String,
+    /** Null while the period has no air quality to show or to miss. */
+    val air: AirCells? = null,
 ) {
     /** The fields an open table row adds, in order. */
     val details: List<Pair<String, String>>
         get() = listOf(
             "Feels like" to feelsLike, "Humidity" to humidity, "Wind" to wind,
             "Precipitation" to precipitation, "Conditions" to conditions,
-        )
+        ) + if (air == null) emptyList() else listOf(AQI to air.aqi, "PM2.5" to air.pm25)
     val isEmpty: Boolean get() = temperature == NONE && details.all { it.second == NONE }
 }
+
+/** The name of the table field that has a swatch. */
+const val AQI = "AQI"
+
+/** "32 Fair" with its [band], and "8.4 µg/m³". */
+data class AirCells(val aqi: String, val pm25: String, val band: AqiBand?)
 
 data class TableRow(val date: LocalDate, val label: String, val day: Cells, val night: Cells) {
     val isEmpty: Boolean get() = day.isEmpty && night.isEmpty
 }
 
-/** The temperature chart: dates oldest first, values in the user's unit, null where there is a gap. */
-data class ChartData(
-    val dates: List<LocalDate>,
-    val day: List<Double?>,
-    val night: List<Double?>,
-    val summary: String,
-)
-
-/** Everything History shows for one period and source. [table] is newest first, and empty when there are no readings. */
-data class HistoryContent(val tiles: List<Tile>, val table: List<TableRow>, val chart: ChartData) {
+/**
+ * Everything History shows for one period and source. [table] is newest first, and empty when nothing was recorded.
+ * [waiting] means it is empty so far, but air rows can still come.
+ */
+data class HistoryContent(val tiles: List<Tile>, val table: List<TableRow>, val sections: List<Section>, val waiting: Boolean) {
     val pages: Int get() = maxOf(1, (table.size + TABLE_ROWS - 1) / TABLE_ROWS)
 
     fun page(index: Int): List<TableRow> = table.drop(index * TABLE_ROWS).take(TABLE_ROWS)
@@ -56,21 +62,32 @@ data class HistoryContent(val tiles: List<Tile>, val table: List<TableRow>, val 
     }
 }
 
-/** Works out History for [readings], matching `group`, `value`, `renderStats` and `renderTable` in the website's history.js. */
-fun historyContent(
-    readings: List<Reading>,
-    source: SourceChoice,
-    unit: TemperatureUnit,
-    range: DateRange,
-): HistoryContent {
-    val byKey = readings.associateBy { Triple(it.date, it.slot, it.provider) }
-    val newest = readings.maxOfOrNull { it.date }
-    val oldest = readings.minOfOrNull { it.date }
-    val dates = if (newest == null || oldest == null) emptyList() else generateSequence(newest) { it.minusDays(1) }.takeWhile { it >= oldest }.toList()
+/** One city's loaded period, with what its calculations need to know about the city. [today] is the city's date. */
+data class HistoryInput(
+    val rows: HistoryRows,
+    val source: SourceChoice,
+    val unit: TemperatureUnit,
+    val range: DateRange,
+    val today: LocalDate,
+    val lat: Double?,
+)
 
-    fun numeric(date: LocalDate, slot: Slot, field: (Reading) -> Double?): Double? {
+/** The readings and air rows by date, matching `group`, `value` and `airValue` in the website's history.js. */
+internal class Grouped(val input: HistoryInput) {
+    private val byKey = input.rows.readings.associateBy { Triple(it.date, it.slot, it.provider) }
+    private val airRows = (input.rows.weather.air as? Part.Ready)?.value?.rows.orEmpty()
+    private val airByKey = airRows.associateBy { it.date to it.slot }
+
+    /** Every date from the newest to the oldest with a row, including empty ones between. Air rows count too. */
+    val dates: List<LocalDate> = (input.rows.readings.map { it.date } + airRows.map { it.date }).let { all ->
+        val oldest = all.minOrNull() ?: return@let emptyList()
+        generateSequence(all.max()) { it.minusDays(1) }.takeWhile { it >= oldest }.toList()
+    }
+
+    fun reading(date: LocalDate, slot: Slot, field: (Reading) -> Double?): Double? {
         fun of(provider: Provider) = byKey[Triple(date, slot, provider)]?.let(field)
-        if (source.provider != null) return of(source.provider)
+        val only = input.source.provider
+        if (only != null) return of(only)
         val a = of(Provider.OPEN_METEO)
         val b = of(Provider.MET_NORWAY)
         return if (a != null && b != null) (a + b) / 2 else a ?: b
@@ -79,20 +96,38 @@ fun historyContent(
     // Conditions can't be averaged: Average uses Open-Meteo's code, or MET Norway's when Open-Meteo has none.
     fun code(date: LocalDate, slot: Slot): String? {
         fun of(provider: Provider) = byKey[Triple(date, slot, provider)]?.weatherCode
-        return if (source.provider != null) of(source.provider) else of(Provider.OPEN_METEO) ?: of(Provider.MET_NORWAY)
+        val only = input.source.provider
+        return if (only != null) of(only) else of(Provider.OPEN_METEO) ?: of(Provider.MET_NORWAY)
+    }
+
+    fun air(date: LocalDate, slot: Slot, field: (AirReading) -> Double?): Double? = airByKey[date to slot]?.let(field)
+}
+
+/** Works out History, matching `renderStats` and `renderTable` in the website's history.js. */
+fun historyContent(input: HistoryInput): HistoryContent {
+    val group = Grouped(input)
+    val unit = input.unit
+    val dates = group.dates
+    val withAir = input.rows.weather.air.let { it is Part.Ready || it is Part.Failed }
+
+    fun air(date: LocalDate, slot: Slot): AirCells {
+        val aqi = group.air(date, slot, AirReading::aqi)
+        val pm25 = Format.pm25(group.air(date, slot, AirReading::pm25))
+        return AirCells(aqiText(aqi), if (pm25 == NONE) NONE else "$pm25 µg/m³", aqi?.let(AqiBand::of))
     }
 
     fun cells(date: LocalDate, slot: Slot) = Cells(
-        temperature = Format.temperature(numeric(date, slot, Reading::temperatureC), unit),
-        feelsLike = Format.temperature(numeric(date, slot, Reading::feelsLikeC), unit),
-        humidity = Format.humidity(numeric(date, slot, Reading::humidityPct)),
-        wind = Format.wind(numeric(date, slot, Reading::windSpeedMs), unit),
-        precipitation = Format.precipitation(numeric(date, slot, Reading::precipitationMm), unit),
-        conditions = Conditions.label(code(date, slot)),
+        temperature = Format.temperature(group.reading(date, slot, Reading::temperatureC), unit),
+        feelsLike = Format.temperature(group.reading(date, slot, Reading::feelsLikeC), unit),
+        humidity = Format.humidity(group.reading(date, slot, Reading::humidityPct)),
+        wind = Format.wind(group.reading(date, slot, Reading::windSpeedMs), unit),
+        precipitation = Format.precipitation(group.reading(date, slot, Reading::precipitationMm), unit),
+        conditions = Conditions.label(group.code(date, slot)),
+        air = if (withAir) air(date, slot) else null,
     )
 
     // Newest first, so sums add in the website's order and a tie keeps the newest date.
-    fun temperatures(slot: Slot) = dates.mapNotNull { date -> numeric(date, slot, Reading::temperatureC)?.let { date to it } }
+    fun temperatures(slot: Slot) = dates.mapNotNull { date -> group.reading(date, slot, Reading::temperatureC)?.let { date to it } }
 
     fun extreme(slot: Slot, label: String, best: Pair<LocalDate, Double>?) =
         Tile(slot, label, Format.temperature(best?.second, unit), best?.let { Format.day(it.first) })
@@ -111,31 +146,11 @@ fun historyContent(
         average(Slot.DAY, "Day average", day),
         average(Slot.NIGHT, "Night average", night),
     )
-
-    val chartDates = dates.reversed()
-    fun line(slot: Slot) = chartDates.map { Format.chartValue(numeric(it, slot, Reading::temperatureC), unit) }
-    val dayLine = line(Slot.DAY)
-    val nightLine = line(Slot.NIGHT)
     return HistoryContent(
         tiles = tiles,
         table = dates.map { TableRow(it, Format.day(it), cells(it, Slot.DAY), cells(it, Slot.NIGHT)) },
-        chart = ChartData(chartDates, dayLine, nightLine, chartSummary(dayLine, nightLine, source, unit, range)),
+        // The website shows none of this either while no date has a row.
+        sections = if (dates.isEmpty()) emptyList() else sections(group, tiles),
+        waiting = dates.isEmpty() && input.rows.weather.air is Part.Loading,
     )
-}
-
-/** The sentence a screen reader hears for the chart. It rounds the chart's values again, as the website does. */
-private fun chartSummary(
-    day: List<Double?>,
-    night: List<Double?>,
-    source: SourceChoice,
-    unit: TemperatureUnit,
-    range: DateRange,
-): String {
-    fun spread(line: List<Double?>): String {
-        val values = line.filterNotNull()
-        if (values.isEmpty()) return "no readings"
-        return Format.chartTemperature(values.min(), unit) + " to " + Format.chartTemperature(values.max(), unit)
-    }
-    return "Day and night temperature, ${Format.day(range.from)} to ${Format.day(range.to)}, ${source.label}. " +
-        "Day ${spread(day)}, night ${spread(night)}."
 }

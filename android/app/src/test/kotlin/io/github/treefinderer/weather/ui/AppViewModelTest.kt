@@ -2,6 +2,7 @@ package io.github.treefinderer.weather.ui
 
 import androidx.lifecycle.SavedStateHandle
 import io.github.treefinderer.weather.FakeBackend
+import io.github.treefinderer.weather.FakeSections
 import io.github.treefinderer.weather.Samples
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.data.MemoryStore
@@ -11,6 +12,7 @@ import io.github.treefinderer.weather.data.isRefresh
 import io.github.treefinderer.weather.data.json
 import io.github.treefinderer.weather.data.sessionJson
 import io.github.treefinderer.weather.data.storedSession
+import io.github.treefinderer.weather.model.CardWeather
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.TemperatureUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -51,14 +53,14 @@ class AppViewModelTest {
 
     private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher, testBody = body)
 
-    private fun TestScope.signedOut(backend: FakeBackend) = AppViewModel(backend, SavedStateHandle()).also { advanceUntilIdle() }
+    private fun TestScope.signedOut(backend: FakeBackend) = AppViewModel(backend, SavedStateHandle(), FakeSections()).also { advanceUntilIdle() }
 
     // --- Sign in, through the real data layer and mocked HTTP ---
 
     @Test
     fun `each sign-in failure shows its message and frees the button`() = test {
         val server = MockServer(dispatcher)
-        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher), SavedStateHandle())
+        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher), SavedStateHandle(), FakeSections())
         advanceUntilIdle()
         assertEquals(Session.SignedOut, app.session.value)
 
@@ -87,7 +89,7 @@ class AppViewModelTest {
     @Test
     fun `the button stays busy until 20 seconds have passed`() = test {
         val server = MockServer(dispatcher).apply { respondTo = { awaitCancellation() } }
-        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher), SavedStateHandle())
+        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher), SavedStateHandle(), FakeSections())
         advanceUntilIdle()
         app.signIn("person@example.com", "Secret12345")
         advanceTimeBy(19_900)
@@ -99,7 +101,7 @@ class AppViewModelTest {
     @Test
     fun `a double tap sends one request`() = test {
         val server = MockServer(dispatcher).apply { respondTo = { if ("token" in it.url.encodedPath) json(sessionJson()) else json("[]") } }
-        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher), SavedStateHandle())
+        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher), SavedStateHandle(), FakeSections())
         advanceUntilIdle()
         repeat(2) { app.signIn(" person@example.com ", "Secret12345") }
         advanceUntilIdle()
@@ -126,7 +128,7 @@ class AppViewModelTest {
         val server = MockServer(dispatcher).apply { respondTo = { throw IOException("offline") } }
         val store = MemoryStore(storedSession(Instant.now().minusSeconds(60)))
         val seen = mutableListOf<Session>()
-        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher), SavedStateHandle())
+        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher), SavedStateHandle(), FakeSections())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { app.session.collect { seen += it } }
         advanceUntilIdle()
         assertFalse(Session.SignedOut in seen)
@@ -140,7 +142,7 @@ class AppViewModelTest {
             respondTo = { if (it.isRefresh) json("""{"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token"}""", 400) else json("[]") }
         }
         val store = MemoryStore(storedSession(Instant.now().minusSeconds(60)))
-        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher), SavedStateHandle())
+        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher), SavedStateHandle(), FakeSections())
         advanceUntilIdle()
         assertEquals(Session.SignedOut, app.session.value)
         assertEquals("Please sign in again.", app.signIn.value.errorText)
@@ -151,7 +153,7 @@ class AppViewModelTest {
     fun `sign-out returns to Sign in at once and drops the data, even when its request fails`() = test {
         val server = MockServer(dispatcher)
         val store = MemoryStore(storedSession(Instant.now().plusSeconds(3000)))
-        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher), SavedStateHandle())
+        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher), SavedStateHandle(), FakeSections())
         advanceUntilIdle()
         assertTrue(app.cities.value.list != null)
         server.respondTo = { awaitCancellation() }
@@ -173,7 +175,7 @@ class AppViewModelTest {
         assertTrue(app.signIn.value.openingDemo)
         advanceUntilIdle()
         assertTrue((app.session.value as Session.Open).demo)
-        assertEquals(Samples.cities, app.cities.value.list?.cities)
+        assertEquals(Samples.cities.map { it.city }, app.cities.value.list?.cities?.map { it.city })
         app.exitDemo()
         advanceUntilIdle()
         assertEquals(Session.SignedOut, app.session.value)
@@ -195,7 +197,7 @@ class AppViewModelTest {
     fun `every sign-in and demo has a new id, but a restored session keeps its own`() = test {
         val saved = SavedStateHandle()
         val backend = FakeBackend()
-        val app = AppViewModel(backend, saved)
+        val app = AppViewModel(backend, saved, FakeSections())
         advanceUntilIdle()
         app.openDemo()
         advanceUntilIdle()
@@ -205,7 +207,7 @@ class AppViewModelTest {
         advanceUntilIdle()
         val account = (app.session.value as Session.Open).id
         assertNotEquals(demo, account)
-        val restarted = AppViewModel(backend.apply { hasSession = true }, saved)
+        val restarted = AppViewModel(backend.apply { hasSession = true }, saved, FakeSections())
         advanceUntilIdle()
         assertEquals(Session.Open(demo = false, id = account), restarted.session.value)
     }
@@ -221,7 +223,7 @@ class AppViewModelTest {
         app.loadCities()
         advanceUntilIdle()
         assertTrue(app.cities.value.failed)
-        assertEquals(Samples.cities, app.cities.value.list?.cities)
+        assertEquals(Samples.cities.map { it.city }, app.cities.value.list?.cities?.map { it.city })
         backend.account.onCities = works
         app.loadCities()
         advanceUntilIdle()
@@ -232,7 +234,7 @@ class AppViewModelTest {
     fun `coming back reloads only after more than an hour`() = test {
         var time = Instant.parse("2026-12-29T10:00:00Z")
         val backend = FakeBackend().apply { hasSession = true }
-        val app = AppViewModel(backend, SavedStateHandle()) { time }
+        val app = AppViewModel(backend, SavedStateHandle(), FakeSections()) { time }
         advanceUntilIdle()
         time = time.plusSeconds(3600)
         app.citiesShown()
@@ -253,5 +255,48 @@ class AppViewModelTest {
         reply.complete(Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)))
         advanceUntilIdle()
         assertEquals(CitiesUi(), app.cities.value)
+    }
+
+    // --- Cards' optional lines (spec 0029) ---
+
+    @Test
+    fun `the list shows before its optional lines, and a refresh keeps those it can't read`() = test {
+        val works = Samples::cardWeather
+        val backend = FakeBackend().apply { hasSession = true; account.onCardWeather = { delay(1_000); works(it) } }
+        val app = AppViewModel(backend, SavedStateHandle(), FakeSections())
+        fun oslo() = app.cities.value.list!!.cities.first().weather
+        advanceTimeBy(500)
+        assertEquals(CardWeather(), oslo())
+        assertFalse(app.cities.value.loading)
+        advanceUntilIdle()
+        assertEquals(works(Samples.oslo), oslo())
+
+        backend.account.onCardWeather = { delay(1_000); works(it).copy(air = null) }
+        app.loadCities()
+        advanceTimeBy(500)
+        assertEquals("nothing flickers", works(Samples.oslo), oslo())
+        advanceUntilIdle()
+        assertEquals(works(Samples.oslo), oslo())
+    }
+
+    @Test
+    fun `a second load doesn't wait for the first one's optional lines`() = test {
+        val backend = FakeBackend().apply { hasSession = true; account.onCardWeather = { awaitCancellation() } }
+        val app = signedOut(backend)
+        backend.account.onCardWeather = { Samples.cardWeather(it) }
+        assertTrue(app.loadCities().await() is Loaded.Success)
+        advanceUntilIdle()
+        assertEquals(2, backend.account.citiesRequests)
+        assertEquals(Samples.cardWeather(Samples.oslo), app.cities.value.list!!.cities.first().weather)
+    }
+
+    @Test
+    fun `opening Sign in clears an old message`() = test {
+        val app = signedOut(FakeBackend())
+        app.signIn("", "")
+        advanceUntilIdle()
+        assertEquals(SignInError.EMPTY, app.signIn.value.error)
+        app.signInOpened()
+        assertNull(app.signIn.value.error)
     }
 }

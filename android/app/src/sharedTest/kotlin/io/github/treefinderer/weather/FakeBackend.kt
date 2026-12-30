@@ -1,16 +1,33 @@
 package io.github.treefinderer.weather
 
+import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Backend
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.data.SignInResult
 import io.github.treefinderer.weather.data.WeatherRepository
+import io.github.treefinderer.weather.model.AirPeriod
+import io.github.treefinderer.weather.model.AirReading
+import io.github.treefinderer.weather.model.CardWeather
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.CityWithLatest
+import io.github.treefinderer.weather.model.DailyPrecipitation
+import io.github.treefinderer.weather.model.DailySunshine
+import io.github.treefinderer.weather.model.HistoryRows
+import io.github.treefinderer.weather.model.Latest
+import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Provider
 import io.github.treefinderer.weather.model.Reading
+import io.github.treefinderer.weather.model.SeaReading
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
+import io.github.treefinderer.weather.model.Weather
+import io.github.treefinderer.weather.ui.OpenSections
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
 /** Made-up data, answered as each test sets it. */
@@ -19,18 +36,36 @@ class FakeRepository : WeatherRepository {
 
     var onCities: suspend () -> Loaded<CityList> = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
     var onHistory: suspend (HistoryRequest) -> Loaded<List<Reading>> = { Loaded.Success(Samples.readings(it.from, it.to)) }
+
+    /** The optional parts, which arrive after the readings. Each value is one step. */
+    var onWeather: (HistoryRequest) -> Flow<Weather> = { flowOf(Samples.weather(it.from, it.to)) }
+
+    /** The cards' optional rows, which arrive after the list. */
+    var onCardWeather: suspend (City) -> CardWeather = { Samples.cardWeather(it) }
     var citiesRequests = 0
     val historyRequests = mutableListOf<HistoryRequest>()
 
-    override suspend fun cities(): Loaded<CityList> {
+    override fun cities() = flow {
         citiesRequests++
-        return onCities()
+        val reply = onCities()
+        emit(reply)
+        if (reply is Loaded.Success) {
+            emit(Loaded.Success(reply.value.copy(cities = reply.value.cities.map { it.copy(weather = onCardWeather(it.city)) })))
+        }
     }
 
-    override suspend fun history(cityId: Long, from: LocalDate, to: LocalDate): Loaded<List<Reading>> {
+    override fun history(cityId: Long, from: LocalDate, to: LocalDate) = flow {
         val request = HistoryRequest(cityId, from, to)
         historyRequests += request
-        return onHistory(request)
+        when (val reply = onHistory(request)) {
+            is Loaded.Success -> {
+                emit(Loaded.Success(HistoryRows(reply.value)))
+                emitAll(onWeather(request).map { Loaded.Success(HistoryRows(reply.value, it)) })
+            }
+            is Loaded.Failed -> emit(Loaded.Failed)
+            is Loaded.SessionEnded -> emit(Loaded.SessionEnded)
+            is Loaded.Gone -> emit(Loaded.Gone)
+        }
     }
 }
 
@@ -55,8 +90,8 @@ class FakeBackend : Backend {
 }
 
 object Samples {
-    val oslo = City(3143244, "Oslo", "Oslo", "Norway", "Europe/Oslo")
-    val lisbon = City(2267057, "Lisbon", null, "Portugal", "Europe/Lisbon")
+    val oslo = City(3143244, "Oslo", "Oslo", "Norway", "Europe/Oslo", 59.91273)
+    val lisbon = City(2267057, "Lisbon", null, "Portugal", "Europe/Lisbon", 38.71667)
 
     /** Two sources, day and night, for every date, except a gap of three dates in each month. */
     fun readings(from: LocalDate, to: LocalDate): List<Reading> =
@@ -72,7 +107,49 @@ object Samples {
             }
         }.toList()
 
+    private fun days(from: LocalDate, to: LocalDate) = generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.toList()
+
+    /** Every optional part, with gaps in the daily totals and nothing after [to]'s day before. */
+    fun weather(from: LocalDate, to: LocalDate): Weather {
+        val finished = days(from, to.minusDays(1)).filter { it.dayOfMonth % 7 != 0 }
+        return Weather(
+            air = Part.Ready(
+                AirPeriod(
+                    // The same dates as the readings.
+                    readings(from, to).map { it.date }.distinct().flatMap { date ->
+                        val n = date.dayOfYear
+                        listOf(
+                            AirReading(Slot.DAY, date, 20.0 + n % 50, 5.0 + n % 9, (n % 7).toDouble(), 0.0, (n % 30) * 8.0, (n % 11) * 2.0),
+                            AirReading(Slot.NIGHT, date, 15.0 + n % 40, 4.0 + n % 8, null, 0.0, (n % 30) * 6.0, n % 11 * 1.0),
+                        )
+                    },
+                ),
+            ),
+            sea = Part.Ready(days(from, to).flatMap { listOf(SeaReading(Slot.DAY, it, 8.0 + it.dayOfYear % 3), SeaReading(Slot.NIGHT, it, 7.5)) }),
+            precipitation = Part.Ready(finished.map { DailyPrecipitation(it, (it.dayOfYear % 6) * 1.5, if (it.monthValue in 4..10) 0.0 else (it.dayOfYear % 5) * 0.8) }),
+            sunshine = Part.Ready(finished.map { DailySunshine(it, (it.dayOfYear % 5) * 5400.0) }),
+        )
+    }
+
+    /** Oslo has every line, with the sea's from another time than the headline. Lisbon has no air row yet and no sea. */
+    fun cardWeather(city: City): CardWeather {
+        val today = LocalDate.of(2026, 12, 29)
+        return if (city.id == oslo.id) CardWeather(
+            Latest(AirReading(Slot.DAY, today, 32.0, 8.4, 2.0, 0.0, 240.0, 3.0)),
+            Latest(SeaReading(Slot.NIGHT, today, 7.6)),
+            Latest(DailySunshine(today.minusDays(1), 12240.0)),
+        ) else CardWeather(Latest(null), Latest(null), Latest(null))
+    }
+
     private val latest = LocalDate.of(2026, 12, 29).let { readings(it, it) }
 
     val cities = listOf(CityWithLatest(oslo, latest), CityWithLatest(lisbon, emptyList()))
+}
+
+/** The remembered sections, in memory. */
+class FakeSections(var open: Set<SectionId> = OpenSections.FIRST) : OpenSections {
+    override fun read() = open
+    override fun write(open: Set<SectionId>) {
+        this.open = open
+    }
 }

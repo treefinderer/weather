@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.treefinderer.weather.calc.AqiBand
 
 // The website's tokens (style.css) in Material's roles, as set by docs/design/0013-android-app.md.
 private val LightColors = lightColorScheme(
@@ -56,15 +57,30 @@ data class WxColors(
     val chartGrid: Color,
     val chartText: Color,
     val segTrack: Color,
-)
+    val chartDaylight: Color,
+    val chartSunshine: Color,
+    val birch: Color,
+    val ok: Color,
+    /** A thin edge that keeps a pale swatch visible. */
+    val swatchRing: Color,
+    private val bands: List<Color>,
+) {
+    fun band(band: AqiBand): Color = bands[band.ordinal]
+}
 
 private val LightWx = WxColors(
     dark = false, topBar = Color(0xFFFFFFFF), chartDay = Color(0xFFC2410C), chartNight = Color(0xFF3B5BDB),
     chartGrid = Color(0xFFE5E5EA), chartText = Color(0xFF6E6E73), segTrack = Color(0xFFE8E8ED),
+    chartDaylight = Color(0xFFA16207), chartSunshine = Color(0xFF4D7C0F), birch = Color(0xFF7D2181), ok = Color(0xFF1E7A3A),
+    swatchRing = Color.Black.copy(alpha = 0.3f),
+    bands = listOf(Color(0xFF0E8FA0), Color(0xFF2F9A5C), Color(0xFFA88600), Color(0xFFD83A3A), Color(0xFF960032), Color(0xFF7D2181)),
 )
 private val DarkWx = WxColors(
     dark = true, topBar = Color(0xFF161617), chartDay = Color(0xFFFFA94D), chartNight = Color(0xFF91A7FF),
     chartGrid = Color(0xFF38383A), chartText = Color(0xFFA1A1A6), segTrack = Color(0xFF1C1C1E),
+    chartDaylight = Color(0xFFFCD34D), chartSunshine = Color(0xFF84CC16), birch = Color(0xFFB87FD6), ok = Color(0xFF30D158),
+    swatchRing = Color.White.copy(alpha = 0.4f),
+    bands = listOf(Color(0xFF50D8E6), Color(0xFF5CC98A), Color(0xFFE8C547), Color(0xFFFF5C5C), Color(0xFFE0457A), Color(0xFFB87FD6)),
 )
 
 private val LocalWxColors = staticCompositionLocalOf { LightWx }
@@ -94,6 +110,10 @@ private val WxShapes = Shapes(
 )
 
 object WxTheme {
+    /** Welcome's title, and its sections' titles. */
+    val heroTitle = style(40, 44, FontWeight.Bold, (-1).sp)
+    val bandTitle = style(26, 32, FontWeight.Bold, (-0.25).sp)
+
     val colors: WxColors
         @Composable get() = LocalWxColors.current
 }

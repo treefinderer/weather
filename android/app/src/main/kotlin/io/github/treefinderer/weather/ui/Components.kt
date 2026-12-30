@@ -5,13 +5,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -56,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -67,8 +67,11 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -83,6 +86,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import io.github.treefinderer.weather.R
+import io.github.treefinderer.weather.calc.AqiBand
+import io.github.treefinderer.weather.calc.NONE
 
 /** The brief's one rule for small screens and large text: column width in dp ÷ font scale. */
 enum class Fit {
@@ -115,6 +120,32 @@ fun Modifier.focusRing(shape: Shape, inside: Boolean = false): Modifier {
         }
     }
 }
+
+/** Tells whether this part of the page is within a screen's height of what is visible. */
+@Composable
+fun Modifier.nearScreen(onChange: (Boolean) -> Unit): Modifier {
+    val screen = LocalWindowInfo.current.containerSize.height
+    return onGloballyPositioned {
+        val top = it.positionInWindow().y
+        onChange(top < 2 * screen && top + it.size.height > -screen)
+    }
+}
+
+/** Points down when closed and up when open. */
+@Composable
+fun Chevron(isOpen: Boolean, modifier: Modifier = Modifier) =
+    Icon(painterResource(R.drawable.ic_expand), null, modifier.size(20.dp).rotate(if (isOpen) 180f else 0f), MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** An air quality band's colour. Its name is always beside it. */
+@Composable
+fun Swatch(band: AqiBand, modifier: Modifier = Modifier) =
+    Box(modifier.size(10.dp).background(WxTheme.colors.band(band), CircleShape).border(1.dp, WxTheme.colors.swatchRing, CircleShape))
+
+/** A value as it is spoken. */
+fun spoken(value: String): String = if (value == NONE) NO_READING else value
+
+/** Spoken instead of a dash. */
+const val NO_READING = "no reading"
 
 private val ButtonPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
 private const val DISABLED = 0.45f
@@ -181,9 +212,12 @@ fun BarIcon(icon: Int, name: String, onClick: () -> Unit, enabled: Boolean = tru
     }
 }
 
-/** What the bar shows: the logo, or Back when [onBack] is set, then Refresh and More when they are set. */
-class BarActions(
+/** What the bar shows: the logo, or Back when [onBack] is set, then each action that is set. */
+data class BarActions(
     val onBack: (() -> Unit)? = null,
+    val onSignIn: (() -> Unit)? = null,
+    val signInEnabled: Boolean = true,
+    val onJump: (() -> Unit)? = null,
     val onRefresh: (() -> Unit)? = null,
     val refreshing: Boolean = false,
     val onAbout: (() -> Unit)? = null,
@@ -192,7 +226,7 @@ class BarActions(
 )
 
 @Composable
-private fun TopBar(actions: BarActions) {
+fun TopBar(actions: BarActions) {
     Column(Modifier.fillMaxWidth().background(WxTheme.colors.topBar)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -203,10 +237,11 @@ private fun TopBar(actions: BarActions) {
         ) {
             if (actions.onBack != null) {
                 BarIcon(R.drawable.ic_back, "Back", actions.onBack)
-                Spacer(Modifier.weight(1f))
+                Box(Modifier.weight(1f), Alignment.CenterEnd) { if (actions.onJump != null) JumpButton(actions.onJump) }
             } else {
                 Wordmark(Modifier.weight(1f).padding(start = 12.dp))
             }
+            if (actions.onSignIn != null) TextAction("Sign in", actions.onSignIn, enabled = actions.signInEnabled)
             if (actions.onRefresh != null) BarIcon(R.drawable.ic_refresh, "Refresh", actions.onRefresh, !actions.refreshing)
             if (actions.onAbout != null) MoreMenu(actions.onAbout, actions.leaveLabel, actions.onLeave)
         }
@@ -234,6 +269,25 @@ private fun Wordmark(modifier: Modifier) = BoxWithConstraints(modifier) {
     }
 }
 
+/** "Jump to", or a list icon with that name where the text doesn't fit on one line. */
+@Composable
+private fun JumpButton(onClick: () -> Unit) = BoxWithConstraints(contentAlignment = Alignment.CenterEnd) {
+    val measurer = rememberTextMeasurer()
+    val needed = with(LocalDensity.current) { measurer.measure(JUMP_TO, MaterialTheme.typography.labelLarge, maxLines = 1).size.width.toDp() }
+    // The text, its icon and the button's own sides.
+    if (needed + 52.dp > maxWidth) return@BoxWithConstraints BarIcon(R.drawable.ic_list, JUMP_TO, onClick)
+    TextButton(
+        onClick,
+        Modifier.focusRing(CircleShape, inside = true).heightIn(min = 48.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 10.dp, end = 8.dp, bottom = 10.dp),
+    ) {
+        ButtonText(JUMP_TO)
+        Icon(painterResource(R.drawable.ic_arrow_drop_down), null, Modifier.padding(start = 4.dp).size(24.dp))
+    }
+}
+
+const val JUMP_TO = "Jump to"
+
 @Composable
 private fun MoreMenu(onAbout: () -> Unit, leaveLabel: String, onLeave: () -> Unit) = Box {
     var open by remember { mutableStateOf(false) }
@@ -249,18 +303,17 @@ private fun MoreMenu(onAbout: () -> Unit, leaveLabel: String, onLeave: () -> Uni
     }
 }
 
-/** A screen: an optional pinned bar over one vertical scroll with a centred content column. */
+/** A screen: a pinned bar over one vertical scroll with a centred content column. */
 @Composable
 fun Page(
-    bar: BarActions?,
+    bar: BarActions,
     scroll: ScrollState,
     modifier: Modifier = Modifier,
     maxWidth: Dp = 640.dp,
     content: @Composable ColumnScope.(Fit) -> Unit,
 ) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Without a bar, the content still stops below the status bar.
-        if (bar != null) TopBar(bar) else Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
+        TopBar(bar)
         BoxWithConstraints(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
@@ -311,7 +364,8 @@ fun ErrorText(text: String, modifier: Modifier = Modifier) = Text(
     fontWeight = FontWeight.Medium,
 )
 
-private val animated: Boolean get() = ValueAnimator.areAnimatorsEnabled()
+/** False when the phone's animations are off. */
+val animated: Boolean get() = ValueAnimator.areAnimatorsEnabled()
 
 /** Still when the system's animations are off; the text beside it carries the meaning. */
 @Composable
@@ -366,26 +420,33 @@ fun RefreshFailedCard(text: String, busy: Boolean, onTryAgain: () -> Unit) = WxC
     }
 }
 
+/** The button sits beside the text, to leave room for the page, and under it where both don't fit. */
 @Composable
-fun DemoBanner(onExit: () -> Unit) {
+fun DemoBanner(fit: Fit, onExit: () -> Unit) {
     val strip = MaterialTheme.colorScheme.primary
+    val text = @Composable { modifier: Modifier ->
+        Text("You're exploring a demo account. It's read-only.", modifier, style = MaterialTheme.typography.titleMedium)
+    }
+    val inside = Modifier
+        .drawWithContent {
+            drawContent()
+            val width = 4.dp.toPx()
+            val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+            drawRect(strip, Offset(left, 0f), Size(width, size.height))
+        }
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 12.dp)
     WxCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .drawWithContent {
-                    drawContent()
-                    val width = 4.dp.toPx()
-                    val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
-                    drawRect(strip, Offset(left, 0f), Size(width, size.height))
-                }
-                .fillMaxWidth()
-                .padding(16.dp),
-        ) {
-            Text("You're exploring a demo account. It's read-only.", style = MaterialTheme.typography.titleMedium)
-            OutlinedAction("Exit demo", onExit)
+        if (fit == Fit.STACKED) {
+            Column(inside, Arrangement.spacedBy(12.dp)) {
+                text(Modifier)
+                OutlinedAction("Exit demo", onExit)
+            }
+        } else {
+            Row(inside, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                text(Modifier.weight(1f))
+                OutlinedAction("Exit demo", onExit)
+            }
         }
     }
 }

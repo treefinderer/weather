@@ -1,6 +1,5 @@
 package io.github.treefinderer.weather.ui
 
-import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -15,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -39,6 +39,7 @@ import io.github.treefinderer.weather.R
 
 private const val WEBSITE = "https://treefinderer.github.io/weather/"
 
+private const val WELCOME = "welcome"
 private const val SIGN_IN = "signin"
 private const val CITIES = "cities"
 private const val HISTORY = "history"
@@ -81,10 +82,25 @@ private fun browser(): (String) -> Unit {
 private fun SignedOut(app: AppViewModel) {
     val nav = rememberNavController()
     val open = browser()
-    Screens(nav, SIGN_IN) {
+    // A session that ended needs signing in again, so it skips Welcome.
+    val start = rememberSaveable { if (app.signIn.value.error == SignInError.SESSION_ENDED) SIGN_IN else WELCOME }
+    Screens(nav, start) {
+        composable(WELCOME) {
+            val ui by app.signIn.collectAsStateWithLifecycle()
+            WelcomeScreen(
+                ui, onSignIn = { app.signInOpened(); nav.open(SIGN_IN) }, onDemo = app::openDemo,
+                onGetStarted = { open(WEBSITE) }, onAbout = { nav.open(ABOUT) }, onLink = open,
+            )
+        }
         composable(SIGN_IN) {
             val ui by app.signIn.collectAsStateWithLifecycle()
-            SignInScreen(ui, app::signIn, app::openDemo, { open(WEBSITE) }, { nav.open(ABOUT) })
+            // Only once, even when Back is tapped twice.
+            fun back() {
+                if (nav.currentDestination?.route != SIGN_IN) return
+                if (nav.previousBackStackEntry != null) nav.popBackStack() else nav.navigate(WELCOME) { popUpTo(SIGN_IN) { inclusive = true } }
+            }
+            BackHandler(onBack = ::back)
+            SignInScreen(ui, app::signIn, { open(WEBSITE) }, ::back)
         }
         composable(ABOUT) { AboutScreen(nav::back, open) }
     }
@@ -108,7 +124,7 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
             }
             BackHandler(enabled = demo) { app.exitDemo() }
             CitiesScreen(
-                ui, bar(ui.loading && ui.list != null, { app.loadCities() }), exitDemo,
+                ui, app.now, bar(ui.loading && ui.list != null, { app.loadCities() }), exitDemo,
                 onRefresh = { app.loadCities() }, onCity = { nav.open("$HISTORY/$it") }, onWebsite = { open(WEBSITE) },
             )
         }
@@ -128,7 +144,7 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
 
 @Composable
 private fun Screens(nav: NavHostController, start: String, builder: NavGraphBuilder.() -> Unit) {
-    if (ValueAnimator.areAnimatorsEnabled()) {
+    if (animated) {
         NavHost(nav, start, builder = builder)
     } else {
         NavHost(nav, start, enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None }, builder = builder)

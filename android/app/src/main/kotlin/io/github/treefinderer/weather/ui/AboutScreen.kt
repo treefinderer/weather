@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 private val LINKS = listOf(
     "Open-Meteo" to "https://open-meteo.com/",
     "MET Norway" to "https://api.met.no/",
+    "Copernicus Atmosphere Monitoring Service" to "https://atmosphere.copernicus.eu/",
+    "E.U. Copernicus Marine Service" to "https://marine.copernicus.eu/",
     "CC BY 4.0" to "https://creativecommons.org/licenses/by/4.0/",
 )
 
@@ -38,7 +40,11 @@ fun AboutScreen(onBack: () -> Unit, onLink: (String) -> Unit) = Page(BarActions(
                 "Weather data from Open-Meteo and MET Norway. Weather Insights records past readings; it doesn't forecast.",
                 Modifier.padding(horizontal = 16.dp), style = body,
             )
-            Text("Average is calculated by this app.", Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp), style = body)
+            listOf(
+                "Air quality from Open-Meteo (CC BY 4.0), using Copernicus Atmosphere Monitoring Service data.",
+                "Sea temperature from Open-Meteo Marine (CC BY 4.0), generated using E.U. Copernicus Marine Service information.",
+                "Average is calculated by this app.",
+            ).forEach { Text(it, Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp), style = body) }
             HorizontalDivider(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
             LINKS.forEach { (name, address) ->
                 Box(

@@ -1,7 +1,8 @@
 package io.github.treefinderer.weather.data
 
 import io.github.treefinderer.weather.model.CityList
-import io.github.treefinderer.weather.model.Reading
+import io.github.treefinderer.weather.model.HistoryRows
+import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
 /** The outcome of a read. */
@@ -18,13 +19,18 @@ sealed interface Loaded<out T> {
     data object Gone : Loaded<Nothing>
 }
 
-/** Reads cities and readings. The signed-in account and the demo each have an implementation. */
+/**
+ * Reads cities and their weather. The signed-in account and the demo each have an implementation.
+ *
+ * Both flows give what the screen needs first. After a success they give the same value again as its optional parts
+ * arrive, and end when every part has arrived or failed. A failed part never fails the whole.
+ */
 interface WeatherRepository {
     /** The unit and the cities in the order they were added, each with its latest readings. */
-    suspend fun cities(): Loaded<CityList>
+    fun cities(): Flow<Loaded<CityList>>
 
-    /** Both sources' readings for a city from [from] to [to], inclusive. */
-    suspend fun history(cityId: Long, from: LocalDate, to: LocalDate): Loaded<List<Reading>>
+    /** A city's readings from both sources, and its other weather, from [from] to [to], inclusive. */
+    fun history(cityId: Long, from: LocalDate, to: LocalDate): Flow<Loaded<HistoryRows>>
 }
 
 sealed interface SignInResult {

@@ -1,13 +1,11 @@
 package io.github.treefinderer.weather.ui
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,33 +31,28 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.treefinderer.weather.calc.HistoryContent
 import io.github.treefinderer.weather.calc.NONE
+import io.github.treefinderer.weather.calc.SeriesStyle
 import io.github.treefinderer.weather.calc.TableRow
 import io.github.treefinderer.weather.calc.Tile
 import io.github.treefinderer.weather.model.Period
@@ -69,15 +62,25 @@ import kotlinx.coroutines.launch
 
 private const val LOAD_FAILED = "Couldn't load the history. Check your connection and try again."
 
-/** A value as it is spoken. */
-fun spoken(value: String): String = if (value == NONE) NO_READING else value
-
 @Composable
 fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onExitDemo: (() -> Unit)?) {
     val scroll = rememberScrollState()
-    Page(bar, scroll) { fit ->
+    val gap = with(LocalDensity.current) { 8.dp.toPx() }
+    val places = remember(scroll, gap) { Places(scroll, gap) }
+    val scope = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf(false) }
+    val loaded = ui.content?.takeIf { it.table.isNotEmpty() }
+    if (loaded == null) choosing = false
+    if (choosing && loaded != null) {
+        JumpSheet(loaded.sections, onClose = { choosing = false }) { place ->
+            if (place is Place.OfSection) actions.setSectionOpen(place.id, true)
+            scope.launch { places.goTo(place) }
+        }
+    }
+    Page(bar.copy(onJump = if (loaded != null) ({ choosing = true }) else null), scroll) { fit ->
+        Spacer(Modifier.onGloballyPositioned { places.top = it })
         Spacer(Modifier.height(16.dp))
-        if (onExitDemo != null) DemoBanner(onExitDemo)
+        if (onExitDemo != null) DemoBanner(fit, onExitDemo)
         if (ui.refreshFailed) RefreshFailedCard(LOAD_FAILED, ui.refreshing, actions::tryAgain)
         // The name comes with the city list, which can still be loading after a restart.
         ScreenTitle(ui.city?.place ?: "History")
@@ -92,7 +95,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
             return@Page
         }
         Spacer(Modifier.height(16.dp))
-        PeriodMenu(ui.period, actions::setPeriod)
+        PeriodMenu(ui.period, actions::setPeriod, Modifier.place(places, Place.Period))
         Spacer(Modifier.height(12.dp))
         if (fit == Fit.STACKED) SourceRadios(ui.source, actions::setSource) else SourceSegments(ui.source, actions::setSource)
         Spacer(Modifier.height(16.dp))
@@ -100,15 +103,14 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
         val content = ui.content
         when {
             ui.status == HistoryStatus.FAILED -> FailedStatus(LOAD_FAILED, actions::tryAgain)
-            content == null -> LoadingStatus("Loading history…")
+            content == null || content.waiting -> LoadingStatus("Loading history…")
             content.table.isEmpty() ->
                 StatusText("No readings in this period. Readings are recorded at 12am and 12pm local time.", Modifier.padding(vertical = 24.dp))
             else -> {
                 Tiles(content.tiles, fit)
-                Spacer(Modifier.height(12.dp))
-                ChartCard(content, ui, actions)
-                Spacer(Modifier.height(12.dp))
-                Readings(content, ui, actions, fit, scroll)
+                Sections(content.sections, ui, actions, fit, places)
+                Spacer(Modifier.height(20.dp))
+                Readings(content, ui, actions, fit, places)
             }
         }
     }
@@ -116,10 +118,10 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PeriodMenu(period: Period, onPeriod: (Period) -> Unit) {
+private fun PeriodMenu(period: Period, onPeriod: (Period) -> Unit, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val surface = MaterialTheme.colorScheme.surface
-    ExposedDropdownMenuBox(open, { open = it }) {
+    ExposedDropdownMenuBox(open, { open = it }, modifier) {
         OutlinedTextField(
             value = period.label,
             onValueChange = {},
@@ -223,7 +225,7 @@ private fun TileCard(tile: Tile, modifier: Modifier) {
     WxCard(modifier.clearAndSetSemantics { contentDescription = listOfNotNull(tile.label, spoken(tile.value), tile.caption).joinToString(", ") }) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LineSample(tile.slot, width = 16.dp, withMarker = false)
+                SeriesSample(if (tile.slot == Slot.DAY) SeriesStyle.DAY else SeriesStyle.NIGHT, width = 16.dp, withMarker = false)
                 Spacer(Modifier.width(8.dp))
                 Text(tile.label, style = MaterialTheme.typography.labelMedium, color = muted)
             }
@@ -236,79 +238,22 @@ private fun TileCard(tile: Tile, modifier: Modifier) {
     }
 }
 
-@Composable
-private fun ChartCard(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel) = WxCard(Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(12.dp)) {
-        CardTitle("Day and night temperature")
-        FlowRow(
-            Modifier.padding(top = 8.dp, bottom = 8.dp).clearAndSetSemantics {},
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Slot.entries.forEach { SampleText(it, it.label, MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        val short = LocalWindowInfo.current.containerDpSize.height < 480.dp
-        TemperatureChart(content.chart, ui.chartDate, actions::selectChartDate, if (short) 200.dp else 240.dp)
-        Box(Modifier.padding(top = 12.dp)) {
-            // The widest readout holds the space, so the page doesn't move when a date is picked.
-            Readout("Dec 28", "-88°C", "-88°C", Modifier.alpha(0f).clearAndSetSemantics {})
-            val row = content.table.find { it.date == ui.chartDate }
-            if (row == null) {
-                Text(
-                    "Tap the chart to see a date.", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Readout(
-                    row.label, row.day.temperature, row.night.temperature,
-                    Modifier.clearAndSetSemantics {
-                        contentDescription = rowDescription(row)
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                )
-            }
-        }
-    }
-}
-
-/** A line sample and its text, which wrap together. */
-@Composable
-private fun SampleText(slot: Slot, text: String, color: Color) = Row(verticalAlignment = Alignment.CenterVertically) {
-    LineSample(slot)
-    Spacer(Modifier.width(6.dp))
-    Text(text, style = MaterialTheme.typography.bodySmall, color = color)
-}
-
-@Composable
-private fun Readout(date: String, day: String, night: String, modifier: Modifier) = FlowRow(
-    modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
-) {
-    val color = MaterialTheme.colorScheme.onSurface
-    Text(date, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color)
-    SampleText(Slot.DAY, "${Slot.DAY.label} $day", color)
-    SampleText(Slot.NIGHT, "${Slot.NIGHT.label} $night", color)
-}
-
 /** "Dec 29. Day (12pm) -2°C. Night (12am) -6°C". */
 internal fun rowDescription(row: TableRow) =
     "${row.label}. ${Slot.DAY.label} ${spoken(row.day.temperature)}. ${Slot.NIGHT.label} ${spoken(row.night.temperature)}"
 
 @Composable
-private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, scroll: ScrollState) {
+private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places) {
     val scope = rememberCoroutineScope()
-    val heading = remember { FocusRequester() }
-    var top by remember { mutableIntStateOf(0) }
     // A new page starts at its heading, for the eye and for the reader.
     fun turnTo(page: Int) {
         actions.setPage(page)
-        scope.launch {
-            heading.requestFocus()
-            scroll.animateScrollTo(top)
-        }
+        scope.launch { places.goTo(Place.Readings) }
     }
 
-    WxCard(Modifier.fillMaxWidth().onGloballyPositioned { top = it.positionInParent().y.toInt() }) {
+    WxCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 12.dp)) {
-            CardTitle("Daily readings", Modifier.padding(horizontal = 12.dp).focusRequester(heading).focusable())
+            CardTitle("Daily readings", Modifier.padding(horizontal = 12.dp).place(places, Place.Readings).focusable())
             ReadingsTable(content.page(ui.page), ui.openDates, actions::toggleDate, stacked = fit == Fit.STACKED)
         }
     }

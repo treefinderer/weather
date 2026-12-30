@@ -46,9 +46,8 @@ import io.github.treefinderer.weather.R
 fun SignInScreen(
     ui: SignInUi,
     onSignIn: (email: String, password: String) -> Unit,
-    onDemo: () -> Unit,
     onWebsite: () -> Unit,
-    onAbout: () -> Unit,
+    onBack: () -> Unit,
 ) {
     var email by rememberSaveable { mutableStateOf("") }
     // Never saved: a rotation clears it.
@@ -69,8 +68,8 @@ fun SignInScreen(
         if (ui.error != null) errorInView.bringIntoView()
     }
 
-    Page(bar = null, scroll = rememberScrollState(), maxWidth = 480.dp) {
-        Column(Modifier.fillMaxWidth().padding(top = 48.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Page(BarActions(onBack = onBack), scroll = rememberScrollState(), maxWidth = 480.dp) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Image(painterResource(R.drawable.ic_logo), null, Modifier.size(56.dp))
             Spacer(Modifier.height(16.dp))
             ScreenTitle("Weather Insights", Modifier.align(Alignment.CenterHorizontally))
@@ -98,12 +97,8 @@ fun SignInScreen(
         Spacer(Modifier.height(16.dp))
         FilledAction(
             if (ui.signingIn) "Signing in…" else "Sign in",
-            { onSignIn(email, password) }, Modifier.fillMaxWidth(), enabled = !ui.openingDemo, busy = ui.signingIn,
+            { onSignIn(email, password) }, Modifier.fillMaxWidth(), busy = ui.signingIn,
         )
-        Spacer(Modifier.height(12.dp))
-        OutlinedAction(if (ui.openingDemo) "Loading the demo…" else "Explore a demo account", onDemo, Modifier.fillMaxWidth(), enabled = !ui.busy)
-        if (ui.demoFailed) ErrorText("The demo isn't available right now. Please try again later.", Modifier.padding(top = 8.dp))
-
         HorizontalDivider(Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Text(
             "Opens the website. To create an account, choose Get started. To reset your password, choose Sign in, then Forgot password?",
@@ -114,7 +109,6 @@ fun SignInScreen(
             TextAction("Create account", onWebsite, enabled = !ui.busy)
             TextAction("Forgot password?", onWebsite, enabled = !ui.busy)
         }
-        TextAction("About", onAbout, Modifier.align(Alignment.CenterHorizontally), enabled = !ui.busy)
     }
 }
 

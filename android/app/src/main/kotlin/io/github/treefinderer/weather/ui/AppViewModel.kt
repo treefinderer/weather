@@ -3,19 +3,21 @@ package io.github.treefinderer.weather.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Backend
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.data.SignInResult
 import io.github.treefinderer.weather.data.WeatherRepository
+import io.github.treefinderer.weather.model.CardWeather
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Duration
@@ -62,8 +64,18 @@ val STALE_AFTER: Duration = Duration.ofHours(1)
 class AppViewModel(
     private val backend: Backend,
     private val saved: SavedStateHandle,
+    /** Which of History's sections are open, for every city and period. It outlives the app and the session. */
+    private val sections: OpenSections,
     val now: () -> Instant = Instant::now,
 ) : ViewModel() {
+    private val _openSections = MutableStateFlow(sections.read())
+    val openSections: StateFlow<Set<SectionId>> = _openSections.asStateFlow()
+
+    fun setSectionOpen(id: SectionId, open: Boolean) {
+        _openSections.update { if (open) it + id else it - id }
+        sections.write(_openSections.value)
+    }
+
     private val _session = MutableStateFlow<Session>(Session.Starting)
     val session: StateFlow<Session> = _session.asStateFlow()
 
@@ -73,7 +85,9 @@ class AppViewModel(
     private val _cities = MutableStateFlow(CitiesUi())
     val cities: StateFlow<CitiesUi> = _cities.asStateFlow()
 
-    private var citiesJob: Deferred<Loaded<CityList>>? = null
+    /** The load that is running, with its optional parts, and the reply that the list itself gives. */
+    private var citiesJob: Job? = null
+    private var citiesReply: Deferred<Loaded<CityList>>? = null
     private var citiesAt: Instant = Instant.MIN
     private var entryJob: Job? = null
 
@@ -121,11 +135,14 @@ class AppViewModel(
         }
     }
 
+    /** Sign in was opened from Welcome: messages from an earlier try don't come along. */
+    fun signInOpened() = _signIn.update { if (it.busy) it else SignInUi() }
+
     fun openDemo() {
         if (_signIn.value.busy || _session.value != Session.SignedOut) return
         _signIn.value = SignInUi(openingDemo = true)
         entryJob = viewModelScope.launch {
-            val reply = backend.demo.cities()
+            val reply = backend.demo.cities().first()
             if (reply is Loaded.Success) {
                 _signIn.value = SignInUi()
                 citiesAt = now()
@@ -152,11 +169,11 @@ class AppViewModel(
         if ((_session.value as? Session.Open)?.demo == false) leave(SignInError.SESSION_ENDED)
     }
 
-    /** Back to Sign in, dropping everything loaded. */
+    /** Signed out, dropping everything loaded. */
     private fun leave(error: SignInError? = null) {
         entryJob?.cancel()
         citiesJob?.cancel()
-        citiesJob = null
+        citiesReply = null
         _cities.value = CitiesUi()
         _signIn.value = SignInUi(error = error, errorText = error?.text.orEmpty())
         _session.value = Session.SignedOut
@@ -164,22 +181,44 @@ class AppViewModel(
 
     fun city(id: Long): City? = _cities.value.list?.cities?.find { it.city.id == id }?.city
 
-    /** Loads the list, or joins the load already running. */
+    /**
+     * Loads the list, or joins the load already running. The result is the list's own; the cards' optional lines arrive
+     * after it.
+     */
     fun loadCities(): Deferred<Loaded<CityList>> {
-        citiesJob?.takeIf { it.isActive }?.let { return it }
+        citiesReply?.takeIf { it.isActive }?.let { return it }
         val open = _session.value as? Session.Open ?: return CompletableDeferred(Loaded.Failed)
+        // An earlier load can still be waiting for its optional lines.
+        citiesJob?.cancel()
+        val result = CompletableDeferred<Loaded<CityList>>()
         _cities.update { it.copy(loading = true, failed = it.failed && it.list != null) }
-        return viewModelScope.async {
-            val reply = repository.cities()
-            if (_session.value != open) return@async reply
-            citiesAt = now()
-            when (reply) {
-                is Loaded.Success -> _cities.value = CitiesUi(reply.value)
-                is Loaded.SessionEnded -> sessionEnded()
-                is Loaded.Failed, is Loaded.Gone -> _cities.update { it.copy(loading = false, failed = true) }
+        citiesReply = result
+        citiesJob = viewModelScope.launch {
+            repository.cities().collect { reply ->
+                if (_session.value == open) {
+                    citiesAt = now()
+                    when (reply) {
+                        is Loaded.Success -> _cities.update { CitiesUi(reply.value.keeping(it.list)) }
+                        is Loaded.SessionEnded -> sessionEnded()
+                        is Loaded.Failed, is Loaded.Gone -> _cities.update { it.copy(loading = false, failed = true) }
+                    }
+                }
+                result.complete(reply)
             }
-            reply
-        }.also { citiesJob = it }
+        }.also { job -> job.invokeOnCompletion { result.cancel() } }
+        return result
+    }
+
+    /** The cards' lines from [earlier] stay until newer ones arrive, and when those fail. */
+    private fun CityList.keeping(earlier: CityList?): CityList {
+        val before = earlier?.cities?.associate { it.city.id to it.weather } ?: return this
+        return copy(
+            cities = cities.map { card ->
+                val old = before[card.city.id] ?: return@map card
+                val new = card.weather
+                card.copy(weather = CardWeather(new.air ?: old.air, new.sea ?: old.sea, new.sunshine ?: old.sunshine))
+            },
+        )
     }
 
     /** Your cities came on screen. */

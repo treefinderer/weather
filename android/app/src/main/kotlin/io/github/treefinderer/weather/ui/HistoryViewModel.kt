@@ -3,17 +3,22 @@ package io.github.treefinderer.weather.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.treefinderer.weather.calc.Chart
 import io.github.treefinderer.weather.calc.DateRange
 import io.github.treefinderer.weather.calc.HistoryContent
+import io.github.treefinderer.weather.calc.HistoryInput
+import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.calc.endingOn
 import io.github.treefinderer.weather.calc.historyContent
 import io.github.treefinderer.weather.calc.todayIn
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.model.City
+import io.github.treefinderer.weather.model.HistoryRows
+import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Period
-import io.github.treefinderer.weather.model.Reading
 import io.github.treefinderer.weather.model.SourceChoice
 import io.github.treefinderer.weather.model.TemperatureUnit
+import io.github.treefinderer.weather.model.Weather
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,8 +43,14 @@ data class HistoryUi(
     val content: HistoryContent? = null,
     val page: Int = 0,
     val openDates: Set<LocalDate> = emptySet(),
-    val chartDate: LocalDate? = null,
-)
+    /** Each chart's picked date. A chart whose pick was cleared has a null. */
+    val chartDates: Map<SectionId, LocalDate?> = emptyMap(),
+    val openSections: Set<SectionId> = emptySet(),
+) {
+    /** A chart's picked date. With only a few days recorded, the newest is picked from the start. */
+    fun chartDate(id: SectionId, chart: Chart): LocalDate? =
+        if (id in chartDates) chartDates[id] else if (chart.isSparse) chart.recorded.last() else null
+}
 
 /** One city's History. */
 class HistoryViewModel(
@@ -47,7 +58,7 @@ class HistoryViewModel(
     private val cityId: Long,
     private val saved: SavedStateHandle,
 ) : ViewModel() {
-    private class Rows(val readings: List<Reading>, val range: DateRange)
+    private class Rows(val rows: HistoryRows, val range: DateRange)
 
     private val _ui = MutableStateFlow(
         HistoryUi(
@@ -55,6 +66,7 @@ class HistoryViewModel(
             period = saved.get<String>(PERIOD)?.let(Period::valueOf) ?: Period.MONTH,
             source = saved.get<String>(SOURCE)?.let(SourceChoice::valueOf) ?: SourceChoice.AVERAGE,
             page = saved[PAGE] ?: 0,
+            openSections = app.openSections.value,
         ),
     )
     val ui: StateFlow<HistoryUi> = _ui.asStateFlow()
@@ -82,6 +94,7 @@ class HistoryViewModel(
                 }
             }
         }
+        viewModelScope.launch { app.openSections.collect { open -> _ui.update { it.copy(openSections = open) } } }
         // Navigation can keep this object after its screen is gone, so it drops its own data when the session ends.
         viewModelScope.launch {
             app.session.first { it != session }
@@ -101,7 +114,7 @@ class HistoryViewModel(
         saved[PERIOD] = period.name
         saved[PAGE] = 0
         rows = null
-        _ui.update { HistoryUi(city = it.city, period = period, source = it.source) }
+        _ui.update { HistoryUi(city = it.city, period = period, source = it.source, openSections = it.openSections) }
         load(refresh = false)
     }
 
@@ -110,7 +123,7 @@ class HistoryViewModel(
         if (source == _ui.value.source) return
         saved[SOURCE] = source.name
         saved[PAGE] = 0
-        _ui.update { it.copy(source = source, page = 0, chartDate = null) }
+        _ui.update { it.copy(source = source, page = 0, chartDates = emptyMap()) }
         redraw()
         openNewest()
     }
@@ -126,7 +139,9 @@ class HistoryViewModel(
         it.copy(openDates = if (date in it.openDates) it.openDates - date else it.openDates + date)
     }
 
-    fun selectChartDate(date: LocalDate?) = _ui.update { it.copy(chartDate = date) }
+    fun selectChartDate(id: SectionId, date: LocalDate?) = _ui.update { it.copy(chartDates = it.chartDates + (id to date)) }
+
+    fun setSectionOpen(id: SectionId, open: Boolean) = app.setSectionOpen(id, open)
 
     fun refresh() {
         if (!_ui.value.refreshing) load(refresh = true)
@@ -156,24 +171,34 @@ class HistoryViewModel(
             if (app.city(cityId) == null && list?.await() !is Loaded.Success) return@launch fail()
             val city = app.city(cityId) ?: return@launch end(HistoryStatus.GONE)
             val range = _ui.value.period.endingOn(todayIn(city.timezone, app.now()))
-            val reply = app.repository.history(cityId, range.from, range.to)
-            // Cancelling doesn't stop a reply that has already arrived.
-            ensureActive()
-            loadedAt = app.now()
-            when (reply) {
-                is Loaded.Success -> {
-                    val first = rows == null
-                    rows = Rows(reply.value, range)
-                    val listFailed = list != null && list.await() !is Loaded.Success
-                    ensureActive()
-                    _ui.update { it.copy(status = HistoryStatus.READY, refreshing = false, refreshFailed = keep && listFailed) }
-                    redraw()
-                    if (first) openNewest()
+            val before = rows?.rows?.weather
+            var loaded = false
+            var partFailed = false
+            app.repository.history(cityId, range.from, range.to).collect { reply ->
+                // Cancelling doesn't stop a reply that has already arrived.
+                ensureActive()
+                loadedAt = app.now()
+                when (reply) {
+                    is Loaded.Success -> {
+                        loaded = true
+                        val first = rows == null
+                        val weather = reply.value.weather
+                        partFailed = before != null && weather.lost(before)
+                        rows = Rows(reply.value.copy(weather = weather.keeping(before)), range)
+                        // On a refresh the progress line runs until the last part is here.
+                        _ui.update { it.copy(status = HistoryStatus.READY) }
+                        redraw()
+                        if (first) openNewest()
+                    }
+                    is Loaded.SessionEnded -> app.sessionEnded()
+                    is Loaded.Gone -> end(HistoryStatus.GONE)
+                    is Loaded.Failed -> fail()
                 }
-                is Loaded.SessionEnded -> app.sessionEnded()
-                is Loaded.Gone -> end(HistoryStatus.GONE)
-                is Loaded.Failed -> fail()
             }
+            if (!loaded) return@launch
+            val listFailed = list != null && list.await() !is Loaded.Success
+            ensureActive()
+            _ui.update { it.copy(refreshing = false, refreshFailed = keep && (listFailed || partFailed)) }
         }
     }
 
@@ -188,11 +213,13 @@ class HistoryViewModel(
     private fun redraw() {
         val rows = rows ?: return
         _ui.update { ui ->
-            val content = historyContent(rows.readings, ui.source, unit, rows.range)
+            val today = todayIn(ui.city?.timezone, app.now())
+            val content = historyContent(HistoryInput(rows.rows, ui.source, unit, rows.range, today, ui.city?.lat))
+            val charts = content.sections.associate { it.id to it.chart }
             ui.copy(
                 content = content,
                 page = ui.page.coerceAtMost(content.pages - 1),
-                chartDate = ui.chartDate?.takeIf { it in content.chart.dates },
+                chartDates = ui.chartDates.filter { (id, date) -> date == null || charts[id]?.dates?.contains(date) == true },
             )
         }
     }
@@ -201,6 +228,19 @@ class HistoryViewModel(
     private fun openNewest() = _ui.update { ui ->
         ui.copy(openDates = setOfNotNull(ui.content?.page(ui.page)?.firstOrNull()?.date))
     }
+
+    private fun <T> Part<T>.orEarlier(earlier: Part<T>): Part<T> =
+        if (earlier is Part.Ready && (this is Part.Loading || this is Part.Failed)) earlier else this
+
+    /** A refresh keeps the parts it had until newer ones arrive, and when those fail. */
+    private fun Weather.keeping(before: Weather?): Weather = if (before == null) this else Weather(
+        air.orEarlier(before.air), sea.orEarlier(before.sea), precipitation.orEarlier(before.precipitation), sunshine.orEarlier(before.sunshine),
+    )
+
+    /** Whether a part that [before] had couldn't be read again. */
+    private fun Weather.lost(before: Weather): Boolean = listOf(
+        air to before.air, sea to before.sea, precipitation to before.precipitation, sunshine to before.sunshine,
+    ).any { (new, old) -> new is Part.Failed && old is Part.Ready }
 
     private companion object {
         const val PERIOD = "period"

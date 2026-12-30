@@ -15,7 +15,7 @@ object Format {
     private val dayFormat = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
     // Math.round matches JavaScript (halves go up); kotlin.math.round doesn't.
-    private fun whole(value: Double) = Math.round(value).toString()
+    fun whole(value: Double) = Math.round(value).toString()
 
     fun inUnit(celsius: Double, unit: TemperatureUnit) =
         if (unit == TemperatureUnit.F) celsius * 9 / 5 + 32 else celsius
@@ -33,8 +33,36 @@ object Format {
         mm == null -> NONE
         // Rounds the double's exact value, as toFixed(2) does.
         unit == TemperatureUnit.F -> BigDecimal(mm / 25.4).setScale(2, RoundingMode.HALF_UP).toPlainString() + " in"
-        else -> BigDecimal.valueOf(Math.round(mm * 10), 1).stripTrailingZeros().toPlainString() + " mm"
+        else -> trimmed(mm) + " mm"
     }
+
+    fun snow(cm: Double?, unit: TemperatureUnit) = when {
+        cm == null -> NONE
+        unit == TemperatureUnit.F -> BigDecimal(cm / 2.54).setScale(1, RoundingMode.HALF_UP).toPlainString() + " in"
+        else -> trimmed(cm) + " cm"
+    }
+
+    /** At most 1 decimal, without a trailing zero. */
+    private fun trimmed(value: Double) = BigDecimal.valueOf(Math.round(value * 10), 1).stripTrailingZeros().toPlainString()
+
+    /** Always 1 decimal. */
+    fun oneDecimal(value: Double): String = BigDecimal.valueOf(Math.round(value * 10), 1).toPlainString()
+
+    /** PM2.5 in µg/m³, without the unit. */
+    fun pm25(value: Double?) = if (value == null) NONE else oneDecimal(value)
+
+    /** A day's or a period's bright sun: "3.4 h". */
+    fun sunshine(seconds: Double) = BigDecimal.valueOf(Math.round(seconds / 360), 1).toPlainString() + " h"
+
+    /** Hours of daylight to the nearest minute: "6h 05m". */
+    fun daylight(hours: Double?): String {
+        if (hours == null) return NONE
+        val minutes = Math.round(hours * 60)
+        return "${minutes / 60}h ${"%02d".format(Locale.US, minutes % 60)}m"
+    }
+
+    /** A whole number with commas: "1,500". */
+    fun grouped(value: Double): String = "%,d".format(Locale.US, Math.round(value))
 
     fun humidity(percent: Double?) = if (percent == null) NONE else whole(percent) + "%"
 
@@ -42,8 +70,14 @@ object Format {
     fun day(date: LocalDate): String = dayFormat.format(date)
 
     /** A chart value: the user's unit to 1 decimal, never -0.0. */
-    fun chartValue(celsius: Double?, unit: TemperatureUnit): Double? =
-        celsius?.let { Math.round(inUnit(it, unit) * 10) / 10.0 + 0.0 }
+    fun chartValue(celsius: Double?, unit: TemperatureUnit): Double? = celsius?.let { rounded(inUnit(it, unit)) }
+
+    fun chartWind(metresPerSecond: Double?, unit: TemperatureUnit): Double? =
+        metresPerSecond?.let { rounded(it * if (unit == TemperatureUnit.F) 2.236936 else 3.6) }
+
+    fun chartHumidity(percent: Double?): Double? = percent?.let(::rounded)
+
+    private fun rounded(value: Double) = Math.round(value * 10) / 10.0 + 0.0
 
     /** A chart value rounded again for the spoken summary. */
     fun chartTemperature(value: Double, unit: TemperatureUnit) = whole(value) + "°" + unit.name

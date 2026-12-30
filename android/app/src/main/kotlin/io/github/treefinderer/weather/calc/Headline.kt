@@ -4,9 +4,10 @@ import io.github.treefinderer.weather.model.Provider
 import io.github.treefinderer.weather.model.Reading
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
+import java.time.LocalDate
 
 /** A city card's newest reading. [condition] is null when neither source's code is known. */
-data class Headline(val temperature: String, val condition: String?, val caption: String, val slot: Slot)
+data class Headline(val temperature: String, val condition: String?, val caption: String, val slot: Slot, val date: LocalDate)
 
 /** Matches `summary` in the website's cities.js. Null when there are no readings. */
 fun headline(latest: List<Reading>, unit: TemperatureUnit): Headline? {
@@ -26,5 +27,6 @@ fun headline(latest: List<Reading>, unit: TemperatureUnit): Headline? {
         condition = condition,
         caption = "$who · ${top.slot.label}, ${Format.day(top.date)}",
         slot = top.slot,
+        date = top.date,
     )
 }

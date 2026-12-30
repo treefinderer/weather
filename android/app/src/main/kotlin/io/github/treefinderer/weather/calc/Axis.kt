@@ -1,5 +1,6 @@
 package io.github.treefinderer.weather.calc
 
+import java.math.BigDecimal
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -24,6 +25,26 @@ fun temperatureTicks(values: List<Double>): List<Int> {
     }
     return listOf(floor(low).toInt(), ceil(high).toInt())
 }
+
+/** A gridline and its text. */
+data class Tick(val value: Double, val text: String)
+
+/** Gridlines from 0 up to the first of [steps] that covers [max] in at most [most] of them, or the largest step. */
+fun ticksFromZero(max: Double, steps: List<Double>, most: Int = 6, text: (BigDecimal) -> String): List<Tick> {
+    val step = steps.firstOrNull { max / it <= most } ?: steps.last()
+    val exact = BigDecimal.valueOf(step)
+    return (0..maxOf(1, ceil(max / step).toInt())).map { i ->
+        val value = exact * BigDecimal(i)
+        Tick(value.toDouble(), text(value))
+    }
+}
+
+/** 1, 2, 5, 10, 20, 50 and so on, from [smallest], which can be a decimal one such as 0.05. */
+fun roundSteps(smallest: Double): List<Double> =
+    (-3..5).flatMap { power -> listOf(1, 2, 5).map { "${it}E$power".toDouble() } }.filter { it >= smallest }
+
+/** A gridline's number without trailing zeros. */
+fun plainNumber(value: BigDecimal): String = if (value.signum() == 0) "0" else value.stripTrailingZeros().toPlainString()
 
 /** A date label's index and where its text starts. */
 data class DateLabel(val index: Int, val left: Float)

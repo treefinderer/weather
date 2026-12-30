@@ -1,10 +1,21 @@
 package io.github.treefinderer.weather.data
 
+import io.github.treefinderer.weather.model.AirPeriod
+import io.github.treefinderer.weather.model.AirReading
+import io.github.treefinderer.weather.model.CardWeather
+import io.github.treefinderer.weather.model.DailyPrecipitation
+import io.github.treefinderer.weather.model.DailySunshine
+import io.github.treefinderer.weather.model.Latest
+import io.github.treefinderer.weather.model.Part
+import io.github.treefinderer.weather.model.SeaReading
+import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
+import io.github.treefinderer.weather.model.Weather
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
@@ -30,10 +41,10 @@ class DemoRepositoryTest {
         val server = server()
         val demo = DemoRepository(server.engine)
         server.respondTo = { json(if ("city" in it.url.parameters) """{"readings":[],"pictures":[]}""" else summary) }
-        val list = (demo.cities() as Loaded.Success).value
+        val list = (demo.cities().single() as Loaded.Success).value
         assertEquals(TemperatureUnit.C, list.unit)
         assertEquals(-3.0, list.cities.single().latest.single().temperatureC!!, 0.0)
-        assertTrue(demo.history(5, day.minusDays(29), day) is Loaded.Success)
+        assertTrue(demo.history(5, day.minusDays(29), day).single() is Loaded.Success)
 
         assertEquals(listOf("/functions/v1/demo", "/functions/v1/demo"), server.paths())
         assertEquals("city=5&from=2026-11-30&to=2026-12-29", server.requests[1].url.encodedQuery)
@@ -50,12 +61,12 @@ class DemoRepositoryTest {
         val demo = DemoRepository(server.engine)
         listOf(200 to """{"cities":[]}""", 200 to "[]", 200 to "not json", 503 to summary).forEach { (status, body) ->
             server.respondTo = { json(body, status) }
-            assertEquals("$status $body", Loaded.Failed, demo.cities())
+            assertEquals("$status $body", Loaded.Failed, demo.cities().single())
         }
         server.respondTo = { throw IOException("offline") }
-        assertEquals(Loaded.Failed, demo.cities())
+        assertEquals(Loaded.Failed, demo.cities().single())
         server.respondTo = { awaitCancellation() }
-        assertEquals(Loaded.Failed, demo.cities())
+        assertEquals(Loaded.Failed, demo.cities().single())
         assertEquals(20_000, currentTime)
     }
 
@@ -64,10 +75,53 @@ class DemoRepositoryTest {
         val server = server()
         val demo = DemoRepository(server.engine)
         server.respondTo = { json("{}", 404) }
-        assertEquals(Loaded.Gone, demo.history(5, day, day))
+        assertEquals(Loaded.Gone, demo.history(5, day, day).single())
         listOf(400, 502, 503).forEach { status ->
             server.respondTo = { json("{}", status) }
-            assertEquals(Loaded.Failed, demo.history(5, day, day))
+            assertEquals(Loaded.Failed, demo.history(5, day, day).single())
         }
+    }
+
+    @Test
+    fun `the optional parts of a history, and what a missing or null one means`() = runTest {
+        val server = server()
+        val demo = DemoRepository(server.engine)
+        suspend fun weather(fields: String): Weather {
+            server.respondTo = { json("""{"readings":[]$fields}""") }
+            return (demo.history(5, day, day).single() as Loaded.Success).value.weather
+        }
+        val all = weather(
+            ""","air":[{"slot":"day","local_date":"2026-12-29","european_aqi":32,"pm2_5_ugm3":8.4,"uv_index":1.5,"birch_pollen":240}],
+                "sea":[{"slot":"night","local_date":"2026-12-29","sea_surface_temperature_c":7.6}],
+                "precip":[{"local_date":"2026-12-28","precip_mm":1.25,"snow_cm":null}],"sunshine":[{"local_date":"2026-12-28","sunshine_s":3600}]""",
+        )
+        assertEquals(
+            Weather(
+                Part.Ready(AirPeriod(listOf(AirReading(Slot.DAY, day, 32.0, 8.4, 1.5, null, 240.0, null)))),
+                Part.Ready(listOf(SeaReading(Slot.NIGHT, day, 7.6))),
+                Part.Ready(listOf(DailyPrecipitation(day.minusDays(1), 1.25, null))),
+                Part.Ready(listOf(DailySunshine(day.minusDays(1), 3600.0))),
+            ),
+            all,
+        )
+        val missing = Weather(Part.Failed, Part.NotOffered, Part.NotOffered, Part.NotOffered)
+        assertEquals(missing, weather(""))
+        assertEquals(missing, weather(""","air":null,"sea":null,"precip":null,"sunshine":null"""))
+    }
+
+    @Test
+    fun `the optional rows of a card, and what a missing or null one means`() = runTest {
+        val server = server()
+        val demo = DemoRepository(server.engine)
+        suspend fun card(fields: String): CardWeather {
+            server.respondTo = { json("""{"cities":[{"id":5,"name":"Oslo","country":"Norway","lat":59.9,"timezone":"Europe/Oslo","readings":[]$fields}]}""") }
+            return (demo.cities().single() as Loaded.Success).value.cities.single().also { assertEquals(59.9, it.city.lat) }.weather
+        }
+        assertEquals(CardWeather(), card(""))
+        assertEquals(CardWeather(Latest(null), Latest(null), Latest(null)), card(""","air":null,"sea":null,"sunshine":null"""))
+        assertEquals(
+            CardWeather(Latest(null), Latest(null), Latest(DailySunshine(day, 60.0))),
+            card(""","air":null,"sea":null,"sunshine":{"local_date":"2026-12-29","sunshine_s":60}"""),
+        )
     }
 }

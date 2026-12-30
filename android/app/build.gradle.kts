@@ -6,6 +6,36 @@ plugins {
 // The expected values shared with the website's tests (spec 0013).
 val parityFixture = rootDir.resolve("../tests/fixtures/android-parity.json")
 val websiteConfig = rootDir.resolve("../config.js")
+val websitePage = rootDir.resolve("../index.html")
+
+/** Packs the website's Welcome pictures, so the repo has them once. */
+abstract class CopyShots : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val shots: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun copy() {
+        files.sync {
+            from(shots) { into("shots") }
+            into(assets)
+        }
+    }
+}
+
+val copyShots = tasks.register<CopyShots>("copyShots") {
+    shots.from(rootDir.resolve("../assets/shots/hero-1920.jpg"), fileTree(rootDir.resolve("../assets/shots")) { include("feature-*-1280.jpg") })
+}
+
+androidComponents {
+    onVariants { it.sources.assets?.addGeneratedSourceDirectory(copyShots, CopyShots::assets) }
+}
 
 android {
     namespace = "io.github.treefinderer.weather"
@@ -15,8 +45,8 @@ android {
         applicationId = "io.github.treefinderer.weather"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "io.github.treefinderer.weather.FakeBackendRunner"
     }
 
@@ -39,9 +69,10 @@ android {
     }
 
     testOptions.unitTests.all { test ->
-        test.inputs.files(parityFixture, websiteConfig)
+        test.inputs.files(parityFixture, websiteConfig, websitePage)
         test.systemProperty("parityFixture", parityFixture.path)
         test.systemProperty("websiteConfig", websiteConfig.path)
+        test.systemProperty("websitePage", websitePage.path)
     }
 }
 

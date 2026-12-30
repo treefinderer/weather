@@ -1,12 +1,27 @@
 package io.github.treefinderer.weather.data
 
+import io.github.treefinderer.weather.model.AirPeriod
+import io.github.treefinderer.weather.model.AirReading
+import io.github.treefinderer.weather.model.CardWeather
+import io.github.treefinderer.weather.model.DailyPrecipitation
+import io.github.treefinderer.weather.model.DailySunshine
+import io.github.treefinderer.weather.model.Latest
+import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Provider
+import io.github.treefinderer.weather.model.SeaReading
+import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
+import io.github.treefinderer.weather.model.Weather
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
@@ -98,14 +113,14 @@ class SupabaseBackendTest {
         val world = World(this, ended())
         world.backend.restoreSession()
         world.server.respondTo = { throw IOException("offline") }
-        assertEquals(Loaded.Failed, world.backend.account.cities())
+        assertEquals(Loaded.Failed, world.backend.account.cities().last())
         world.server.respondTo = { json("{}", 503) }
-        assertEquals(Loaded.Failed, world.backend.account.cities())
+        assertEquals(Loaded.Failed, world.backend.account.cities().last())
         assertNotNull(world.store.text)
 
         // Back online, the same session is refreshed and used.
         world.server.respondTo = { if (it.isRefresh) json(sessionJson("access-2", "refresh-2")) else json("[]") }
-        assertTrue(world.backend.account.cities() is Loaded.Success)
+        assertTrue(world.backend.account.cities().last() is Loaded.Success)
         assertTrue("refresh-2" in world.store.text!!)
     }
 
@@ -114,10 +129,10 @@ class SupabaseBackendTest {
         val world = World(this, ended())
         world.backend.restoreSession()
         world.server.respondTo = { if (it.isRefresh) json(sessionJson("access-2", "refresh-2")) else json("[]") }
-        world.backend.account.cities()
+        world.backend.account.cities().last()
         assertEquals(1, world.server.requests.count { it.isRefresh })
         val tokens = world.server.requests.filter { it.isRead }.map { it.headers[HttpHeaders.Authorization] }
-        assertEquals(List(3) { "Bearer access-2" }, tokens)
+        assertEquals("the list's three reads and the cards' three", List(6) { "Bearer access-2" }, tokens)
     }
 
     @Test
@@ -125,7 +140,7 @@ class SupabaseBackendTest {
         val world = World(this, ended())
         world.backend.restoreSession()
         world.server.respondTo = { json("""{"code":400,"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token"}""", 400) }
-        assertEquals(Loaded.SessionEnded, world.backend.account.cities())
+        assertEquals(Loaded.SessionEnded, world.backend.account.cities().last())
         assertNull(world.store.text)
         assertFalse(world.backend.restoreSession())
     }
@@ -141,7 +156,7 @@ class SupabaseBackendTest {
                 else -> json("""{"code":"PGRST301","message":"JWT expired"}""", 401)
             }
         }
-        assertEquals(Loaded.Success(emptyList<Any>()), world.backend.account.history(1, from, to))
+        assertTrue(world.backend.account.history(1, from, to).last() is Loaded.Success)
         assertEquals(1, world.server.requests.count { it.isRefresh })
     }
 
@@ -170,7 +185,7 @@ class SupabaseBackendTest {
             assertNull("off the disk before the reply", world.store.text)
             signingOut.await()
             assertNull(world.store.text)
-            assertEquals(Loaded.SessionEnded, world.backend.account.cities())
+            assertEquals(Loaded.SessionEnded, world.backend.account.cities().last())
         }
     }
 
@@ -194,7 +209,7 @@ class SupabaseBackendTest {
         val signedOut = world.server.requests.filter { it.url.encodedPath.endsWith("/logout") }.map { it.headers[HttpHeaders.Authorization] }
         assertEquals("only the old session", listOf("Bearer old-2"), signedOut)
         assertTrue("new-refresh-1" in world.store.text.orEmpty())
-        assertTrue(world.backend.account.cities() is Loaded.Success)
+        assertTrue(world.backend.account.cities().last() is Loaded.Success)
         assertEquals("Bearer new-1", world.server.requests.last().headers[HttpHeaders.Authorization])
     }
 
@@ -215,7 +230,7 @@ class SupabaseBackendTest {
         signingOut.await()
         testScheduler.advanceUntilIdle()
         assertTrue("new-refresh-1" in world.store.text.orEmpty())
-        assertTrue(world.backend.account.cities() is Loaded.Success)
+        assertTrue(world.backend.account.cities().last() is Loaded.Success)
     }
 
     @Test
@@ -247,7 +262,7 @@ class SupabaseBackendTest {
                 else -> json("[]")
             }
         }
-        val load = async { world.backend.account.history(1, from, to) }
+        val load = async { world.backend.account.history(1, from, to).last() }
         testScheduler.runCurrent()
         load.cancel()
         val signingOut = async { world.backend.signOut() }
@@ -263,12 +278,12 @@ class SupabaseBackendTest {
         val world = World(this, ended())
         world.backend.restoreSession()
         world.server.respondTo = { awaitCancellation() }
-        assertEquals(Loaded.Failed, world.backend.account.cities())
+        assertEquals(Loaded.Failed, world.backend.account.cities().last())
         assertEquals(20_000, currentTime)
         assertEquals(1, world.server.requests.size)
 
         world.server.respondTo = { if (it.isRefresh) json(sessionJson("access-2", "refresh-2")) else json("[]") }
-        assertTrue(world.backend.account.cities() is Loaded.Success)
+        assertTrue(world.backend.account.cities().last() is Loaded.Success)
         assertEquals(2, world.server.requests.count { it.isRefresh })
     }
 
@@ -288,14 +303,20 @@ class SupabaseBackendTest {
                 else -> json("""[{"city_id":2,"source":"open-meteo","slot":"day","local_date":"2026-12-29","temperature_c":4,"weather_code":"3"}]""")
             }
         }
-        val list = (world.backend.account.cities() as Loaded.Success).value
+        val list = (world.backend.account.cities().last() as Loaded.Success).value
         assertEquals(TemperatureUnit.F, list.unit)
         assertEquals(listOf("Oslo, Oslo, Norway", "Lisbon, Portugal"), list.cities.map { it.city.place })
         assertEquals(listOf(4.0), list.cities[0].latest.map { it.temperatureC })
         assertTrue(list.cities[1].latest.isEmpty())
 
         val byTable = world.server.requests.associateBy { it.url.encodedPath }
-        assertEquals(setOf("/rest/v1/profiles", "/rest/v1/user_cities", "/rest/v1/latest_readings"), byTable.keys)
+        assertEquals(
+            setOf("profiles", "user_cities", "latest_readings", "latest_air_quality", "latest_sea_temperature", "latest_sunshine").map { "/rest/v1/$it" }.toSet(),
+            byTable.keys,
+        )
+        assertEquals("city_id,$AIR", byTable.getValue("/rest/v1/latest_air_quality").url.parameters["select"])
+        assertEquals("city_id,$SEA", byTable.getValue("/rest/v1/latest_sea_temperature").url.parameters["select"])
+        assertEquals("city_id,$SUNSHINE", byTable.getValue("/rest/v1/latest_sunshine").url.parameters["select"])
         byTable.getValue("/rest/v1/profiles").url.parameters.let {
             assertEquals("unit", it["select"])
             assertEquals("eq.$USER", it["id"])
@@ -314,9 +335,9 @@ class SupabaseBackendTest {
         val world = World(this, live())
         world.backend.restoreSession()
         world.server.respondTo = { if ("profiles" in it.url.encodedPath) json("{}", 500) else json("[]") }
-        assertEquals(TemperatureUnit.C, (world.backend.account.cities() as Loaded.Success).value.unit)
+        assertEquals(TemperatureUnit.C, (world.backend.account.cities().last() as Loaded.Success).value.unit)
         world.server.respondTo = { if ("latest_readings" in it.url.encodedPath) json("{}", 500) else json("[]") }
-        assertEquals(Loaded.Failed, world.backend.account.cities())
+        assertEquals(Loaded.Failed, world.backend.account.cities().last())
     }
 
     @Test
@@ -330,13 +351,13 @@ class SupabaseBackendTest {
         }
         world.server.respondTo = {
             val offset = it.url.parameters["offset"]!!.toInt()
-            json(rows.drop(offset).take(it.url.parameters["limit"]!!.toInt()).joinToString(",", "[", "]"))
+            if (it.table != "readings") json("[]") else json(rows.drop(offset).take(it.url.parameters["limit"]!!.toInt()).joinToString(",", "[", "]"))
         }
-        val readings = (world.backend.account.history(7, from, to) as Loaded.Success).value
+        val readings = (world.backend.account.history(7, from, to).last() as Loaded.Success).value.readings
         assertEquals(1460, readings.size)
         assertEquals(365, readings.map { it.date }.distinct().size)
 
-        assertEquals(listOf("0", "1000"), world.server.requests.map { it.url.parameters["offset"] })
+        assertEquals(listOf("0", "1000"), world.server.requests.filter { it.table == "readings" }.map { it.url.parameters["offset"] })
         world.server.requests.first().url.let {
             assertEquals("/rest/v1/readings", it.encodedPath)
             assertEquals(COLUMNS, it.parameters["select"])
@@ -354,15 +375,117 @@ class SupabaseBackendTest {
         world.backend.restoreSession()
         val page = List(1000) { """{"source":"open-meteo","slot":"day","local_date":"2026-12-29"}""" }.joinToString(",", "[", "]")
         world.server.respondTo = { json(page) }
-        world.backend.account.history(7, from, to)
-        assertEquals(10, world.server.requests.size)
+        world.backend.account.history(7, from, to).last()
+        assertEquals(PERIOD_TABLES.associateWith { 10 }, world.server.requests.groupingBy { it.table }.eachCount())
     }
+
+    @Test
+    fun `the optional reads of a history match the spec, and start after the readings`() = runTest {
+        val world = World(this, live())
+        world.backend.restoreSession()
+        world.server.respondTo = {
+            when (it.table) {
+                "readings" -> { delay(1_000); json("[]") }
+                "air_quality" -> json("""[{"local_date":"2026-12-29","slot":"day","european_aqi":32,"pm2_5_ugm3":8.4,"uv_index":2,"alder_pollen":null,"birch_pollen":0,"grass_pollen":3}]""")
+                "sea_temperature" -> json("""[{"local_date":"2026-12-29","slot":"night","sea_surface_temperature_c":null}]""")
+                "daily_precip" -> json("""[{"local_date":"2026-12-28","precip_mm":1.5,"snow_cm":0}]""")
+                else -> json("""[{"local_date":"2026-12-28","sunshine_s":120}]""")
+            }
+        }
+        val replies = async { world.backend.account.history(7, from, to).toList() }
+        testScheduler.advanceTimeBy(999)
+        assertEquals(listOf("readings"), world.server.requests.map { it.table })
+        val steps = replies.await().map { (it as Loaded.Success).value.weather }
+        assertEquals("the readings first, then each part", Weather(), steps.first())
+        assertEquals(5, steps.size)
+        assertEquals(
+            Weather(
+                Part.Ready(AirPeriod(listOf(AirReading(Slot.DAY, to, 32.0, 8.4, 2.0, null, 0.0, 3.0)))),
+                Part.Ready(listOf(SeaReading(Slot.NIGHT, to, null))),
+                Part.Ready(listOf(DailyPrecipitation(to.minusDays(1), 1.5, 0.0))),
+                Part.Ready(listOf(DailySunshine(to.minusDays(1), 120.0))),
+            ),
+            steps.last(),
+        )
+        val sent = world.server.requests.drop(1).associate { it.table to it.url.parameters }
+        assertEquals(
+            mapOf(
+                "air_quality" to listOf(AIR, "local_date.desc,slot.asc"), "sea_temperature" to listOf(SEA, "local_date.desc,slot.asc"),
+                "daily_precip" to listOf("local_date,precip_mm,snow_cm", "local_date.desc"), "daily_sunshine" to listOf(SUNSHINE, "local_date.desc"),
+            ),
+            sent.mapValues { (_, it) -> listOf(it["select"], it["order"]?.replace(".nullslast", "")) },
+        )
+        sent.values.forEach {
+            assertEquals("eq.7", it["city_id"])
+            assertEquals(listOf("gte.2025-12-30", "lte.2026-12-29"), it.getAll("local_date"))
+            assertEquals(listOf("0", "1000"), listOf(it["offset"], it["limit"]))
+        }
+        assertOnlyReads(world)
+    }
+
+    @Test
+    fun `each optional read fails on its own`() = runTest {
+        val world = World(this, live())
+        world.backend.restoreSession()
+        val parts = mapOf<String, (Weather) -> Part<*>>(
+            "air_quality" to { it.air }, "sea_temperature" to { it.sea }, "daily_precip" to { it.precipitation }, "daily_sunshine" to { it.sunshine },
+        )
+        suspend fun check(expected: Part<*>, table: String, reply: suspend MockRequestHandleScope.() -> HttpResponseData) {
+            world.server.respondTo = { if (it.table == table) reply() else json("[]") }
+            val weather = (world.backend.account.history(7, from, to).last() as Loaded.Success).value.weather
+            parts.forEach { (name, part) -> if (name == table) assertEquals(name, expected, part(weather)) else assertTrue(name, part(weather) is Part.Ready) }
+        }
+        parts.keys.forEach { table ->
+            check(Part.Failed, table) { json("{}", 500) }
+            check(Part.Failed, table) { throw IOException("offline") }
+            check(Part.Failed, table) { awaitCancellation() }
+            check(Part.NotOffered, table) { json("""{"code":"PGRST205","message":"Could not find the table"}""", 404) }
+            check(Part.NotOffered, table) { json("""{"code":"42P01","message":"relation does not exist"}""", 404) }
+        }
+    }
+
+    @Test
+    fun `a card's optional reads fail on their own, and a city without a row has none`() = runTest {
+        val world = World(this, live())
+        world.backend.restoreSession()
+        val cities = """[{"city_id":2,"cities":{"id":2,"name":"Oslo","country":"Norway","lat":59.9}},{"city_id":1,"cities":{"id":1,"name":"Lisbon","country":"Portugal","lat":38.7}}]"""
+        world.server.respondTo = {
+            when (it.table) {
+                "user_cities" -> json(cities)
+                "latest_air_quality" -> json("{}", 500)
+                "latest_sea_temperature" -> json("""[{"city_id":1,"slot":"day","local_date":"2026-12-29","sea_surface_temperature_c":16.2}]""")
+                else -> json("[]")
+            }
+        }
+        val list = (world.backend.account.cities().last() as Loaded.Success).value.cities.map { it.weather }
+        assertEquals(CardWeather(null, Latest(null), Latest(null)), list[0])
+        assertEquals(CardWeather(null, Latest(SeaReading(Slot.DAY, to, 16.2)), Latest(null)), list[1])
+    }
+
+    @Test
+    fun `optional reads don't refresh a session on their own`() = runTest {
+        val world = World(this, ended())
+        world.backend.restoreSession()
+        world.server.respondTo = { if (it.isRefresh) json("{}", 503) else json("[]") }
+        assertEquals(listOf(Loaded.Failed), world.backend.account.history(7, from, to).toList())
+        assertEquals("one refresh, and no read without a session", listOf("token"), world.server.requests.map { it.table })
+
+        world.server.respondTo = { if (it.isRefresh) json(sessionJson("access-2", "refresh-2")) else json("[]") }
+        assertTrue(world.backend.account.history(7, from, to).last() is Loaded.Success)
+        assertEquals(2, world.server.requests.count { it.isRefresh })
+    }
+
+    private val HttpRequestData.table get() = url.encodedPath.substringAfterLast('/')
 
     private fun assertOnlyReads(world: World) = world.server.requests.forEach {
         assertTrue("${it.method} ${it.url}", it.isRead && "/rpc/" !in it.url.encodedPath)
     }
 
     private companion object {
+        val PERIOD_TABLES = listOf("readings", "air_quality", "sea_temperature", "daily_precip", "daily_sunshine")
+        const val AIR = "local_date,slot,european_aqi,pm2_5_ugm3,uv_index,alder_pollen,birch_pollen,grass_pollen"
+        const val SEA = "local_date,slot,sea_surface_temperature_c"
+        const val SUNSHINE = "local_date,sunshine_s"
         const val COLUMNS = "source,slot,local_date,temperature_c,feels_like_c,humidity_pct,wind_speed_ms,precipitation_mm,weather_code"
     }
 }

@@ -7,26 +7,22 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -36,7 +32,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import io.github.treefinderer.weather.R
+import io.github.treefinderer.weather.calc.AQI
+import io.github.treefinderer.weather.calc.AqiBand
 import io.github.treefinderer.weather.calc.Cells
 import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.TableRow
@@ -102,6 +99,7 @@ private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacke
                     val value = MaterialTheme.typography.bodyMedium
                     Columns(
                         label, day, night, value, value, mutedLabel = true,
+                        bands = if (label == AQI) listOf(row.day.air?.band, row.night.air?.band) else null,
                         modifier = Modifier.padding(vertical = 4.dp).clearAndSetSemantics {
                             contentDescription = "$label. Day ${spoken(day)}. Night ${spoken(night)}"
                         },
@@ -123,37 +121,50 @@ private fun Columns(
     modifier: Modifier = Modifier,
     muted: Boolean = false,
     mutedLabel: Boolean = muted,
+    bands: List<AqiBand?>? = null,
     chevron: @Composable () -> Unit = {},
 ) = Row(modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val strong = MaterialTheme.colorScheme.onSurface
     Text(label, Modifier.width(88.dp * scale), style = labelStyle, color = if (mutedLabel) soft else strong)
-    listOf(day, night).forEach {
-        Text(it, Modifier.weight(1f), textAlign = TextAlign.End, style = valueStyle, color = if (muted || it == NONE) soft else strong)
+    listOf(day, night).forEachIndexed { i, it ->
+        val band = bands?.get(i)
+        if (band != null) AqiValue(it, band, valueStyle, Modifier.weight(1f)) else Text(it, Modifier.weight(1f), textAlign = TextAlign.End, style = valueStyle, color = if (muted || it == NONE) soft else strong)
     }
     // 16dp and the gap before it make the 20dp the chevron needs.
     Row(Modifier.width(16.dp).wrapContentWidth(Alignment.End, unbounded = true)) { chevron() }
 }
+
+/** A swatch, the index and its band, which goes under the index when they don't fit on one line. */
+@Composable
+private fun AqiValue(value: String, band: AqiBand, style: TextStyle, modifier: Modifier = Modifier) =
+    FlowRow(modifier, Arrangement.spacedBy(4.dp, Alignment.End), itemVerticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Swatch(band, Modifier.padding(end = 6.dp))
+            Text(value.removeSuffix(" ${band.label}"), style = style)
+        }
+        Text(band.label, textAlign = TextAlign.End, style = style)
+    }
 
 /** One slot's fields under each other, each one spoken with its slot. */
 @Composable
 private fun SlotDetails(slot: Slot, cells: Cells) {
     Text(slot.label, Modifier.padding(top = 8.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
     cells.details.forEach { (label, value) ->
-        LabelValue(label, value, Modifier.clearAndSetSemantics { contentDescription = "$label. ${slot.label} ${spoken(value)}" })
+        LabelValue(label, value, band = if (label == AQI) cells.air?.band else null, modifier = Modifier.clearAndSetSemantics { contentDescription = "$label. ${slot.label} ${spoken(value)}" })
     }
 }
 
 /** A label and its value on one line, or the value on the next line when they don't fit. The value is always on the right. */
 @Composable
-private fun LabelValue(label: String, value: String, modifier: Modifier = Modifier) {
+private fun LabelValue(label: String, value: String, modifier: Modifier = Modifier, band: AqiBand? = null) {
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val style = MaterialTheme.typography.bodyMedium
     Layout(
         content = {
             Text(label, style = style, color = soft)
-            Text(value, textAlign = TextAlign.End, style = style, color = if (value == NONE) soft else MaterialTheme.colorScheme.onSurface)
+            if (band != null) AqiValue(value, band, style) else Text(value, textAlign = TextAlign.End, style = style, color = if (value == NONE) soft else MaterialTheme.colorScheme.onSurface)
         },
         modifier = modifier.fillMaxWidth().padding(top = 4.dp),
     ) { texts, constraints ->
@@ -165,8 +176,3 @@ private fun LabelValue(label: String, value: String, modifier: Modifier = Modifi
         }
     }
 }
-
-/** Points down when closed and up when open. */
-@Composable
-private fun Chevron(isOpen: Boolean) =
-    Icon(painterResource(R.drawable.ic_expand), null, Modifier.size(20.dp).rotate(if (isOpen) 180f else 0f), MaterialTheme.colorScheme.onSurfaceVariant)
