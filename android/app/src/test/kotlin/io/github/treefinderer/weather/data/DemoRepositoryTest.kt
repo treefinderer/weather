@@ -14,6 +14,7 @@ import io.github.treefinderer.weather.model.Weather
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -80,6 +81,23 @@ class DemoRepositoryTest {
             server.respondTo = { json("{}", status) }
             assertEquals(Loaded.Failed, demo.history(5, day, day).single())
         }
+    }
+
+    /** Comparing (spec 0029, phase 2). */
+    @Test
+    fun `a second city is one more request, and its 404 leaves the first alone`() = runTest {
+        val server = server()
+        val demo = DemoRepository(server.engine)
+        server.respondTo = {
+            if (it.url.parameters["city"] == "5") json("""{"readings":[],"air":[],"precip":[{"local_date":"2026-12-28","precip_mm":1,"snow_cm":0}]}""") else json("{}", 404)
+        }
+        val main = async { demo.history(5, day.minusDays(6), day).single() }
+        val second = async { demo.history(6, day.minusDays(6), day).single() }
+        assertTrue((main.await() as Loaded.Success).value.weather.precipitation is Part.Ready)
+        assertEquals(Loaded.Gone, second.await())
+        assertEquals(setOf("city=5&from=2026-12-23&to=2026-12-29", "city=6&from=2026-12-23&to=2026-12-29"), server.requests.map { it.url.encodedQuery }.toSet())
+        assertEquals(2, server.requests.size)
+        server.requests.forEach { assertEquals(HttpMethod.Get, it.method) }
     }
 
     @Test
