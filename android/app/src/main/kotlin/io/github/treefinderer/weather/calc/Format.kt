@@ -45,6 +45,9 @@ object Format {
     /** At most 1 decimal, without a trailing zero. */
     private fun trimmed(value: Double) = BigDecimal.valueOf(Math.round(value * 10), 1).stripTrailingZeros().toPlainString()
 
+    /** 12 is "1.2". */
+    fun tenths(value: Long): String = BigDecimal.valueOf(value, 1).toPlainString()
+
     /** Always 1 decimal. */
     fun oneDecimal(value: Double): String = BigDecimal.valueOf(Math.round(value * 10), 1).toPlainString()
 

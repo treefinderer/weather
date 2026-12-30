@@ -166,7 +166,8 @@ class CalculationTest {
     @Test
     fun `sections come in the brief's order`() {
         val shown = content(week, weather = Samples.weather(week.from, week.to))
-        assertEquals(SectionId.entries.toList(), shown.sections.map { it.id })
+        // Averages, for longer periods, and source agreement are apart from the others.
+        assertEquals(SectionId.entries - SectionId.AVERAGES - SectionId.AGREEMENT, shown.sections.map { it.id })
         assertEquals(SectionId.entries.sortedBy { it.group }, SectionId.entries.toList())
     }
 
