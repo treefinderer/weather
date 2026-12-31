@@ -6,8 +6,10 @@ import io.github.treefinderer.weather.calc.ExploreMemory
 import io.github.treefinderer.weather.calc.GameScore
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.AccountRepository
+import io.github.treefinderer.weather.data.Assistant
 import io.github.treefinderer.weather.data.Backend
 import io.github.treefinderer.weather.data.Change
+import io.github.treefinderer.weather.data.ChatReply
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.data.PictureStore
 import io.github.treefinderer.weather.data.PlaceSearch
@@ -17,12 +19,18 @@ import io.github.treefinderer.weather.data.WeatherRepository
 import io.github.treefinderer.weather.data.WriteResult
 import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.AirReading
+import io.github.treefinderer.weather.model.AlertRange
+import io.github.treefinderer.weather.model.AlertRule
 import io.github.treefinderer.weather.model.CardWeather
+import io.github.treefinderer.weather.model.ChatTurn
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.CityWithLatest
 import io.github.treefinderer.weather.model.DailyPrecipitation
 import io.github.treefinderer.weather.model.DailySunshine
+import io.github.treefinderer.weather.model.EmailAccount
+import io.github.treefinderer.weather.model.EmailSettings
+import io.github.treefinderer.weather.model.FollowedCity
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
@@ -100,6 +108,14 @@ class FakeAccount : FakeRepository(), AccountRepository {
         return onCheck(change)
     }
 
+    var onEmail: suspend () -> Loaded<EmailAccount> = { Loaded.Success(Samples.email) }
+    var emailRequests = 0
+
+    override suspend fun emailAccount(): Loaded<EmailAccount> {
+        emailRequests++
+        return onEmail()
+    }
+
     override fun latest(city: City) = flow {
         emit(Loaded.Success(CityWithLatest(city, emptyList())))
         emit(Loaded.Success(CityWithLatest(city, emptyList(), onCardWeather(city))))
@@ -120,6 +136,29 @@ class FakePictures : PictureStore {
     }
 }
 
+/** The chat, answered as each test sets it. */
+class FakeAssistant : Assistant {
+    var onAsk: suspend (List<ChatTurn>) -> ChatReply = { ChatReply.Answer("Made up", 4) }
+    var onCount: suspend () -> ChatReply = { ChatReply.Left(5, null) }
+    val asked = mutableListOf<List<ChatTurn>>()
+
+    /** Whether each request, of both kinds, was for the account. */
+    val signedIn = mutableListOf<Boolean>()
+    var counts = 0
+
+    override suspend fun ask(turns: List<ChatTurn>, signedIn: Boolean): ChatReply {
+        asked += turns
+        this.signedIn += signedIn
+        return onAsk(turns)
+    }
+
+    override suspend fun questionsLeft(signedIn: Boolean): ChatReply {
+        counts++
+        this.signedIn += signedIn
+        return onCount()
+    }
+}
+
 class FakeBackend : Backend {
     override val pictures = FakePictures()
     override val account = FakeAccount()
@@ -132,6 +171,7 @@ class FakeBackend : Backend {
             return onFind(query)
         }
     }
+    override val assistant = FakeAssistant()
     var email: String? = "test@example.com"
     var onSignUp: suspend () -> SignUpResult = { SignUpResult.Done(WriteResult.Success("Done")) }
 
@@ -174,6 +214,16 @@ class FakeBackend : Backend {
 object Samples {
     val oslo = City(3143244, "Oslo", "Oslo", "Norway", "Europe/Oslo", 59.91273, 10.74609, Webcam.Found("Oslo › South: Harbour", "https://webcams.example/oslo", "https://webcams.example/player/oslo"))
     val lisbon = City(2267057, "Lisbon", null, "Portugal", "Europe/Lisbon", 38.71667, -9.13333, Webcam.None)
+
+    /** Emails are on, with two alerts. */
+    val email = EmailAccount(
+        true, EmailSettings(true, "Europe/Oslo", 7, daily = true, weekly = false, 1, null),
+        listOf(
+            AlertRule(1, AlertRange(oslo.id, "temperature", "outside", "both", -10.0, 25.0)),
+            AlertRule(2, AlertRange(lisbon.id, "wind", "inside", "day", 0.0, 10.0)),
+        ),
+        listOf(FollowedCity(oslo.id, "Oslo"), FollowedCity(lisbon.id, "Lisbon")),
+    )
 
     /** Two sources, day and night, for every date, except a gap of three dates in each month. */
     fun readings(from: LocalDate, to: LocalDate): List<Reading> =

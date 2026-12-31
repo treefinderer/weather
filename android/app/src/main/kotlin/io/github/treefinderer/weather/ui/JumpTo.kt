@@ -85,6 +85,10 @@ sealed interface Place {
     data class CityCard(val id: Long) : Place
     data object AddCity : Place
 
+    /** A range alert's Delete button, and the button for a new alert. */
+    data class DeleteAlert(val id: Long) : Place
+    data object AddAlert : Place
+
     companion object {
         /** Where Jump to goes, down the page. */
         val ALL = listOf(Period) + SectionId.entries.map(::OfSection) + Readings

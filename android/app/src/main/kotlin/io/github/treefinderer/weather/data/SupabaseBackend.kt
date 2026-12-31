@@ -21,17 +21,24 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.request.SelectRequestBuilder
+import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.storage.Storage
 import io.github.jan.supabase.storage.resumable.MemoryResumableCache
 import io.github.jan.supabase.storage.storage
 import io.github.treefinderer.weather.calc.AccountText
 import io.github.treefinderer.weather.calc.CityText
+import io.github.treefinderer.weather.calc.EmailText
 import io.github.treefinderer.weather.calc.emailProblem
 import io.github.treefinderer.weather.calc.passwordProblem
+import io.github.treefinderer.weather.model.AlertRule
 import io.github.treefinderer.weather.model.CardWeather
+import io.github.treefinderer.weather.model.ChatTurn
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.CityWithLatest
+import io.github.treefinderer.weather.model.EmailAccount
+import io.github.treefinderer.weather.model.EmailSettings
+import io.github.treefinderer.weather.model.FollowedCity
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
@@ -61,16 +68,23 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.floor
 import kotlin.time.Duration.Companion.seconds
 
 /** How long the app waits for any reply. */
@@ -84,7 +98,12 @@ private const val PRECIPITATION_COLUMNS = "local_date, precip_mm, snow_cm"
 private const val SUNSHINE_COLUMNS = "local_date, sunshine_s"
 private const val PICTURE_COLUMNS = "local_date, slot, layer, bbox, storage_path"
 private const val CITY_COLUMNS = "id, name, admin1, country, lat, lon, timezone"
+private const val EMAIL_COLUMNS = "enabled, timezone, send_hour, daily, weekly, weekly_day, digest_city_ids"
+private const val ALERT_COLUMNS = "id, city_id, metric, condition, slot, min_value, max_value, created_at"
 private const val WEBCAM_COLUMNS = "webcam_id, webcam_title, webcam_page_url, webcam_player_url, webcam_status"
+
+/** An answer can take longer than any other reply. */
+private val CHAT_TIMEOUT = 30.seconds
 
 /** The private bucket with the pictures' files, and how many seconds the address of one works. */
 private const val PICTURE_BUCKET = "city-pictures"
@@ -176,6 +195,7 @@ internal class SupabaseBackend(
     override val demo: WeatherRepository = DemoRepository(engine)
     override val account: AccountRepository = SignedInRepository()
     override val places: PlaceSearch = OpenMeteoPlaces(engine)
+    override val assistant: Assistant = ChatFunction()
 
     override suspend fun restoreSession(): Boolean = sessionLock.withLock {
         // supabase-kt marks itself signed out once it has started, which mustn't happen after the session is in place.
@@ -471,6 +491,9 @@ internal class SupabaseBackend(
             is Change.Add -> "add"
             is Change.Remove -> "remove ${city.id}"
             is Change.SetUnit -> "unit"
+            is Change.SaveEmail -> "email"
+            is Change.AddAlert -> "add alert"
+            is Change.DeleteAlert -> "delete alert $id"
         }
 
     private val Change.done: String
@@ -478,6 +501,10 @@ internal class SupabaseBackend(
             is Change.Add -> CityText.added(place.name)
             is Change.Remove -> CityText.removed(city.name)
             is Change.SetUnit -> AccountText.UNIT_SAVED
+            is Change.SaveEmail -> EmailText.SAVED
+            is Change.AddAlert -> EmailText.ADDED
+            // The website says nothing: the alert is gone.
+            is Change.DeleteAlert -> ""
         }
 
     /** The website's message for a change that didn't happen. [reply] is null when the server didn't hear of it. */
@@ -490,6 +517,10 @@ internal class SupabaseBackend(
             }
             is Change.Remove -> CityText.REMOVE_FAILED
             is Change.SetUnit -> if (reply == null) AccountText.NETWORK else AccountText.UNIT_FAILED
+            is Change.SaveEmail -> EmailText.SAVE_FAILED
+            is Change.AddAlert ->
+                if (listOf(reply?.message, reply?.body?.text("hint")).any { it?.contains("alert_limit") == true }) EmailText.LIMIT else EmailText.ADD_FAILED
+            is Change.DeleteAlert -> EmailText.DELETE_FAILED
         },
     )
 
@@ -510,6 +541,30 @@ internal class SupabaseBackend(
             put("id", userId)
             put("unit", change.unit.name)
         }, token, prefer = "resolution=merge-duplicates")
+        is Change.SaveEmail -> writer.rest(HttpMethod.Post, "notification_settings", listOf("on_conflict" to "user_id"), buildJsonObject {
+            val settings = change.settings
+            put("user_id", userId)
+            put("enabled", settings.enabled)
+            put("send_hour", settings.sendHour)
+            put("timezone", settings.timezone)
+            put("daily", settings.daily)
+            put("weekly", settings.weekly)
+            put("weekly_day", settings.weeklyDay)
+            if (settings.cityIds == null) put("digest_city_ids", JsonNull) else putJsonArray("digest_city_ids") { settings.cityIds.forEach(::add) }
+        }, token, prefer = "resolution=merge-duplicates")
+        // One object back instead of a list, as the website asks for it.
+        is Change.AddAlert -> writer.rest(HttpMethod.Post, "alert_rules", listOf("select" to ALERT_COLUMNS.replace(" ", "")), buildJsonObject {
+            val alert = change.alert
+            put("user_id", userId)
+            put("city_id", alert.cityId)
+            put("metric", alert.metric)
+            put("condition", alert.condition)
+            put("slot", alert.slot)
+            put("min_value", alert.min)
+            put("max_value", alert.max)
+        }, token, prefer = "return=representation", accept = "application/vnd.pgrst.object+json")
+        is Change.DeleteAlert ->
+            writer.rest(HttpMethod.Delete, "alert_rules", listOf("id" to "eq.${change.id}", "user_id" to "eq.$userId"), null, token)
     }
 
     /** The signed-in user's own rows, protected by RLS. */
@@ -525,7 +580,7 @@ internal class SupabaseBackend(
                 is Reply.NotSent -> change.failure(null)
                 is Reply.Lost -> WriteResult.Unknown(CityText.CHECKING)
                 is Reply.Answered -> when {
-                    reply.ok -> WriteResult.Success(change.done)
+                    reply.ok -> WriteResult.Success(change.done, if (change is Change.AddAlert) reply.body?.toAlert() ?: added(change) else null)
                     reply.status == 401 && hasEnded(session) -> WriteResult.SessionEnded
                     else -> change.failure(reply)
                 }
@@ -534,7 +589,15 @@ internal class SupabaseBackend(
 
         // The same turn as the write, so nothing can be sent while its outcome is being checked.
         override suspend fun check(change: Change): WriteResult = once(change.action) {
+            if (change is Change.AddAlert) return@once when (val alerts = alerts()) {
+                is Loaded.Success -> change.madeIn(alerts.value)?.let { WriteResult.Success(change.done, it) } ?: change.failure(null)
+                is Loaded.SessionEnded -> WriteResult.SessionEnded
+                is Loaded.Failed, is Loaded.Gone -> WriteResult.Unknown(CityText.CHECK_FAILED)
+            }
             val happened = when (change) {
+                is Change.SaveEmail -> emailSettings().map { it == change.settings }
+                is Change.DeleteAlert -> alerts().map { rows -> rows.none { it.id == change.id } }
+                is Change.AddAlert -> error("Answered above")
                 is Change.Add -> isFollowed(change.place.id)
                 is Change.Remove -> isFollowed(change.city.id).map { !it }
                 is Change.SetUnit -> savedUnit().map { it == change.unit }
@@ -551,6 +614,45 @@ internal class SupabaseBackend(
             is Loaded.Failed -> Loaded.Failed
             is Loaded.SessionEnded -> Loaded.SessionEnded
             is Loaded.Gone -> Loaded.Gone
+        }
+
+        /** For a reply without the new alert. Null when the list can't be read now either; it is read again with the screen. */
+        private suspend fun added(change: Change.AddAlert): AlertRule? = (alerts() as? Loaded.Success)?.value?.let(change::madeIn)
+
+        private suspend fun emailSettings(): Loaded<EmailSettings?> =
+            authorized { userId -> select("notification_settings", EMAIL_COLUMNS) { filter { eq("user_id", userId) } } }.map { it.firstOrNull()?.toEmailSettings() }
+
+        private suspend fun alerts(): Loaded<List<AlertRule>> = authorized { userId ->
+            select("alert_rules", ALERT_COLUMNS) {
+                filter { eq("user_id", userId) }
+                order("created_at", Order.ASCENDING)
+                order("id", Order.ASCENDING)
+            }
+        }.map { rows -> rows.mapNotNull { it.toAlert() } }
+
+        override suspend fun emailAccount(): Loaded<EmailAccount> = coroutineScope {
+            // Anything but true means not allowed.
+            val allowed = async { authorized { (parseJson(client.postgrest.rpc("notify_allowed").data) as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true } }
+            val settings = async { emailSettings() }
+            val alerts = async { alerts() }
+            val cities = async {
+                authorized { userId ->
+                    select("user_cities", "city_id, added_at, cities(id, name)") {
+                        filter { eq("user_id", userId) }
+                        order("added_at", Order.ASCENDING)
+                    }
+                }.map { rows -> rows.mapNotNull { (it["cities"] as? JsonObject)?.toCity() }.map { FollowedCity(it.id, it.name) } }
+            }
+            val isAllowed = allowed.await()
+            val stored = settings.await()
+            val rules = alerts.await()
+            val followed = cities.await()
+            when {
+                isAllowed is Loaded.Success && stored is Loaded.Success && rules is Loaded.Success && followed is Loaded.Success ->
+                    Loaded.Success(EmailAccount(isAllowed.value, stored.value, rules.value, followed.value))
+                listOf(isAllowed, stored, rules, followed).any { it is Loaded.SessionEnded } -> Loaded.SessionEnded
+                else -> Loaded.Failed
+            }
         }
 
         private suspend fun isFollowed(cityId: Long): Loaded<Boolean> =
@@ -770,5 +872,49 @@ internal class SupabaseBackend(
                 return Loaded.Success(all)
             }
         }
+    }
+
+    /** The website's chat function. A signed-in user's questions count for the account, a visitor's for the network address. */
+    private inner class ChatFunction : Assistant {
+        override suspend fun ask(turns: List<ChatTurn>, signedIn: Boolean): ChatReply {
+            val body = call(turns, signedIn) { return it }
+            val answer = body.text("reply")?.takeIf { it.isNotBlank() }
+            return when {
+                answer != null -> ChatReply.Answer(answer, body.left())
+                body.text("error") == "limit" -> ChatReply.Limit(body.resetsAt())
+                body.text("error") == "busy" -> ChatReply.Busy(body.resetsAt())
+                else -> ChatReply.Unavailable
+            }
+        }
+
+        override suspend fun questionsLeft(signedIn: Boolean): ChatReply {
+            val body = call(emptyList(), signedIn) { return it }
+            val left = body.left().takeIf { body.text("error") == null } ?: return ChatReply.Unavailable
+            return ChatReply.Left(left, body.resetsAt())
+        }
+
+        private suspend inline fun call(turns: List<ChatTurn>, signedIn: Boolean, otherwise: (ChatReply) -> Nothing): JsonObject {
+            // Never a visitor's question for a user whose session can't be used just now.
+            val token = if (!signedIn) SupabaseConfig.ANON_KEY else when (val session = sessionOf(generation.get())) {
+                is Loaded.Success -> session.value.accessToken
+                is Loaded.SessionEnded -> otherwise(ChatReply.SessionEnded)
+                is Loaded.Failed, is Loaded.Gone -> otherwise(ChatReply.Unavailable)
+            }
+            val body = buildJsonObject {
+                putJsonArray("messages") {
+                    turns.forEach { turn ->
+                        addJsonObject {
+                            put("role", if (turn.byUser) "user" else "assistant")
+                            put("content", turn.text)
+                        }
+                    }
+                }
+            }
+            val reply = writer.function("chat", body, token, CHAT_TIMEOUT)
+            return (reply as? Reply.Answered)?.body ?: otherwise(ChatReply.Unavailable)
+        }
+
+        private fun JsonObject.left(): Int? = (this["remaining"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.let { floor(it).toInt().coerceAtLeast(0) }
+        private fun JsonObject.resetsAt(): Instant? = text("resets_at")?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
     }
 }

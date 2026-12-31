@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -66,6 +68,10 @@ private const val FORGOT = "forgot"
 private const val SEARCH_CITY = "search"
 private const val SETTINGS = "settings"
 private const val PASSWORD = "password"
+private const val EMAIL_SETTINGS = "email"
+private const val TIMEZONE = "timezone"
+private const val NEW_ALERT = "alert"
+private const val CHAT = "chat"
 
 /** The screens that show how a task stands in its own place. On any other it is a notice. */
 private val TaskId.screens: List<String>
@@ -77,6 +83,8 @@ private val TaskId.screens: List<String>
         TaskId.SignUp -> listOf(SIGN_UP)
         TaskId.Resend -> listOf(SIGN_IN)
         TaskId.Reset -> listOf(FORGOT)
+        TaskId.SaveEmail, is TaskId.DeleteAlert -> listOf(EMAIL_SETTINGS)
+        TaskId.AddAlert -> listOf(NEW_ALERT, EMAIL_SETTINGS)
     }
 
 private fun Map<TaskId, Task>.messageOn(screen: String, id: TaskId): Message? = this[id]?.messageOn(screen, screen in id.screens)
@@ -143,7 +151,7 @@ private fun SignedOut(app: AppViewModel) {
             val tasks by app.tasks.all.collectAsStateWithLifecycle()
             SignInScreen(
                 ui, tasks.on(SIGN_IN, TaskId.Resend), app::signIn, app::resendConfirmation, onCreate = { nav.open(SIGN_UP) },
-                onForgot = { typed = it; nav.open(FORGOT) }, onBack = ::back,
+                onForgot = { typed = it; nav.open(FORGOT) }, onChat = { nav.open(CHAT) }, onBack = ::back,
             )
         }
         // To the Sign in that this was opened from, or to a new one.
@@ -158,6 +166,7 @@ private fun SignedOut(app: AppViewModel) {
             val tasks by app.tasks.all.collectAsStateWithLifecycle()
             ForgotScreen(typed, tasks.on(FORGOT, TaskId.Reset), app::requestReset, ::toSignIn, nav::back)
         }
+        chatScreen(app, nav)
         composable(ABOUT) { AboutScreen(nav::back, open) }
     }
 }
@@ -172,6 +181,7 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
     val controls = if (demo) DemoControls(cities.list?.unit ?: TemperatureUnit.C, app::setUnit, app::exitDemo) else null
     fun bar(refreshing: Boolean, onRefresh: () -> Unit, onBack: (() -> Unit)? = null) = BarActions(
         onBack = onBack, onRefresh = onRefresh, refreshing = refreshing, onAbout = { nav.open(ABOUT) },
+        onChat = if (demo) null else ({ nav.open(CHAT) }),
         onSettings = if (demo) null else ({ nav.open(SETTINGS) }), leaveLabel = if (demo) "Exit demo" else "Sign out", onLeave = if (demo) app::exitDemo else app::signOut,
     )
     CompositionLocalProvider(LocalPictureLoader provides pictures) { Screens(nav, CITIES, app.tasks) {
@@ -246,7 +256,19 @@ private fun Screens(nav: NavHostController, start: String, tasks: AccountTasks, 
     }
 }
 
+private fun NavGraphBuilder.chatScreen(app: AppViewModel, nav: NavHostController) = composable(CHAT) {
+    val chat = app.chat
+    val ui by chat.ui.collectAsStateWithLifecycle()
+    LifecycleStartEffect(chat) {
+        chat.shown()
+        onStopOrDispose {}
+    }
+    ChatScreen(ui, chat::type, chat::send, nav::back)
+}
+
 private fun NavGraphBuilder.accountScreens(app: AppViewModel, nav: NavHostController) {
+    chatScreen(app, nav)
+    emailScreens(app, nav)
     composable(SEARCH_CITY) {
         val search = viewModel { SearchViewModel(app) }
         val ui by search.state.collectAsStateWithLifecycle()
@@ -264,13 +286,58 @@ private fun NavGraphBuilder.accountScreens(app: AppViewModel, nav: NavHostContro
         LaunchedEffect(Unit) { if (app.cities.value.failed) app.loadCities() }
         SettingsScreen(
             app.email, cities.list?.unit, tasks[TaskId.SetUnit], tasks.messageOn(SETTINGS, TaskId.SetUnit),
-            app::setUnit, { app.tasks.check(TaskId.SetUnit) }, { nav.open(PASSWORD) }, nav::back,
+            app::setUnit, { app.tasks.check(TaskId.SetUnit) }, { nav.open(EMAIL_SETTINGS) }, { nav.open(PASSWORD) }, nav::back,
         )
     }
     composable(PASSWORD) {
         val tasks by app.tasks.all.collectAsStateWithLifecycle()
         ChangePasswordScreen(tasks.on(PASSWORD, TaskId.ChangePassword), app::changePassword, nav::back)
     }
+}
+
+private fun NavGraphBuilder.emailScreens(app: AppViewModel, nav: NavHostController) {
+    composable(EMAIL_SETTINGS) {
+        val email = viewModel { EmailViewModel(app) }
+        val ui by email.ui.collectAsStateWithLifecycle()
+        val tasks by app.tasks.all.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { if (app.cities.value.failed) app.loadCities() }
+        val actions = EmailActions(
+            email::edit, email::save, { nav.open(TIMEZONE) }, email::useDeviceZone, { nav.open(NEW_ALERT) }, email::delete, email::load, app.tasks::check,
+            tasks, { tasks.messageOn(EMAIL_SETTINGS, it) },
+        )
+        EmailScreen(ui, app.shownUnit(), actions, nav::back)
+    }
+    // The two below are only ever on top of the email screen, and share its form.
+    composable(TIMEZONE) { entry ->
+        val email = entry.emailViewModel(app, nav)
+        val ui by email.ui.collectAsStateWithLifecycle()
+        val form = (ui as? EmailUi.Ready)?.form
+        if (form != null) return@composable TimezoneScreen(form.timezone, { zone -> email.edit { copy(timezone = zone) }; nav.back() }, nav::back)
+        // The app was closed meanwhile, so the form is being loaded.
+        Page(BarActions(onBack = nav::back), rememberScrollState()) { EmailStatus(ui, email::load) }
+    }
+    composable(NEW_ALERT) { entry ->
+        val email = entry.emailViewModel(app, nav)
+        val ui by email.ui.collectAsStateWithLifecycle()
+        val tasks by app.tasks.all.collectAsStateWithLifecycle()
+        AlertScreen(
+            ui, app.shownUnit(), tasks[TaskId.AddAlert], tasks.messageOn(NEW_ALERT, TaskId.AddAlert), email::add, { app.tasks.check(TaskId.AddAlert) },
+            email::load, nav::back,
+        )
+    }
+}
+
+@Composable
+private fun NavBackStackEntry.emailViewModel(app: AppViewModel, nav: NavHostController): EmailViewModel {
+    val owner = remember(this) { nav.getBackStackEntry(EMAIL_SETTINGS) }
+    return viewModel(owner) { EmailViewModel(app) }
+}
+
+/** °C until the list has loaded, as on the website. */
+@Composable
+private fun AppViewModel.shownUnit(): TemperatureUnit {
+    val cities by cities.collectAsStateWithLifecycle()
+    return cities.list?.unit ?: TemperatureUnit.C
 }
 
 private fun NavHostController.open(route: String) = navigate(route) { launchSingleTop = true }

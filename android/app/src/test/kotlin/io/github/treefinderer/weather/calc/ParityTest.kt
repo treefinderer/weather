@@ -5,7 +5,9 @@ import io.github.treefinderer.weather.data.objects
 import io.github.treefinderer.weather.data.parseJson
 import io.github.treefinderer.weather.data.text
 import io.github.treefinderer.weather.data.toAir
+import io.github.treefinderer.weather.data.toAlert
 import io.github.treefinderer.weather.data.toCity
+import io.github.treefinderer.weather.data.toEmailSettings
 import io.github.treefinderer.weather.data.toPicture
 import io.github.treefinderer.weather.data.toPlaces
 import io.github.treefinderer.weather.data.toPrecipitation
@@ -17,6 +19,7 @@ import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.CardWeather
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityWithLatest
+import io.github.treefinderer.weather.model.FollowedCity
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
@@ -608,6 +611,60 @@ class ParityTest {
             }
         }
         assertTrue("$checked steps", checked >= 40)
+    }
+
+    // --- Phase 6. What is sent and said is in EmailWritesTest and ChatTest, from the same rows. ---
+
+    private val phase6 = fixture.getValue("phase6").jsonObject
+    private val emailCities = phase6["cities"].cities()
+
+    private fun JsonElement?.cities() = objects().map { FollowedCity(it.text("id")!!.toLong(), it.string("name")) }
+    private fun unit(name: String) = TemperatureUnit.valueOf(name)
+
+    @Test
+    fun `alert lines`() {
+        val alerts = phase6["alerts"].objects().map { it.toAlert()!! }
+        val lines = phase6.getValue("alert_lines").jsonObject
+        TemperatureUnit.entries.forEach { unit ->
+            val expected = lines.getValue(unit.name).jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.content } }
+            assertEquals(expected, alerts.map { listOf(alertText(it.range, emailCities, unit), deleteAlertName(it.range, emailCities)) })
+        }
+        assertTrue(alerts.size >= 11)
+    }
+
+    @Test
+    fun `new alerts are checked and converted`() {
+        val rows = phase6["adds"].objects()
+        rows.forEach { row ->
+            val unit = unit(row.string("unit"))
+            val metric = AlertMetric.of(row.string("metric"))
+            val check = checkAlert(metric, row.string("min"), row.string("max"), unit)
+            assertEquals("$row", row.texts("labels"), listOf("Min", "Max").map { "$it (${metric.unitLabel(unit)})" })
+            assertEquals("$row", row.string("min_error") to row.string("max_error"), check.minError.orEmpty() to check.maxError.orEmpty())
+            val sent = row["sent"].row()
+            // The very same digits, so an alert made on either is the same.
+            assertEquals("$row", sent?.let { it.getValue("min_value").jsonPrimitive.double to it.getValue("max_value").jsonPrimitive.double }, check.range)
+        }
+        assertEquals("every measure in both units", 10, rows.map { it.string("unit") to it.string("metric") }.toSet().size)
+        assertEquals(phase6.getValue("full").jsonObject.string("message"), EmailText.LIMIT)
+    }
+
+    @Test
+    fun `the email form as it opens`() {
+        val rows = phase6["opens"].objects()
+        rows.forEach { row ->
+            val cities = row["cities"]?.cities() ?: emailCities
+            val expected = row["form"].row()
+            if (expected == null) {
+                assertEquals("$row", if ("offline" in row) EmailText.LOAD_FAILED else EmailText.NOT_ALLOWED, row.string("status") + row.string("denied"))
+                return@forEach
+            }
+            val form = EmailForm.of(row["stored"].row()?.toEmailSettings(), cities, "Europe/Paris")
+            assertEquals("$row", listOf("enabled", "send_hour", "daily", "weekly", "weekly_day").map { expected.string(it) }, listOf(form.enabled, form.sendHour, form.daily, form.weekly, form.weeklyDay).map { "$it" })
+            assertEquals("$row", expected.texts("ticked"), cities.filter { it.id in form.cityIds }.map { "${it.id}" })
+            assertEquals("$row", if (cities.isEmpty()) EmailText.NO_CITIES else "", row.string("no_cities"))
+        }
+        assertEquals(11, rows.size)
     }
 
     private fun JsonElement?.row() = this as? JsonObject

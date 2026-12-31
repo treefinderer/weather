@@ -2,9 +2,12 @@ package io.github.treefinderer.weather.data
 
 import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.AirReading
+import io.github.treefinderer.weather.model.AlertRange
+import io.github.treefinderer.weather.model.AlertRule
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.DailyPrecipitation
 import io.github.treefinderer.weather.model.DailySunshine
+import io.github.treefinderer.weather.model.EmailSettings
 import io.github.treefinderer.weather.model.Picture
 import io.github.treefinderer.weather.model.Place
 import io.github.treefinderer.weather.model.Provider
@@ -33,7 +36,34 @@ internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitiv
 internal fun JsonObject.long(key: String): Long? = text(key)?.toLongOrNull()
 
 // Adding 0.0 turns -0.0 into 0.0, so ties compare as in JavaScript.
-private fun JsonObject.number(key: String): Double? = text(key)?.toDoubleOrNull()?.takeIf { it.isFinite() }?.plus(0.0)
+internal fun JsonObject.number(key: String): Double? = text(key)?.toDoubleOrNull()?.takeIf { it.isFinite() }?.plus(0.0)
+
+internal fun JsonObject.flag(key: String): Boolean = text(key) == "true"
+
+internal fun JsonObject.toEmailSettings() = EmailSettings(
+    enabled = flag("enabled"),
+    timezone = text("timezone").orEmpty(),
+    // Out of these, only a value that isn't there would be another number.
+    sendHour = long("send_hour")?.toInt() ?: 7,
+    daily = flag("daily"),
+    weekly = flag("weekly"),
+    weeklyDay = long("weekly_day")?.toInt() ?: 1,
+    cityIds = (this["digest_city_ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toLongOrNull() },
+)
+
+internal fun JsonObject.toAlert(): AlertRule? {
+    return AlertRule(
+        id = long("id") ?: return null,
+        range = AlertRange(
+            cityId = long("city_id") ?: return null,
+            metric = text("metric").orEmpty(),
+            condition = text("condition").orEmpty(),
+            slot = text("slot").orEmpty(),
+            min = number("min_value") ?: return null,
+            max = number("max_value") ?: return null,
+        ),
+    )
+}
 
 internal fun JsonObject.toCity(): City? {
     return City(

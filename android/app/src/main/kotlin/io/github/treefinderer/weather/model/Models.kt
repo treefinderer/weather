@@ -154,3 +154,32 @@ data class CityWithLatest(val city: City, val latest: List<Reading>, val weather
 
 /** [unitRead] is false when the unit couldn't be read, and [unit] is only °C for want of it. */
 data class CityList(val unit: TemperatureUnit, val cities: List<CityWithLatest>, val unitRead: Boolean = true)
+
+/** One notification_settings row. [cityIds] are the digests' cities; null means every followed one. */
+data class EmailSettings(
+    val enabled: Boolean,
+    val timezone: String,
+    val sendHour: Int,
+    val daily: Boolean,
+    val weekly: Boolean,
+    /** 1 is Monday. */
+    val weeklyDay: Int,
+    val cityIds: List<Long>?,
+)
+
+/** What a range alert says, in metric values. The words are the database's own. */
+data class AlertRange(val cityId: Long, val metric: String, val condition: String, val slot: String, val min: Double, val max: Double)
+
+/** One alert_rules row. */
+data class AlertRule(val id: Long, val range: AlertRange)
+
+/** What the email screen needs. Unless [allowed], the account can't have emails yet and nothing else counts. */
+data class EmailAccount(val allowed: Boolean, val settings: EmailSettings?, val alerts: List<AlertRule>, val cities: List<FollowedCity>)
+
+data class FollowedCity(val id: Long, val name: String)
+
+/** One turn of the chat, as the assistant gets it. */
+data class ChatTurn(val byUser: Boolean, val text: String) {
+    /** Without what was said, which is never logged. */
+    override fun toString() = if (byUser) "question" else "answer"
+}

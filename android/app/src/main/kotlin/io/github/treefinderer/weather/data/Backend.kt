@@ -1,13 +1,19 @@
 package io.github.treefinderer.weather.data
 
 import coil3.ImageLoader
+import io.github.treefinderer.weather.model.AlertRange
+import io.github.treefinderer.weather.model.AlertRule
+import io.github.treefinderer.weather.model.ChatTurn
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.CityWithLatest
+import io.github.treefinderer.weather.model.EmailAccount
+import io.github.treefinderer.weather.model.EmailSettings
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Place
 import io.github.treefinderer.weather.model.TemperatureUnit
 import kotlinx.coroutines.flow.Flow
+import java.time.Instant
 import java.time.LocalDate
 
 /** The outcome of a read. */
@@ -46,11 +52,30 @@ sealed interface Change {
     data class Add(val place: Place) : Change
     data class Remove(val city: City) : Change
     data class SetUnit(val unit: TemperatureUnit) : Change
+
+    /** The ones of the email screen, which has its own list and settings. */
+    sealed interface Email : Change
+    data class SaveEmail(val settings: EmailSettings) : Email
+
+    /** [known] are the ids of the alerts from before: the same alert can be there twice. */
+    data class AddAlert(val alert: AlertRange, val known: Set<Long>) : Email
+    data class DeleteAlert(val id: Long) : Email
+}
+
+/** The alert that an [Change.AddAlert] made, if it is among [alerts]. */
+fun Change.AddAlert.madeIn(alerts: List<AlertRule>): AlertRule? = alerts.find { it.id !in known && it.range == alert }
+
+/** Whether [account] shows that this has happened. */
+fun Change.Email.isIn(account: EmailAccount): Boolean = when (this) {
+    is Change.SaveEmail -> account.settings == settings
+    is Change.AddAlert -> madeIn(account.alerts) != null
+    is Change.DeleteAlert -> account.alerts.none { it.id == id }
 }
 
 /** The outcome of a write. Every message is ready to show. */
 sealed interface WriteResult {
-    data class Success(val message: String) : WriteResult
+    /** [alert] is the one that was added. An empty [message] says nothing. */
+    data class Success(val message: String, val alert: AlertRule? = null) : WriteResult
 
     /** The write didn't happen. */
     data class Failed(val message: String) : WriteResult
@@ -78,6 +103,37 @@ interface AccountRepository : WeatherRepository {
 
     /** A newly added city, first without its latest rows and then again as each kind arrives. Rows that fail stay out. */
     fun latest(city: City): Flow<Loaded<CityWithLatest>>
+
+    /** Whether the account can have emails, its settings, alerts and cities. It fails as a whole, as on the website. */
+    suspend fun emailAccount(): Loaded<EmailAccount>
+}
+
+sealed interface ChatReply {
+    /** Today's questions that are left, and when there are new ones. */
+    data class Left(val questions: Int, val resetsAt: Instant?) : ChatReply
+
+    /** [left] is null when the reply didn't say. */
+    class Answer(val text: String, val left: Int?) : ChatReply
+    data class Limit(val resetsAt: Instant?) : ChatReply
+
+    /** The app's whole share for today is used up. */
+    data class Busy(val resetsAt: Instant?) : ChatReply
+
+    /** No usable reply. The question can have been counted all the same. */
+    data object Unavailable : ChatReply
+    data object SessionEnded : ChatReply
+}
+
+/** The chat assistant. Nothing it is sent or answers is stored or logged. */
+interface Assistant {
+    /**
+     * Sends [turns], which end with the question, once and never again. [signedIn] asks for the account; otherwise it is a
+     * visitor's.
+     */
+    suspend fun ask(turns: List<ChatTurn>, signedIn: Boolean): ChatReply
+
+    /** How many questions are left today: [ChatReply.Left], or why that isn't known. It uses none. */
+    suspend fun questionsLeft(signedIn: Boolean): ChatReply
 }
 
 /** Finds places by name. */
@@ -120,6 +176,7 @@ interface Backend {
     /** Read-only by its type. */
     val demo: WeatherRepository
     val places: PlaceSearch
+    val assistant: Assistant
     val pictures: PictureStore
 
     /** Reads the stored session without using the network. True when there is one. */

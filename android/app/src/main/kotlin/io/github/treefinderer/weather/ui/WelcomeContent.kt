@@ -7,7 +7,7 @@ data class Link(val text: String, val address: String)
 
 /**
  * One feature of the website's front page. Without a [shot] it shows the webcam drawing. [credit] is text and links in
- * order. [badge] is set while the app doesn't have the feature yet.
+ * order. [badge] is a remark about the feature.
  */
 data class Feature(
     val eyebrow: String,
@@ -22,9 +22,6 @@ data class Step(val title: String, val text: String)
 
 /** The words and pictures of `screen-landing` in the website's index.html. A test compares them. */
 object WelcomeContent {
-    /** What a feature has until its phase of spec 0029 brings it to the app. */
-    const val WEBSITE_ONLY = "On the website for now"
-
     const val TITLE = "Weather, remembered."
     const val TEXT = "Follow up to 10 cities and build a twice-daily weather history from two independent sources, " +
         "plus satellite pictures and live webcam views."
@@ -94,7 +91,7 @@ object WelcomeContent {
                 "feature-email-1280.jpg",
                 "Screenshot of Weather Insights: the daily digest email at phone size, opening with Oslo's day and night readings",
             ),
-            badge = WEBSITE_ONLY,
+            badge = "Email notifications are in testing",
         ),
     )
 

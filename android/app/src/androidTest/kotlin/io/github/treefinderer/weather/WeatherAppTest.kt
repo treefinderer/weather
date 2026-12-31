@@ -234,12 +234,13 @@ class WeatherAppTest {
     }
 
     @Test
-    fun welcomeSaysItsPicturesAndWhatIsOnlyOnTheWebsite() {
+    fun welcomeSaysItsPicturesAndWhatIsInTesting() {
         start(signedIn = false)
         (listOf(WelcomeContent.HERO) + WelcomeContent.FEATURES.mapNotNull { it.shot }).forEach {
             compose.onNodeWithContentDescription(it.alt).performScrollTo().assertIsDisplayed()
         }
-        compose.onAllNodesWithText("On the website for now").assertCountEquals(1)
+        compose.onAllNodesWithText("Email notifications are in testing").assertCountEquals(1)
+        compose.onAllNodesWithText("On the website", substring = true).assertCountEquals(0)
         // The webcam drawing says nothing.
         assertEquals(6, compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image)).fetchSemanticsNodes().size)
         (listOf(WelcomeContent.TITLE, WelcomeContent.STEPS_TITLE, WelcomeContent.CLOSING_TITLE) + WelcomeContent.FEATURES.map { it.title })

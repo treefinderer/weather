@@ -38,17 +38,11 @@ class WelcomeContentTest {
             assertEquals(listOf(app.text), web.all("<p>(.*?)</p>"))
             assertEquals(app.shot?.alt.orEmpty(), web.all(" alt=\"(.*?)\"").single())
             assertEquals(app.shot?.file, web.all("assets/shots/([\\w-]+-1280\\.jpg)").firstOrNull())
+            assertEquals(app.badge, web.all("<p class=\"badge\">(.*?)</p>").singleOrNull())
             val credit = web.all("<p class=\"feature-credit\">(.*?)</p>").singleOrNull()
             assertEquals(credit?.plain().orEmpty(), app.credit.joinToString("") { if (it is Link) it.text else it.toString() })
             assertEquals(credit?.all("href=\"(.*?)\"").orEmpty(), app.credit.filterIsInstance<Link>().map { it.address })
         }
-    }
-
-    @Test
-    fun `what the app doesn't have yet says so`() {
-        val badged = WelcomeContent.FEATURES.filter { it.badge != null }
-        assertEquals(listOf("Email"), badged.map { it.eyebrow })
-        assertEquals(setOf("On the website for now"), badged.map { it.badge }.toSet())
     }
 
     @Test
