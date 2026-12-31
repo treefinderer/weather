@@ -9,6 +9,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withTranslation
 import io.github.treefinderer.weather.R
 import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.PostcardColors
@@ -21,7 +24,7 @@ import io.github.treefinderer.weather.calc.Spot
  */
 open class PostcardArtist(private val context: Context) {
     /** An empty card. It takes 7.7 MB, so it can fail for want of memory. */
-    open fun blank(): Bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
+    open fun blank(): Bitmap = createBitmap(WIDTH, HEIGHT).apply { setHasAlpha(false) }
 
     /** Draws over all of [card]. Without a [picture] it gets the plain panel. */
     open fun draw(card: Bitmap, words: PostcardWords, picture: Bitmap?, spot: Spot?, colors: PostcardColors) {
@@ -45,20 +48,19 @@ open class PostcardArtist(private val context: Context) {
     private fun square(canvas: Canvas, picture: Bitmap?, spot: Spot?, colors: PostcardColors) {
         val frame = RectF(MARGIN, MARGIN, MARGIN + ROOM, MARGIN + ROOM)
         val muted = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.muted.toInt() }
-        canvas.save()
-        canvas.clipPath(Path().apply { addRoundRect(frame, 20f, 20f, Path.Direction.CW) })
-        if (picture != null) {
-            val side = minOf(picture.width, picture.height)
-            val left = (picture.width - side) / 2
-            val top = (picture.height - side) / 2
-            canvas.drawBitmap(picture, Rect(left, top, left + side, top + side), frame, Paint(Paint.FILTER_BITMAP_FLAG))
-            if (spot != null) image(canvas, R.drawable.ic_pic_marker, MARGIN + spot.left / 100 * ROOM, MARGIN + spot.top / 100 * ROOM, 72)
-        } else {
-            muted.alpha = 41
-            canvas.drawRect(frame, muted)
-            image(canvas, R.drawable.ic_picture, frame.centerX().toDouble(), frame.centerY().toDouble(), 160, colors.muted)
+        canvas.withClip(Path().apply { addRoundRect(frame, 20f, 20f, Path.Direction.CW) }) {
+            if (picture != null) {
+                val side = minOf(picture.width, picture.height)
+                val left = (picture.width - side) / 2
+                val top = (picture.height - side) / 2
+                drawBitmap(picture, Rect(left, top, left + side, top + side), frame, Paint(Paint.FILTER_BITMAP_FLAG))
+                if (spot != null) image(this, R.drawable.ic_pic_marker, MARGIN + spot.left / 100 * ROOM, MARGIN + spot.top / 100 * ROOM, 72)
+            } else {
+                muted.alpha = 41
+                drawRect(frame, muted)
+                image(this, R.drawable.ic_picture, frame.centerX().toDouble(), frame.centerY().toDouble(), 160, colors.muted)
+            }
         }
-        canvas.restore()
         frame.inset(1f, 1f)
         muted.alpha = 89
         muted.style = Paint.Style.STROKE
@@ -71,10 +73,7 @@ open class PostcardArtist(private val context: Context) {
         val image = context.getDrawable(id)!!.mutate()
         if (tint != null) image.setTint(tint.toInt())
         image.setBounds(0, 0, size, size)
-        canvas.save()
-        canvas.translate((x - size / 2).toFloat(), (y - size / 2).toFloat())
-        image.draw(canvas)
-        canvas.restore()
+        canvas.withTranslation((x - size / 2).toFloat(), (y - size / 2).toFloat()) { image.draw(this) }
     }
 
     private fun rows(pen: Pen, words: PostcardWords, colors: PostcardColors) {

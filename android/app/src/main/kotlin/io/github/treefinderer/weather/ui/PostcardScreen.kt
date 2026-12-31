@@ -3,7 +3,6 @@ package io.github.treefinderer.weather.ui
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +63,7 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
@@ -197,7 +197,7 @@ private fun Controls(ui: PostcardUi, postcard: PostcardViewModel, stacked: Boole
     val inUse = LocalWindowInfo.current.isWindowFocused
     var seen by remember { mutableStateOf<Message?>(null) }
     LaunchedEffect(ui.result, inUse) { if (inUse) seen = ui.result }
-    ui.result?.takeIf { it === seen }?.let { Outcome(it, {}, Modifier.padding(top = 12.dp)) }
+    ui.result?.takeIf { it == seen }?.let { Outcome(it, {}, Modifier.padding(top = 12.dp)) }
     Spacer(Modifier.height(16.dp))
     val ready = ui.making == Making.DONE
     val task = ui.task
@@ -231,7 +231,7 @@ private fun ShareSheet(shared: SharedPostcard?, onOpened: (Boolean) -> Unit) {
 }
 
 private fun Context.share(shared: SharedPostcard) {
-    val file = Uri.parse(shared.address)
+    val file = shared.address.toUri()
     val send = Intent(Intent.ACTION_SEND).setType("image/png")
         .putExtra(Intent.EXTRA_STREAM, file)
         .putExtra(Intent.EXTRA_SUBJECT, shared.title)

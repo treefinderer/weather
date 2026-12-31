@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import java.io.File
 import java.io.FilterOutputStream
 import java.io.IOException
@@ -44,7 +45,7 @@ internal class PhonePostcardFiles(private val context: Context) : PostcardFiles 
     private var generation = 0
 
     override suspend fun save(document: String, write: PictureWriter): Boolean {
-        val uri = Uri.parse(document)
+        val uri = document.toUri()
         var begun = false
         var saved = false
         try {
@@ -61,7 +62,7 @@ internal class PhonePostcardFiles(private val context: Context) : PostcardFiles 
         return saved
     }
 
-    override suspend fun discard(document: String) = withContext(Dispatchers.IO) { Uri.parse(document).delete(evenWritten = false) }
+    override suspend fun discard(document: String) = withContext(Dispatchers.IO) { document.toUri().delete(evenWritten = false) }
 
     /** Unless [evenWritten], only when nothing is in it: it can be a file of the user's from before. */
     private fun Uri.delete(evenWritten: Boolean) {
