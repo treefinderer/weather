@@ -560,6 +560,25 @@ class PostcardAppTest {
         press(PostcardText.SHARE)
     }
 
+    /** Only what Android keeps of the screen is left, as after it closed the app in the background. */
+    @Test
+    fun aPostcardThatAndroidClosedIsGone() {
+        makePostcard()
+        write(LINE)
+        activity.onActivity { it.viewModelStore.clear() }
+        activity.recreate()
+        waitFor { shows(PostcardText.GONE) }
+        title(PostcardText.TITLE).assertIsFocused()
+        listOf(PostcardText.SAVE, PostcardText.SHARE, LINE).forEach { assertFalse(it, shows(it)) }
+        assertFalse(hasCard())
+        press(PostcardText.BACK)
+        waitFor { shows(PostcardText.MAKE) }
+        button(PostcardText.MAKE).assertIsDisplayed().assertIsFocused()
+        openPostcard()
+        waitFor { hasCard() }
+        assertEquals("", line().typed())
+    }
+
     // --- Keyboard ---
 
     @Test

@@ -92,9 +92,11 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
     LaunchedEffect(Unit) {
         if (!madePostcard) return@LaunchedEffect
         madePostcard = false
-        val before = scroll.value
+        // Unless the user has gone elsewhere by then.
+        val dragging = launch { scroll.interactionSource.interactions.first() }
         withTimeoutOrNull(10_000) { snapshotFlow { postcardReady }.first { it } }
-        if (scroll.value == before) places.focusOn(Place.PostcardButton)
+        if (dragging.isActive) places.focusOn(Place.PostcardButton)
+        dragging.cancel()
     }
     LaunchedEffect(ui.goToMarked) {
         if (!ui.goToMarked) return@LaunchedEffect
