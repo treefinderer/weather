@@ -6,31 +6,46 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
@@ -38,23 +53,33 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.treefinderer.weather.R
 import io.github.treefinderer.weather.calc.ChatText
 
 /** The website's chat, as a screen of its own. On the card colour, where the assistant's bubbles stand out. */
 @Composable
-fun ChatScreen(ui: ChatUi, field: TextFieldValue, onType: (TextFieldValue) -> Unit, onSend: () -> Unit, onBack: () -> Unit) =
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        TopBar(BarActions(onBack = onBack))
+fun ChatScreen(ui: ChatUi, field: TextFieldValue, onType: (TextFieldValue) -> Unit, onSend: () -> Unit, onBack: () -> Unit) {
+    var height by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).onSizeChanged { height = it.height }) {
+        // On a turned phone the keyboard leaves room for the field or for the bar.
+        val room = with(LocalDensity.current) { (height - WindowInsets.ime.getBottom(this)).toDp() }
+        if (height == 0 || room >= 200.dp) TopBar(BarActions(onBack = onBack))
+        else Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
         BoxWithConstraints(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
@@ -71,6 +96,7 @@ fun ChatScreen(ui: ChatUi, field: TextFieldValue, onType: (TextFieldValue) -> Un
             }
         }
     }
+}
 
 @Composable
 private fun Messages(ui: ChatUi, cramped: Boolean, modifier: Modifier) {
@@ -124,26 +150,34 @@ private fun Bubble(by: Speaker, text: String, isNews: Boolean) = BoxWithConstrai
 private fun Question(ui: ChatUi, field: TextFieldValue, onType: (TextFieldValue) -> Unit, onSend: () -> Unit) = Row(
     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
+    val colors = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
+    val large = LocalDensity.current.fontScale > 1.3f
     OutlinedTextField(
         value = field,
         onValueChange = onType,
         // Its name for TalkBack too, which reads it together with what is typed.
-        label = { Text(ChatText.FIELD) },
+        label = { Text(ChatText.FIELD, maxLines = if (focused || field.text.isNotEmpty()) 1 else 2, overflow = TextOverflow.Ellipsis) },
         enabled = !ui.locked,
-        // Not switched off while waiting, which would put the keyboard away.
-        readOnly = ui.waiting,
         maxLines = 3,
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { onSend() }),
         shape = MaterialTheme.shapes.small,
-        modifier = Modifier.weight(1f).onPreviewKeyEvent {
+        modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }.onPreviewKeyEvent {
             // A real keyboard's Enter would start a new line.
             val isEnter = it.key == Key.Enter || it.key == Key.NumPadEnter
             if (isEnter && it.type == KeyEventType.KeyDown) onSend()
             isEnter
         },
     )
-    FilledAction("Send", onSend, enabled = !ui.locked, busy = ui.waiting)
+    if (!large) return@Row FilledAction("Send", onSend, enabled = !ui.locked, busy = ui.waiting)
+    // The word would take the field's room.
+    FilledIconButton(
+        onClick = { if (!ui.waiting) onSend() },
+        enabled = !ui.locked,
+        colors = IconButtonDefaults.filledIconButtonColors(colors.primaryContainer, colors.onPrimaryContainer, colors.primaryContainer, colors.onPrimaryContainer),
+        modifier = Modifier.semantics { if (ui.waiting) disabled() }.alpha(if (ui.locked) DISABLED else 1f).focusRing(CircleShape).size(48.dp),
+    ) { Icon(painterResource(R.drawable.ic_send), "Send") }
 }
 
 @Composable

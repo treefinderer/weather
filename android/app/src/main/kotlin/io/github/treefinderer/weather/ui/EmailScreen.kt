@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -180,7 +181,8 @@ private fun Alerts(ui: EmailUi.Ready, unit: TemperatureUnit, actions: EmailActio
         Column {
             alerts.forEachIndexed { i, alert ->
                 if (i > 0) Line()
-                AlertRow(alert, ui, unit, actions, places) { asking = alert.id }
+                // Without its key, a deleted row would turn into the next one under a screen reader, which then says nothing.
+                key(alert.id) { AlertRow(alert, ui, unit, actions, places) { asking = alert.id } }
             }
         }
     }

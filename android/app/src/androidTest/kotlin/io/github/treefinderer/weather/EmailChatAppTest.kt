@@ -10,6 +10,7 @@ import android.text.InputType
 import androidx.compose.runtime.State
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -35,6 +36,8 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -335,6 +338,8 @@ class EmailChatAppTest {
         compose.waitForIdle()
         button("Add alert").performScrollTo().performClick()
         compose.onAllNodes(hasText(EmailText.NUMBER, substring = true)).assertCountEquals(2)
+        // What a screen reader says of each field.
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Error, EmailText.NUMBER)).assertCountEquals(2)
         field("Min (°C)").assertIsFocused()
         choose("City", "Lisbon")
         choose("Measure", "Wind")
@@ -492,6 +497,29 @@ class EmailChatAppTest {
         described("degrees").assertDoesNotExist()
         described(ChatText.GREETING_SIGNED_OUT).assertIsDisplayed()
         assertEquals("", question.typed())
+    }
+
+    /** On a turned phone the keyboard would otherwise leave no room for what is typed. */
+    @Test
+    fun theFieldStaysInSightAboveTheKeyboard() {
+        start()
+        more(ChatText.TITLE)
+        turn(landscape = true)
+        question.performClick()
+        var top = 0
+        compose.waitUntil("the keyboard is up", 10_000) {
+            activity.onActivity {
+                val insets = ViewCompat.getRootWindowInsets(it.window.decorView)!!
+                val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                top = if (keyboard > 0) it.window.decorView.height - keyboard else 0
+            }
+            top > 0
+        }
+        question.performTextInput("Typed")
+        compose.waitForIdle()
+        val shown = question.assertIsFocused().fetchSemanticsNode().let { it.boundsInRoot.bottom to it.boundsInRoot.height / it.size.height }
+        assertTrue("${shown.first} is above $top", shown.first <= top)
+        assertEquals("nothing of it is cut off", 1f, shown.second, 0.02f)
     }
 
     @Test

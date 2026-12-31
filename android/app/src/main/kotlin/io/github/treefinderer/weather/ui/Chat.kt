@@ -92,7 +92,9 @@ class Chat(
         if (_ui.value.locked && unlocksAt?.let { now() >= it } == true) unlock() else if (!counted && !_ui.value.waiting) count()
     }
 
+    /** Nothing changes while waiting. The field isn't switched off then, which would put the keyboard away and back for each question. */
     fun type(value: TextFieldValue) {
+        if (_ui.value.waiting) return
         val text = ChatText.question(field.text, value.text)
         // What doesn't fit leaves the cursor where it would be without it.
         field = if (text == value.text) value else TextFieldValue(text, TextRange((value.selection.end - (value.text.length - text.length)).coerceIn(0, text.length)))

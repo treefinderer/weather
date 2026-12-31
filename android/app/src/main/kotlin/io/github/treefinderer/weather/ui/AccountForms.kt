@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -277,6 +278,10 @@ internal fun Field(
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface, errorContainerColor = colors.surface,
         ),
-        modifier = modifier.fillMaxWidth().bringIntoViewRequester(inView).onSizeChanged { size = it.toSize() }.onFocusChanged { focused = it.isFocused }.semantics { if (type != null) contentType = type },
+        modifier = modifier.fillMaxWidth().bringIntoViewRequester(inView).onSizeChanged { size = it.toSize() }.onFocusChanged { focused = it.isFocused }.semantics {
+            if (type != null) contentType = type
+            // Instead of "Invalid input". The text under a field can be out of sight.
+            if (isError && hint != null) error(hint)
+        },
     )
 }
