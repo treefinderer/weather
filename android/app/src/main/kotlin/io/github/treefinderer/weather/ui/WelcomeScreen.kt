@@ -91,7 +91,7 @@ fun WelcomeScreen(
                 Title(WelcomeContent.TITLE, WxTheme.heroTitle)
                 Paragraph(WelcomeContent.TEXT, Modifier.padding(top = 12.dp, bottom = 24.dp).widthIn(max = 640.dp))
                 FilledAction("Get started", onGetStarted, enabled = !ui.busy)
-                Small("Opens the website.", Modifier.padding(top = 4.dp, bottom = 16.dp))
+                Spacer(Modifier.height(16.dp))
                 OutlinedAction(if (ui.openingDemo) "Loading the demo…" else "Explore a demo account", onDemo, enabled = !ui.busy)
                 if (ui.demoFailed) ErrorText(DEMO_FAILED, Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(if (fit == Fit.WIDE) 40.dp else 32.dp))

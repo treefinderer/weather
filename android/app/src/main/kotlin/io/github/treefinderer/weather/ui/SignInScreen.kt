@@ -16,9 +16,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,22 +28,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentType
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.treefinderer.weather.R
 
 @Composable
 fun SignInScreen(
     ui: SignInUi,
+    /** "Resend confirmation email", which is offered after an address that isn't confirmed. */
+    resending: Task?,
     onSignIn: (email: String, password: String) -> Unit,
-    onWebsite: () -> Unit,
+    onResend: (email: String) -> Unit,
+    onCreate: () -> Unit,
+    onForgot: (email: String) -> Unit,
     onBack: () -> Unit,
 ) {
     var email by rememberSaveable { mutableStateOf("") }
@@ -56,11 +55,16 @@ fun SignInScreen(
     val passwordFocus = remember { FocusRequester() }
     val errorInView = remember { BringIntoViewRequester() }
 
+    val mode = LocalInputModeManager.current
+    val hide = hideKeyboard()
+
     LaunchedEffect(ui) {
+        // On a small touch screen the keyboard would cover the message.
+        if (ui.error != null && ui.error != SignInError.EMPTY) hide()
         when (ui.error) {
             SignInError.WRONG_DETAILS -> {
                 password = ""
-                passwordFocus.requestFocus()
+                if (mode.inputMode == InputMode.Keyboard) passwordFocus.requestFocus()
             }
             SignInError.EMPTY -> (if (email.isBlank()) emailFocus else passwordFocus).requestFocus()
             else -> Unit
@@ -93,51 +97,26 @@ fun SignInScreen(
             actions = KeyboardActions(onDone = { onSignIn(email, password) }),
             transformation = PasswordVisualTransformation(),
         )
-        if (ui.error != null) ErrorText(ui.errorText, Modifier.padding(top = 8.dp).bringIntoViewRequester(errorInView))
+        // The reply to Resend takes the place of the error it is about.
+        val resent = resending?.message
+        val inView = Modifier.padding(top = 8.dp).bringIntoViewRequester(errorInView)
+        if (resent != null) Outcome(resent, {}, inView) else if (ui.error != null) ErrorText(ui.errorText, inView)
+        if (ui.error == SignInError.UNCONFIRMED) {
+            val busy = resending?.busy == true
+            OutlinedAction(
+                if (busy) "Sending…" else "Resend confirmation email", { if (!busy) onResend(email) },
+                Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !ui.busy,
+            )
+        }
         Spacer(Modifier.height(16.dp))
         FilledAction(
             if (ui.signingIn) "Signing in…" else "Sign in",
-            { onSignIn(email, password) }, Modifier.fillMaxWidth(), busy = ui.signingIn,
+            { onSignIn(email, password) }, Modifier.fillMaxWidth(), busy = ui.busy,
         )
         HorizontalDivider(Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        Text(
-            "Opens the website. To create an account, choose Get started. To reset your password, choose Sign in, then Forgot password?",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextAction("Create account", onWebsite, enabled = !ui.busy)
-            TextAction("Forgot password?", onWebsite, enabled = !ui.busy)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextAction("Create account", onCreate, enabled = !ui.busy)
+            TextAction("Forgot password?", { onForgot(email) }, enabled = !ui.busy)
         }
     }
-}
-
-@Composable
-private fun Field(
-    label: String,
-    value: String,
-    onChange: (String) -> Unit,
-    modifier: Modifier,
-    isError: Boolean,
-    type: ContentType,
-    keyboard: KeyboardOptions,
-    actions: KeyboardActions,
-    transformation: VisualTransformation = VisualTransformation.None,
-) {
-    val colors = MaterialTheme.colorScheme
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label, textAlign = TextAlign.Start) },
-        singleLine = true,
-        isError = isError,
-        visualTransformation = transformation,
-        keyboardOptions = keyboard,
-        keyboardActions = actions,
-        shape = MaterialTheme.shapes.small,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface, errorContainerColor = colors.surface,
-        ),
-        modifier = modifier.fillMaxWidth().semantics { contentType = type },
-    )
 }

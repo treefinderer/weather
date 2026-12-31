@@ -158,3 +158,34 @@ The owner checked the build that has phases 3 and 4 together, answered "Both wor
 2. Good days: drag along the squares while the page scrolls; pick an activity.
 3. Play a whole round; open a city's table from a card and press Back.
 4. Close the app fully and open it: activity and best score are the same.
+
+## Phase 4: cities and account
+
+**Result: PASS**, and the owner's phone check is confirmed.
+
+- Date: 2026-12-30. App code tested: `5e32a19`. Emulators, Android 17 and 8.0. Writes and account forms ran only against fakes and the mock engine, or offline with made-up values; nothing was sent to the live project.
+- `tests/run.sh`: `RESULT: PASS 4411/4411`. Unit 220/220 (222 with the two tests added here), lint 0 errors and 6 warnings, connected 81/81 on each Android version.
+- APK sha256 `86f10b58ff6d1dbe2b1b9c464203508be44efb02fcd23322f01942875c7eae6c`; installs over phase 3's build without uninstalling on both.
+- Criteria 8 and 9: the tests prove them. Request methods, addresses, bodies and the redirect match `auth.js` and `cities.js` (without supabase-js's empty PKCE fields); a double call sends one; Remove asks first; a lost reply is checked before anything is sent again; a wrong current password keeps the session.
+- Added to `AccountTasksTest`: add, remove and unit on their way together; a check that finds nothing changed frees the next try.
+- Bad luck (fakes): an added city arrives after leaving the screen, rotation and app switch; a city removed while its History opens says it is no longer in the list; sign-out during a unit save shows no late message and the next sign-in starts clean.
+- Demo (live, read-only): only °C/°F; no search, Remove, Settings or passwords, also after rotation and Back; °F is gone after leaving and entering again.
+- Passwords: masked by default; none in logcat during sign-in and sign-up offline; not restored after the process was killed.
+- City search: two live requests; all results have the fields both apps need, and the parsing rules match the website's.
+- TalkBack: search, adding and Remove are spoken, with focus going to the next card. Welcome's new buttons, both "Sign in" buttons and, briefly, phases 1 to 3 in the demo work.
+- Low: a password shown with "Show password" stays visible in the recent-apps preview.
+- Known, as before: the hidden Tab stop on Android 8.0; TalkBack says "Password changed." twice.
+- Not verified: anything against the live project (that is the phone check), real emails and their links, killing the app during a write on a device, a real phone.
+
+### Owner's phone check, phase 4: confirmed 2026-12-31
+
+The owner checked the build that has phases 3 and 4 together, answered "Both work, merge", and did not report on each item separately, including the optional ones.
+
+Do these in order. Stop if anything looks wrong.
+
+1. Search for a city you don't need and add it. Check that it appears on the website.
+2. Remove that same city (the app asks first). Check the website again. Removing a city also deletes its range alerts, so don't use one of your own.
+3. Settings: change °C/°F, check the website after a reload, and change it back.
+4. Sign out and sign in again.
+5. Optional: "Forgot password?" sends the reset email; its link opens the website.
+6. Optional and last: change the password. Other browsers are signed out; sign in there with the new one.

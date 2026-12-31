@@ -161,6 +161,9 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 - **Changes to 0013:** the "Create account" and "Forgot password?" buttons and the empty city list now open app screens, and the "Opens the website" line goes. The reset message adds that the link opens the website.
 - **Safety:** passwords are never logged, stored or kept across rotation.
 - **Demo:** only the °C/°F switch.
+- **How writes are sent:** by a small client of the app's own, not by supabase-kt, whose calls use whichever session is current when they are sent and can store one after sign-out. Its HTTP engine never sends a request again. The bodies are supabase-js's, without its two empty PKCE fields.
+- **Change password** keeps the session from the check of the current password, as the website does, because the server then ends every other session. The website is signed out in other browsers.
+- **Differences from the website:** a write refused with 401 refreshes the session, or returns to Sign in, and isn't sent again. A reply of 408, 502 to 504 or 520 to 527 to a change of the list or unit counts as an unknown outcome, so it is checked first. A write goes on when its screen is left, and its outcome shows on whichever screen is open, until the session ends. The browser's own messages for an empty or malformed email and an empty current password become "Enter your email address." and "Enter your current password.".
 
 ## Phase 5: pictures and webcam (medium)
 
@@ -229,4 +232,4 @@ By phase:
 
 All six phases and the design brief approved, in this order. Satellite pictures on city cards sit behind "Show details". New web specs carry one line, "Android: same / later / not needed".
 
-The welcome page was approved the same day. Phase 1 is built on top of the unmerged 0013 branch, and the owner checks both on the phone together. Nothing merges to `main` before the owner confirms both checks. Later the same day the owner asked for phase 2 to start in parallel: its branch starts from phase 1's, takes in phase 1's last fixes, and merges only after phase 1 has. From phase 3, each phase starts from `main`.
+The welcome page was approved the same day. Phase 1 is built on top of the unmerged 0013 branch, and the owner checks both on the phone together. Nothing merges to `main` before the owner confirms both checks. Later the same day the owner asked for phase 2 to start in parallel: its branch starts from phase 1's, takes in phase 1's last fixes, and merges only after phase 1 has. From phase 3, each phase starts from `main`. The owner then asked for phase 4 to start in parallel too: its branch starts from phase 3's, takes in phase 3's last fixes, and merges only after phase 3 has.

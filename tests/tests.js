@@ -7026,6 +7026,101 @@
       }
     }
     for (const [i, want] of P3.games.entries()) matches("game " + (i + 1), await game(want), want);
+
+    // Phase 4 of spec 0029: the city search, and what the account's changes send and say. Enter skips the search's pause.
+    const P4 = FIX.phase4;
+    const submit = id => $(id).dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+    const settle = () => wait(5);
+    const replyOf = error => ({ data: null, error: error === "offline" ? SB_ERR.network : error });
+    const says = id => $(id).textContent;
+    const find = async (query, reply) => {
+      mock.fetch[GEO_URL] = reply === "offline" ? null : typeof reply === "number" ? { __http: reply } : reply;
+      mock.calls = [];
+      type($("city-query"), query);
+      submit("city-search");
+      await settle();
+      return { asked: mock.calls[0] || "", places: [...doc.querySelectorAll("#city-results > li")].map(li => [text(li, ".city-result-name"), text(li, ".city-result-region"),
+        text(li, ".city-result-status"), li.getAttribute("aria-label"), li.getAttribute("aria-disabled") === "false"]), message: says("search-msg"), announcement: says("city-results-status") };
+    };
+    const follow = async list => {
+      await load("C", []);
+      sb.replies["user_cities.select"] = { data: list.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z",
+        cities: { id: c.id, name: c.name, admin1: c.admin1 || null, country: c.country, lat: c.latitude, lon: c.longitude, timezone: c.timezone } })), error: null };
+      await loadPage(1280);
+    };
+    const each = async (name, rows, run) => { for (const [i, want] of rows.entries()) matches(name + " " + (i + 1), await run(want), want); };
+    const choose = id => doc.querySelector('#city-results li[data-id="' + id + '"]').click();
+    const counts = [], change = async (method, want, press) => {
+      sb.replies[method] = replyOf(want.error);
+      sb.calls = [];
+      press();
+      await settle();
+      counts.push(says("cities-count"));
+      return sbCalls(method).map(c => c.args[0]);
+    };
+
+    await follow(P4.followed);
+    await each("search", P4.searches, x => find(x.text, x.reply));
+    await each("add", P4.adds, async x => {
+      await find(P4.searches[0].text, P4.searches[0].reply);
+      const sent = await change("rpc.follow_city", x, () => choose(x.id));
+      return { sent: sent[0], message: says("cities-msg") };
+    });
+    await each("remove", P4.removes, async x => {
+      const button = doc.querySelector('button[data-remove="' + x.id + '"]');
+      const sent = await change("user_cities.delete", x, () => button.click());
+      const failed = doc.querySelector('button[data-remove="' + x.id + '"]');
+      return { sent: ops(sent[0], "eq"), message: failed ? text(failed.closest(".city-card"), ":scope > .msg-error") : says("cities-msg") };
+    });
+    await each("unit", P4.units, async x => {
+      const radio = doc.querySelector('input[name="unit"][value="' + x.unit + '"]');
+      const sent = await change("profiles.upsert", x, () => { radio.checked = true; radio.dispatchEvent(new win.Event("change", { bubbles: true })); });
+      return { sent: ops(sent[0], "upsert")[0][0], message: says("unit-msg") };
+    });
+    same("city counts after each change", counts, P4.counts);
+    const fill = (...pairs) => pairs.forEach(([id, value]) => { $(id).value = value; });
+    await each("password", P4.passwords, x => {
+      fill(["password-new", x.password], ["password-confirm", x.confirm]);
+      submit("password-form");
+      return { message: says("password-msg") };
+    });
+    // The forms' messages, and how many requests they took.
+    const form = async (name, methods) => {
+      sb.calls = [];
+      submit(name + "-form");
+      await settle();
+      return { requests: methods.flatMap(m => sbCalls(m)).length, message: says(name + "-msg") };
+    };
+    await each("change password", P4.change_password, x => {
+      sb.replies["auth.signInWithPassword"] = replyOf(x.check);
+      sb.replies["auth.updateUser"] = replyOf(x.error);
+      fill(["password-current", "Abcdefghi1"], ["password-new", "Abcdefghi2"], ["password-confirm", "Abcdefghi2"]);
+      return form("password", ["auth.signInWithPassword", "auth.updateUser"]);
+    });
+    await follow(P4.searches[3].reply.results.slice(0, 10));
+    const full = { count: says("cities-count"), message: $("cities-limit").hidden ? "" : says("cities-limit"), places: (await find(P4.searches[0].text, P4.searches[0].reply)).places };
+    matches("10 cities", full, P4.full);
+
+    sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+    await loadPage(1280);
+    await each("sign up", P4.sign_up, x => {
+      sb.replies["auth.signUp"] = replyOf(x.error);
+      fill(["signup-email", "test@example.com"], ["signup-password", "Abcdefghi1"], ["signup-confirm", "Abcdefghi1"]);
+      return form("signup", ["auth.signUp"]);
+    });
+    await each("reset", P4.reset, x => {
+      sb.replies["auth.resetPasswordForEmail"] = replyOf(x.error);
+      fill(["forgot-email", "test@example.com"]);
+      return form("forgot", ["auth.resetPasswordForEmail"]);
+    });
+    await each("resend", P4.resend, async x => {
+      sb.replies["auth.resend"] = replyOf(x.error);
+      fill(["signin-email", "test@example.com"]);
+      sb.calls = [];
+      $("signin-resend").click();
+      await settle();
+      return { requests: sbCalls("auth.resend").length, message: says("signin-msg") };
+    });
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],

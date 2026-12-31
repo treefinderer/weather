@@ -5,6 +5,7 @@ import io.github.treefinderer.weather.model.AirReading
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.DailyPrecipitation
 import io.github.treefinderer.weather.model.DailySunshine
+import io.github.treefinderer.weather.model.Place
 import io.github.treefinderer.weather.model.Provider
 import io.github.treefinderer.weather.model.Reading
 import io.github.treefinderer.weather.model.SeaReading
@@ -40,6 +41,26 @@ internal fun JsonObject.toCity(): City? {
         country = text("country"),
         timezone = text("timezone"),
         lat = number("lat"),
+    )
+}
+
+/**
+ * The places in a geocoding reply, as `search` in cities.js keeps them: the service's own order, at most 10, and none
+ * without a time zone or coordinates, because those can't be collected. A reply without results is an empty list.
+ */
+internal fun JsonElement.toPlaces(): List<Place> = (this as? JsonObject)?.get("results").objects().mapNotNull { it.toPlace() }.take(10)
+
+private fun JsonObject.toPlace(): Place? {
+    // Text that looks like a number doesn't count, as on the website.
+    fun coordinate(key: String) = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.let { number(key) }
+    return Place(
+        id = long("id") ?: return null,
+        name = text("name") ?: return null,
+        admin1 = text("admin1"),
+        country = text("country"),
+        lat = coordinate("latitude") ?: return null,
+        lon = coordinate("longitude") ?: return null,
+        timezone = text("timezone") ?: return null,
     )
 }
 

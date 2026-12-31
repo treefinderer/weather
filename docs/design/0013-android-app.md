@@ -148,7 +148,7 @@ Wireframes are about 360dp wide.
 
 - No card. Fields are full-width `OutlinedTextField`s with a `surface` fill and Material's own label. 12dp between fields, 16dp before the button, 12dp between buttons, 24dp around the line.
 - Email uses the email keyboard, Next, and autofill. Password uses Done, which submits, and autofill.
-- **Error:** `bodyMedium`, 500, `error` colour, directly above "Sign in", scrolled into view above the keyboard. "Please sign in again." uses the same place. Wrong details and empty fields also turn the field edge `error`, and focus moves to the first field to fix.
+- **Error:** `bodyMedium`, 500, `error` colour, directly above "Sign in", scrolled into view above the keyboard. "Please sign in again." uses the same place. Wrong details and empty fields also turn the field edge `error`, and focus moves to the first field to fix. On touch, any error except an empty field closes the keyboard instead, to make room for the message.
 - **Signing in:** the button keeps its full colour, reads "Signing in…" and can't be pressed. The other buttons are disabled too.
 - **Opening the demo:** its button reads "Loading the demo…" and is disabled. "The demo isn't available right now. Please try again later." appears directly under it in the error style.
 

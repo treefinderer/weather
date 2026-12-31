@@ -135,6 +135,7 @@ class HistoryViewModel(
     private val session = app.session.value
     private var rows: Rows? = null
     private var unit = app.cities.value.list?.unit ?: TemperatureUnit.C
+    private var listed: List<City>? = null
     private var loadJob: Job? = null
     private var loadedAt: Instant = Instant.MIN
 
@@ -169,12 +170,18 @@ class HistoryViewModel(
                 if (city == null) {
                     end(HistoryStatus.GONE)
                 } else {
-                    val choices = comparableCities(cityId, list.cities.map { it.city })
+                    val all = list.cities.map { it.city }
+                    val choices = comparableCities(cityId, all)
+                    val changed = listed != null && listed != all
+                    listed = all
                     _ui.update { it.copy(city = city, choices = choices) }
                     if (otherId != null && choices.none { it.id == otherId }) endComparison()
                     if (unit != list.unit) {
                         unit = list.unit
                         clearMark()
+                        redraw()
+                    } else if (changed) {
+                        // A city was added or removed: the names and the game's cities can be others now.
                         redraw()
                     }
                 }

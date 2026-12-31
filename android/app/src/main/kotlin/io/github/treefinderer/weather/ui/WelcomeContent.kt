@@ -44,7 +44,6 @@ object WelcomeContent {
                 "Screenshot of Weather Insights: the Your cities screen with Helsinki typed into the city search and a list of " +
                     "suggestions open above the saved cities",
             ),
-            badge = WEBSITE_ONLY,
         ),
         Feature(
             "Twice a day", "Recorded at 12am and 12pm.",

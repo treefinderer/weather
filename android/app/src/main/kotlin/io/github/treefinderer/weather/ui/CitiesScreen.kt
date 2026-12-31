@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,28 +19,40 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -54,12 +68,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import io.github.treefinderer.weather.R
 import io.github.treefinderer.weather.calc.AqiBand
+import io.github.treefinderer.weather.calc.CITY_LIMIT
 import io.github.treefinderer.weather.calc.CardExtras
+import io.github.treefinderer.weather.calc.CityText
 import io.github.treefinderer.weather.calc.Headline
 import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.cardExtras
 import io.github.treefinderer.weather.calc.headline
 import io.github.treefinderer.weather.calc.todayIn
+import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityWithLatest
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
@@ -73,25 +90,64 @@ fun CitiesScreen(
     ui: CitiesUi,
     now: () -> Instant,
     bar: BarActions,
-    onExitDemo: (() -> Unit)?,
+    demo: DemoControls?,
+    /** Null in the demo, where nothing can be added or removed. */
+    edit: CityEdits?,
     onRefresh: () -> Unit,
     onCity: (Long) -> Unit,
-    onWebsite: () -> Unit,
 ) {
-    Page(bar, rememberScrollState()) { fit ->
+    val scroll = rememberScrollState()
+    val view = LocalView.current
+    val gap = with(LocalDensity.current) { 8.dp.toPx() }
+    val places = remember(scroll, gap, view) { Places(scroll, gap, view, emptyList()) }
+    var asking by rememberSaveable { mutableStateOf<Long?>(null) }
+    val ids = ui.list?.cities?.map { it.city.id }
+    var before by remember { mutableStateOf(ids) }
+    LaunchedEffect(ids) {
+        val old = before
+        before = ids
+        if (edit == null || old == null || ids == null || asking != null) return@LaunchedEffect
+        // After a removal, the next card gets the focus that the removed one had.
+        val gone = old.indexOfFirst { it !in ids && edit.tasks[TaskId.Remove(it)]?.message?.tone == Tone.OK }
+        if (gone < 0) return@LaunchedEffect
+        val next = old.drop(gone).firstOrNull { it in ids } ?: ids.lastOrNull()
+        places.focusOn(if (next == null) Place.AddCity else Place.CityCard(next))
+    }
+    if (edit != null) {
+        val city = ui.list?.cities?.find { it.city.id == asking }?.city
+        if (city != null) RemoveDialog(city.name, onCancel = { asking = null }) { asking = null; edit.onRemove(city) } else if (ids != null) asking = null
+    }
+    Page(bar, scroll) { fit ->
         Spacer(Modifier.height(16.dp))
-        if (onExitDemo != null) DemoBanner(fit, onExitDemo)
+        if (demo != null) DemoBanner(fit, demo)
         val list = ui.list
         if (list != null && ui.failed) RefreshFailedCard(LOAD_FAILED, ui.loading, onRefresh)
         ScreenTitle("Your cities")
+        if (edit != null && list != null) {
+            // A city that isn't in the list has no card to say it on.
+            val removed = edit.tasks.keys.filterIsInstance<TaskId.Remove>().filter { it.cityId !in ids.orEmpty() }
+            (removed + TaskId.Add).forEach { id -> edit.message(id)?.let { Outcome(it, { edit.onCheck(id) }, Modifier.padding(top = 8.dp)) } }
+            if (list.cities.isNotEmpty()) {
+                Text(
+                    CityText.count(list.cities.size), Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                if (list.cities.size < CITY_LIMIT) AddCityButton(edit.onSearch, Modifier.place(places, Place.AddCity)) else LimitText()
+            }
+        }
         Spacer(Modifier.height(12.dp))
         when {
             list == null && ui.failed -> FailedStatus(LOAD_FAILED, onRefresh)
             list == null -> LoadingStatus("Loading your cities…")
-            list.cities.isEmpty() -> NoCities(onWebsite)
+            list.cities.isEmpty() -> NoCities(edit?.onSearch, Modifier.place(places, Place.AddCity))
             else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 list.cities.forEach {
-                    key(it.city.id) { CityCard(it, list.unit, todayIn(it.city.timezone, now()), fit == Fit.STACKED) { onCity(it.city.id) } }
+                    key(it.city.id) {
+                        val id = TaskId.Remove(it.city.id)
+                        val removing = edit?.let { edit -> Removing(edit.tasks[id], edit.message(id), { edit.onCheck(id) }) { asking = it.city.id } }
+                        CityCard(it, list.unit, todayIn(it.city.timezone, now()), fit == Fit.STACKED, removing, Modifier.place(places, Place.CityCard(it.city.id))) { onCity(it.city.id) }
+                    }
                 }
             }
         }
@@ -99,28 +155,102 @@ fun CitiesScreen(
 }
 
 @Composable
-private fun NoCities(onWebsite: () -> Unit) = Column(
+private fun NoCities(onSearch: (() -> Unit)?, modifier: Modifier) = Column(
     Modifier.fillMaxWidth().padding(vertical = 24.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     Image(painterResource(R.drawable.wx_partly_cloudy_day), null, Modifier.size(72.dp))
-    StatusText("No cities yet. Add cities on the website.")
-    FilledAction("Open the website", onWebsite)
+    StatusText(CityText.EMPTY)
+    if (onSearch != null) AddCityButton(onSearch, modifier)
+}
+
+/** What an account can do with its list. */
+class CityEdits(
+    val tasks: Map<TaskId, Task>,
+    val message: (TaskId) -> Message?,
+    val onSearch: () -> Unit,
+    val onRemove: (City) -> Unit,
+    val onCheck: (TaskId) -> Unit,
+)
+
+/** Looks like the field it opens. */
+@Composable
+private fun AddCityButton(onClick: () -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRing(shape)
+            .background(colors.surface, shape)
+            .border(1.dp, colors.outline, shape)
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_search), null, tint = colors.onSurfaceVariant)
+        Text(SEARCH, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun RemoveDialog(name: String, onCancel: () -> Unit, onRemove: () -> Unit) {
+    val cancel = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Remove $name?", style = MaterialTheme.typography.titleLarge) },
+        text = { Text("Its range alerts are deleted too. You can add the city again later.", Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge) },
+        dismissButton = {
+            TextAction("Cancel", onCancel, Modifier.focusRequester(cancel).focusProperties { canFocus = true })
+            LaunchedEffect(Unit) { cancel.requestFocus() }
+        },
+        confirmButton = { TextAction("Remove", onRemove, color = MaterialTheme.colorScheme.error) },
+    )
+}
+
+/** Where a card's removal is, and its button. */
+private class Removing(val task: Task?, val message: Message?, val onCheck: () -> Unit, val onAsk: () -> Unit)
+
+@Composable
+private fun RemoveButton(city: String, removing: Removing) {
+    val inView = remember { BringIntoViewRequester() }
+    OnNews(removing.message) { inView.bringIntoView() }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(inView).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { RemoveContent(city, removing) }
+}
+
+@Composable
+private fun RemoveContent(city: String, removing: Removing) {
+    val busy = removing.task?.busy == true
+    val label = if (busy) "Removing…" else "Remove"
+    removing.message?.let { Outcome(it, removing.onCheck, Modifier.padding(vertical = 8.dp)) }
+    // An open outcome is checked first, with its own button.
+    if (removing.task?.unresolved != true) {
+        TextAction(
+            label, { if (!busy) removing.onAsk() },
+            Modifier.semantics { if (busy) disabled() }, color = MaterialTheme.colorScheme.error, spoken = "$label, $city",
+        )
+    }
 }
 
 /** Two buttons: the card itself, which is one spoken item, and Show details under it. */
 @Composable
-private fun CityCard(item: CityWithLatest, unit: TemperatureUnit, today: LocalDate, stacked: Boolean, onClick: () -> Unit) {
+private fun CityCard(item: CityWithLatest, unit: TemperatureUnit, today: LocalDate, stacked: Boolean, removing: Removing?, modifier: Modifier, onClick: () -> Unit) {
     val shape = MaterialTheme.shapes.large
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val latest = headline(item.latest, unit)
     val extras = cardExtras(item, latest, unit, today)
     // Survives a rotation and coming back from History.
     var isOpen by rememberSaveable { mutableStateOf(false) }
+    val news = removing?.message
+    LaunchedEffect(news) { if (news != null) isOpen = true }
     WxCard(Modifier.fillMaxWidth(), shape) {
         Column {
-            Column(Modifier.focusRing(shape, inside = true).clickable(role = Role.Button, onClick = onClick).fillMaxWidth().padding(16.dp)) {
+            Column(modifier.focusRing(shape, inside = true).clickable(role = Role.Button, onClick = onClick).fillMaxWidth().padding(16.dp)) {
                 Row {
                     Column(Modifier.weight(1f)) {
                         Text(item.city.place, style = MaterialTheme.typography.titleLarge)
@@ -141,9 +271,14 @@ private fun CityCard(item: CityWithLatest, unit: TemperatureUnit, today: LocalDa
                 }
                 Extras(extras)
             }
-            if (extras.hasDetails) {
+            if (extras.hasDetails || removing != null) {
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) { CardDetails(extras, stacked) }
+                AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) {
+                    Column {
+                        if (extras.hasDetails) CardDetails(extras, stacked)
+                        if (removing != null) RemoveButton(item.city.name, removing)
+                    }
+                }
                 DetailsButton(isOpen, item.city.name) { isOpen = !isOpen }
             }
         }

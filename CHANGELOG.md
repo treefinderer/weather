@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+- Android app, stage 4: search for, add and remove cities, change °C/°F, create an account, ask for a password reset email and change your password in the app. The app now changes the same account as the website; each change is sent once, and after a lost connection the app checks before you try again. Reset and confirmation links still open the website. The website is unchanged. ([spec 0029, phase 4](docs/specs/0029-android-parity.md))
 - Android app, stage 3: "Week in a story", "Good days" for a hobby, and the "Which city was it?" game in History, with the same results as the website. The chosen hobby and best score are kept on the phone. The website is unchanged. ([spec 0029, phase 3](docs/specs/0029-android-parity.md))
 - Postcard from a past day: in History, "Make a postcard" in the Satellite pictures card turns the selected day into a 1200×1600 PNG postcard with that day's NASA satellite picture, the city and date, Day and Night temperature, sky words and wind (following the Source and °C/°F switches), and an optional short line you type that is never saved. Download it, or share it where the browser can share files. Days without a usable picture get a card without it. Picture CORS on the live site not yet verified. ([spec 0030](docs/specs/0030-postcard-from-a-past-day.md), [#15](https://github.com/treefinderer/weather/issues/15))
 

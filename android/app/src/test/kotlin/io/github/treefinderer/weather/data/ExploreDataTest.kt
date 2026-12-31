@@ -64,7 +64,7 @@ class ExploreDataTest {
     fun `signed in, only readings are asked for`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val server = MockServer(dispatcher)
-        val backend = SupabaseBackend(server.engine, MemoryStore(storedSession(Instant.now().plusSeconds(3000))).sessions, Instant::now, dispatcher)
+        val backend = SupabaseBackend(server.engine, MemoryStore(storedSession(Instant.now().plusSeconds(3000))).sessions, Instant::now, dispatcher, server.engine)
         backend.restoreSession()
         assertEquals(mapOf(1L to Part.Ready(emptyList<Nothing>()), 2L to Part.Ready(emptyList())), backend.account.gameReadings(request(1, 2)))
         advanceUntilIdle()

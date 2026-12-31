@@ -78,7 +78,7 @@ import java.time.ZoneId
 private const val LOAD_FAILED = "Couldn't load the history. Check your connection and try again."
 
 @Composable
-fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onExitDemo: (() -> Unit)?, onOtherCity: (Long, LocalDate) -> Unit) {
+fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, demo: DemoControls?, onOtherCity: (Long, LocalDate) -> Unit) {
     val scroll = rememberScrollState()
     val gap = with(LocalDensity.current) { 8.dp.toPx() }
     val view = LocalView.current
@@ -122,7 +122,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
     Page(bar.copy(onJump = if (loaded != null) ({ choosing = true }) else null), scroll, pinned = wayBack.takeIf { !inRow }) { fit ->
         Spacer(Modifier.onGloballyPositioned { places.top = it })
         Spacer(Modifier.height(16.dp))
-        if (onExitDemo != null) DemoBanner(fit, onExitDemo)
+        if (demo != null) DemoBanner(fit, demo)
         if (ui.refreshFailed) RefreshFailedCard(LOAD_FAILED, ui.refreshing, actions::tryAgain)
         // The name comes with the city list, which can still be loading after a restart.
         ScreenTitle(ui.city?.place ?: "History")
@@ -289,39 +289,8 @@ private fun DatePicker(date: LocalDate?, today: LocalDate, onDate: (LocalDate) -
 }
 
 @Composable
-private fun SourceSegments(source: SourceChoice, onSource: (SourceChoice) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .background(WxTheme.colors.segTrack, CircleShape)
-            .border(1.dp, colors.outline, CircleShape)
-            .semantics { contentDescription = "Source" }
-            .selectableGroup(),
-    ) {
-        SourceChoice.entries.forEach {
-            val chosen = it == source
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .heightIn(min = 48.dp)
-                    .focusRing(CircleShape)
-                    .clip(CircleShape)
-                    .background(if (chosen) colors.secondaryContainer else Color.Transparent)
-                    .selectable(chosen, role = Role.RadioButton) { onSource(it) }
-                    .padding(horizontal = 8.dp),
-            ) {
-                Text(
-                    it.label, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
-                    color = if (chosen) colors.onSecondaryContainer else colors.onSurface,
-                )
-            }
-        }
-    }
-}
+private fun SourceSegments(source: SourceChoice, onSource: (SourceChoice) -> Unit) =
+    Segments("Source", SourceChoice.entries.map { it to it.label }, source, onSource, Modifier.fillMaxWidth())
 
 @Composable
 private fun SourceRadios(source: SourceChoice, onSource: (SourceChoice) -> Unit) {

@@ -6,12 +6,18 @@ import androidx.lifecycle.viewModelScope
 import io.github.treefinderer.weather.calc.ExploreMemory
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Backend
+import io.github.treefinderer.weather.data.Change
 import io.github.treefinderer.weather.data.Loaded
+import io.github.treefinderer.weather.data.PlaceSearch
 import io.github.treefinderer.weather.data.SignInResult
+import io.github.treefinderer.weather.data.SignUpResult
 import io.github.treefinderer.weather.data.WeatherRepository
 import io.github.treefinderer.weather.model.CardWeather
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
+import io.github.treefinderer.weather.model.CityWithLatest
+import io.github.treefinderer.weather.model.Place
+import io.github.treefinderer.weather.model.TemperatureUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -51,8 +57,10 @@ data class SignInUi(
     val error: SignInError? = null,
     val errorText: String = "",
     val demoFailed: Boolean = false,
+    /** It can end signed in, so nothing else may open meanwhile. */
+    val creatingAccount: Boolean = false,
 ) {
-    val busy: Boolean get() = signingIn || openingDemo
+    val busy: Boolean get() = signingIn || openingDemo || creatingAccount
 }
 
 /** [failed] with a [list] is a failed refresh: the list stays on screen. */
@@ -94,6 +102,17 @@ class AppViewModel(
     private var citiesAt: Instant = Instant.MIN
     private var entryJob: Job? = null
 
+    /** The changes made since the running load began. Its reply can be from before them. */
+    private val sinceLoad = mutableListOf<Change>()
+
+    /** The demo's unit is only for this visit. */
+    private var demoUnit = TemperatureUnit.C
+
+    /** Everything that is sent for the account. */
+    val tasks = AccountTasks(viewModelScope, backend.account, ::changed, ::sessionEnded)
+    val places: PlaceSearch get() = backend.places
+    val email: String? get() = backend.email()
+
     /** The open session's repository. */
     val repository: WeatherRepository
         get() = if ((_session.value as? Session.Open)?.demo == true) backend.demo else backend.account
@@ -119,6 +138,7 @@ class AppViewModel(
             return
         }
         _signIn.value = SignInUi(signingIn = true)
+        tasks.dismiss(TaskId.Resend)
         entryJob = viewModelScope.launch {
             val error = when (val result = backend.signIn(email.trim(), password)) {
                 SignInResult.Success -> null
@@ -131,15 +151,88 @@ class AppViewModel(
                 }
             }
             _signIn.value = SignInUi(error = error, errorText = error?.text.orEmpty())
-            if (error == null) {
-                _session.value = Session.Open(demo = false, id = nextId())
-                loadCities()
+            if (error == null) openAccount()
+        }
+    }
+
+    private fun openAccount() {
+        _session.value = Session.Open(demo = false, id = nextId())
+        loadCities()
+        tasks.reset()
+    }
+
+    /** Doesn't keep the password: it goes from the form into the request. */
+    fun signUp(email: String, password: String, confirm: String) {
+        if (_signIn.value.busy || _session.value != Session.SignedOut) return
+        _signIn.value = SignInUi(creatingAccount = true)
+        tasks.submit(TaskId.SignUp) {
+            val result = backend.signUp(email, password, confirm)
+            _signIn.value = SignInUi()
+            when (result) {
+                is SignUpResult.Done -> result.result
+                SignUpResult.SignedIn -> null.also { openAccount() }
             }
         }
     }
 
+    fun resendConfirmation(email: String) = tasks.submit(TaskId.Resend) { backend.resendConfirmation(email) }
+
+    fun requestReset(email: String) = tasks.submit(TaskId.Reset) { backend.requestReset(email) }
+
+    fun changePassword(current: String, password: String, confirm: String) {
+        if (isAccount) tasks.submit(TaskId.ChangePassword) { backend.changePassword(current, password, confirm) }
+    }
+
+    private val isAccount get() = (_session.value as? Session.Open)?.demo == false
+
+    fun add(place: Place) = send(Change.Add(place))
+    fun remove(city: City) = send(Change.Remove(city))
+
+    /** Saved for an account. The demo's is never sent. */
+    fun setUnit(unit: TemperatureUnit) {
+        // One that couldn't be read may be another than the one on show.
+        if (isAccount) return if (unit != this.unit || _cities.value.list?.unitRead == false) send(Change.SetUnit(unit)) else Unit
+        demoUnit = unit
+        _cities.update { it.copy(list = it.list?.copy(unit = unit)) }
+    }
+
+    private val unit: TemperatureUnit get() = _cities.value.list?.unit ?: TemperatureUnit.C
+
+    private fun send(change: Change) {
+        if (isAccount) tasks.send(change)
+    }
+
+    /** The server has made [change], so the list gets it too, without another load. */
+    private fun changed(change: Change) {
+        sinceLoad += change
+        if (_cities.value.list == null) loadCities()
+        _cities.update { it.copy(list = it.list?.with(change)) }
+        if (change is Change.Add) loadLatest(change.place.asCity())
+    }
+
+    private fun loadLatest(city: City) = tasks.launch {
+        backend.account.latest(city).collect { reply ->
+            when (reply) {
+                is Loaded.Success -> _cities.update { ui ->
+                    ui.copy(list = ui.list?.let { list -> list.copy(cities = list.cities.map { if (it.city.id == city.id) reply.value.keeping(it) else it }) })
+                }
+                is Loaded.SessionEnded -> sessionEnded()
+                is Loaded.Failed, is Loaded.Gone -> Unit
+            }
+        }
+    }
+
+    private fun CityList.with(change: Change): CityList = when (change) {
+        is Change.Add -> if (cities.any { it.city.id == change.place.id }) this else copy(cities = cities + CityWithLatest(change.place.asCity(), emptyList()))
+        is Change.Remove -> copy(cities = cities.filter { it.city.id != change.city.id })
+        is Change.SetUnit -> copy(unit = change.unit, unitRead = true)
+    }
+
     /** Sign in was opened from Welcome: messages from an earlier try don't come along. */
-    fun signInOpened() = _signIn.update { if (it.busy) it else SignInUi() }
+    fun signInOpened() {
+        _signIn.update { if (it.busy) it else SignInUi() }
+        tasks.dismiss(TaskId.Resend)
+    }
 
     fun openDemo() {
         if (_signIn.value.busy || _session.value != Session.SignedOut) return
@@ -151,6 +244,7 @@ class AppViewModel(
                 citiesAt = now()
                 _cities.value = CitiesUi(reply.value)
                 _session.value = Session.Open(demo = true, id = nextId())
+                tasks.reset()
             } else {
                 _signIn.value = SignInUi(demoFailed = true)
             }
@@ -177,6 +271,9 @@ class AppViewModel(
         entryJob?.cancel()
         citiesJob?.cancel()
         citiesReply = null
+        tasks.reset()
+        sinceLoad.clear()
+        demoUnit = TemperatureUnit.C
         _cities.value = CitiesUi()
         _signIn.value = SignInUi(error = error, errorText = error?.text.orEmpty())
         _session.value = Session.SignedOut
@@ -196,12 +293,20 @@ class AppViewModel(
         val result = CompletableDeferred<Loaded<CityList>>()
         _cities.update { it.copy(loading = true, failed = it.failed && it.list != null) }
         citiesReply = result
+        sinceLoad.clear()
         citiesJob = viewModelScope.launch {
             repository.cities().collect { reply ->
                 if (_session.value == open) {
                     citiesAt = now()
                     when (reply) {
-                        is Loaded.Success -> _cities.update { CitiesUi(reply.value.keeping(it.list)) }
+                        is Loaded.Success -> {
+                            tasks.listLoaded(reply.value)
+                            // A unit that couldn't be read stays what it was.
+                            val before = _cities.value.list?.takeIf { !reply.value.unitRead }
+                            val read = if (before == null) reply.value else reply.value.copy(unit = before.unit, unitRead = before.unitRead)
+                            val list = sinceLoad.fold(read) { list, change -> list.with(change) }
+                            _cities.update { CitiesUi((if (open.demo) list.copy(unit = demoUnit) else list).keeping(it.list)) }
+                        }
                         is Loaded.SessionEnded -> sessionEnded()
                         is Loaded.Failed, is Loaded.Gone -> _cities.update { it.copy(loading = false, failed = true) }
                     }
@@ -214,15 +319,15 @@ class AppViewModel(
 
     /** The cards' lines from [earlier] stay until newer ones arrive, and when those fail. */
     private fun CityList.keeping(earlier: CityList?): CityList {
-        val before = earlier?.cities?.associate { it.city.id to it.weather } ?: return this
-        return copy(
-            cities = cities.map { card ->
-                val old = before[card.city.id] ?: return@map card
-                val new = card.weather
-                card.copy(weather = CardWeather(new.air ?: old.air, new.sea ?: old.sea, new.sunshine ?: old.sunshine))
-            },
-        )
+        val before = earlier?.cities?.associateBy { it.city.id } ?: return this
+        return copy(cities = cities.map { card -> before[card.city.id]?.let { card.keeping(it) } ?: card })
     }
+
+    /** A city that was just added can have its readings before the list does. */
+    private fun CityWithLatest.keeping(old: CityWithLatest): CityWithLatest = copy(
+        latest = latest.ifEmpty { old.latest },
+        weather = CardWeather(weather.air ?: old.weather.air, weather.sea ?: old.weather.sea, weather.sunshine ?: old.weather.sunshine),
+    )
 
     /** Your cities came on screen. */
     fun citiesShown() {
