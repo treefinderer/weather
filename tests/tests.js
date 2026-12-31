@@ -6473,6 +6473,10 @@
     ok("no picture: no NASA credit", !$("postcard-canvas").getAttribute("aria-label").includes("NASA"));
     dlg.close(); await wait(200);
     ok("close() from elsewhere also returns focus and re-enables the button", !dlg.open && doc.activeElement === btn && !btn.disabled, [dlg.open, doc.activeElement && doc.activeElement.id, btn.disabled].join());
+    btn.click(); await wait(100);
+    win.location.hash = ""; await wait(150);
+    ok("leaving History closes the dialog", !dlg.open);
+    eq("the 80-unit cut keeps emoji whole", win.Wx.postcard.lines(Object.assign({}, data, { line: "a" + "🌊".repeat(90) }), "C")[4], "a" + "🌊".repeat(39));
   }
 
   async function androidParity() {

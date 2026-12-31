@@ -55,7 +55,7 @@
   }
   // The typed line as it goes on the card: line breaks and control characters out, trimmed, at most 80 characters.
   function clean(text) {
-    return String(text == null ? "" : text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim().slice(0, MAX_LINE).trim();
+    return String(text == null ? "" : text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim().slice(0, MAX_LINE).replace(/[\uD800-\uDBFF]$/, "").trim();
   }
   // One slot's values, or null when it has no temperature: [temperature, sky words, wind].
   function slotParts(v) {
@@ -108,12 +108,12 @@
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
-  // The text cut to fit width, with an ellipsis.
+  // The text cut to fit width, with an ellipsis. Cut by code point, so an emoji's surrogate pair stays whole.
   function ellipsis(ctx, text, width) {
     if (ctx.measureText(text).width <= width) return text;
-    let t = text;
-    while (t && ctx.measureText(t + "…").width > width) t = t.slice(0, -1);
-    return t.replace(/\s+$/, "") + "…";
+    const chars = Array.from(text);
+    while (chars.length && ctx.measureText(chars.join("") + "…").width > width) chars.pop();
+    return chars.join("").replace(/\s+$/, "") + "…";
   }
   // The typed line in at most two lines of width, broken at word gaps (or inside a word too long for a line).
   function wrap(ctx, text, width) {
@@ -124,11 +124,12 @@
       if (ctx.measureText(next).width <= width) { cur = next; return; }
       if (cur) out.push(cur);
       cur = word;
-      while (ctx.measureText(cur).width > width && cur.length > 1) {
-        let n = cur.length - 1;
-        while (n > 1 && ctx.measureText(cur.slice(0, n)).width > width) n--;
-        out.push(cur.slice(0, n));
-        cur = cur.slice(n);
+      while (ctx.measureText(cur).width > width && Array.from(cur).length > 1) {
+        const chars = Array.from(cur);
+        let n = chars.length - 1;
+        while (n > 1 && ctx.measureText(chars.slice(0, n).join("")).width > width) n--;
+        out.push(chars.slice(0, n).join(""));
+        cur = chars.slice(n).join("");
       }
     });
     if (cur) out.push(cur);
@@ -308,6 +309,8 @@
     note.classList.toggle("is-error", !!error);
   }
   function refresh() {
+    // History left, emptied or signed out while the dialog is open: the modal mustn't stay over another screen.
+    if (dialog.open && !Wx.historyView()) return finish();
     button.disabled = busy || dialog.open || !Wx.historyPostcard || !Wx.historyPostcard();
   }
   // Makes a PNG of the card as drawn now, then shows Share when the browser can share that file.
@@ -338,6 +341,8 @@
     downloadBtn.disabled = shareBtn.disabled = true;
     input.value = "";
     count.textContent = "0 / " + MAX_LINE;
+    canvas.getContext("2d").clearRect(0, 0, W, H);
+    canvas.setAttribute("aria-label", "Postcard");
     setNote(MSG.making);
     refresh();
     try { dialog.showModal(); } catch (e) { dialog.setAttribute("open", ""); }
@@ -422,7 +427,7 @@
     count.textContent = "0 / " + MAX_LINE;
     setNote("");
     refresh();
-    button.focus();
+    if (button.getClientRects().length && !button.disabled) button.focus();
   }
   closeBtn.addEventListener("click", finish);
   // Esc fires cancel and then closes the dialog natively; a cancel event alone closes it too.
@@ -432,13 +437,18 @@
   new MutationObserver(() => { if (!dialog.open) finish(); }).observe(dialog, { attributes: true, attributeFilter: ["open"] });
   dialog.addEventListener("close", () => { if (!dialog.open) finish(); });
   input.addEventListener("input", () => {
-    if (input.value.length > MAX_LINE) input.value = input.value.slice(0, MAX_LINE);
+    // Cut to 80 like maxlength (UTF-16 units), without leaving half of an emoji.
+    if (input.value.length > MAX_LINE) input.value = input.value.slice(0, MAX_LINE).replace(/[\uD800-\uDBFF]$/, "");
     count.textContent = input.value.length + " / " + MAX_LINE;
     if (!card) return;
     clearTimeout(timer);
     timer = setTimeout(() => { timer = null; redraw(); }, REDRAW_MS);
   });
-  // The button follows History: disabled with no selected day.
+  // The button follows History: disabled with no selected day. Any hash change (another screen, period or source) closes
+  // the dialog, and so does History hiding (sign-out, demo start or end).
   document.addEventListener("wx-history-render", refresh);
+  window.addEventListener("hashchange", finish);
+  document.addEventListener("wx-demo", finish);
+  new MutationObserver(refresh).observe($("screen-history"), { attributes: true, attributeFilter: ["hidden"] });
   refresh();
 })();
