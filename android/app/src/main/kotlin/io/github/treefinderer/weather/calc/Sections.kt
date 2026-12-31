@@ -17,6 +17,7 @@ enum class SectionGroup(val title: String) {
     SUN_AND_AIR("Sun and air"),
     TEMPERATURE("Temperature"),
     RAIN_WIND_SEA("Rain, wind and sea"),
+    EXPLORE("Explore"),
 }
 
 /** History's sections in their order. */
@@ -32,6 +33,9 @@ enum class SectionId(val title: String, val group: SectionGroup) {
     WIND("Wind", SectionGroup.RAIN_WIND_SEA),
     HUMIDITY("Humidity", SectionGroup.RAIN_WIND_SEA),
     SEA("Sea temperature", SectionGroup.RAIN_WIND_SEA),
+    STORY("Week in a story", SectionGroup.EXPLORE),
+    GOOD_DAYS("Good days", SectionGroup.EXPLORE),
+    GAME("Which city was it?", SectionGroup.EXPLORE),
 }
 
 /** One more number inside an open section. */

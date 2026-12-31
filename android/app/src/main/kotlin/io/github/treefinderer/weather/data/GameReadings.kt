@@ -20,7 +20,7 @@ suspend fun WeatherRepository.gameReadings(
     val replies = request.cityIds.map { id ->
         async {
             already(id)?.let { return@async id to it }
-            // The first value has the readings. Leaving the flow then keeps the optional parts from being asked for.
+            // The first value has the readings. Leaving the flow then cancels the optional parts, usually before they are asked for.
             when (val reply = history(id, request.range.from, request.range.to).first()) {
                 is Loaded.Success -> id to Part.Ready(reply.value.readings)
                 is Loaded.SessionEnded -> null

@@ -166,7 +166,7 @@ class ParityTest {
         val facts = shown.facts.map { listOf(it.label, it.value, it.note!!) }
         val short = shown.facts.map { listOf("${it.label} ${it.value}", it.note!!) }
         return when (shown.id) {
-            SectionId.DAYLIGHT, SectionId.TEMPERATURE, SectionId.AVERAGES, SectionId.AGREEMENT -> emptyList()
+            SectionId.DAYLIGHT, SectionId.TEMPERATURE, SectionId.AVERAGES, SectionId.AGREEMENT, SectionId.STORY, SectionId.GOOD_DAYS, SectionId.GAME -> emptyList()
             SectionId.AIR -> listOf(listOf("Air quality peak", key, if (shown.message != null) "Not recorded yet" else at))
             SectionId.UV_POLLEN -> if (shown.message != null) listOf(listOf("UV and pollen peak", key, "Not recorded yet")) else {
                 assertEquals("a line for each type", shown.facts.map { "${it.label} ${it.value}" }, shown.captions.drop(1))

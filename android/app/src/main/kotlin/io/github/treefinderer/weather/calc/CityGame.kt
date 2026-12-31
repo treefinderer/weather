@@ -93,6 +93,11 @@ class CityGame(private val memory: ExploreMemory, private val random: () -> Doub
         deal(view)
     }
 
+    /** The readings for [request] won't come. Nothing happens when it no longer waits for them. */
+    fun abandon(request: GameRequest) {
+        if (request === waiting) reset()
+    }
+
     fun answer(cityId: Long) {
         val card = state.card ?: return
         if (state.pick != null || state.players.none { it.id == cityId }) return

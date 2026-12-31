@@ -78,7 +78,7 @@ import java.time.ZoneId
 private const val LOAD_FAILED = "Couldn't load the history. Check your connection and try again."
 
 @Composable
-fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onExitDemo: (() -> Unit)?) {
+fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onExitDemo: (() -> Unit)?, onOtherCity: (Long, LocalDate) -> Unit) {
     val scroll = rememberScrollState()
     val gap = with(LocalDensity.current) { 8.dp.toPx() }
     val view = LocalView.current
@@ -86,11 +86,23 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
     val places = rememberSaveable(scroll, gap, view, saver = saver) { Places(scroll, gap, view, emptyList()) }
     LaunchedEffect(places) { places.keep() }
     val scope = rememberCoroutineScope()
+    // Back from another city's table, the button that opened it has focus again.
+    var openedDay by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val date = openedDay?.let(LocalDate::parse) ?: return@LaunchedEffect
+        openedDay = null
+        places.focusOn(Place.DayButton(SectionId.GAME, date))
+    }
+    LaunchedEffect(ui.goToMarked) {
+        if (!ui.goToMarked) return@LaunchedEffect
+        places.goTo(Place.MarkedRow)
+        actions.wentToMarked()
+    }
     var choosing by remember { mutableStateOf(false) }
     val loaded = ui.content?.takeIf { it.table.isNotEmpty() }
     if (loaded == null) choosing = false
     if (choosing && loaded != null) {
-        JumpSheet(loaded.everySection, onClose = { choosing = false }) { place ->
+        JumpSheet(ui.sections, onClose = { choosing = false }) { place ->
             actions.endWayBack()
             if (place is Place.OfSection) actions.setSectionOpen(place.id, true)
             scope.launch { places.goTo(place) }
@@ -101,7 +113,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
         if (back == null) return
         actions.endWayBack()
         actions.setSectionOpen(back.section, true)
-        scope.launch { places.goTo(Place.GapDay(back.date), back.above) }
+        scope.launch { places.goTo(Place.DayButton(back.section, back.date), back.above, orElse = Place.OfSection(back.section)) }
     }
     BackHandler(enabled = back != null, onBack = ::goBack)
     // Pinned, it is the last stop of a screen reader. So there it goes under its row's date, as the next stop.
@@ -158,11 +170,18 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
                 StatusText("No readings in this period. Readings are recorded at 12am and 12pm local time.", Modifier.padding(vertical = 24.dp))
             else -> {
                 Tiles(content.tiles, content.difference, fit)
-                Sections(content, ui, actions, fit, places) { date ->
-                    // Where the button is now, before the row opens.
-                    actions.showDay(SectionId.AGREEMENT, date, places.above(Place.GapDay(date)))
-                    scope.launch { places.goTo(Place.MarkedRow) }
-                }
+                val days = DayLinks(
+                    onDay = { section, date ->
+                        // Where the button is now, before the row opens.
+                        actions.showDay(section, date, places.above(Place.DayButton(section, date)))
+                        scope.launch { places.goTo(Place.MarkedRow) }
+                    },
+                    onOtherCity = { city, date ->
+                        openedDay = date.toString()
+                        onOtherCity(city, date)
+                    },
+                )
+                Sections(content, ui, actions, fit, places, days)
                 Spacer(Modifier.height(20.dp))
                 Readings(content, ui, actions, fit, places, wayBack.takeIf { inRow })
             }

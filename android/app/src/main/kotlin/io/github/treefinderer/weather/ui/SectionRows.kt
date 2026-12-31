@@ -52,6 +52,7 @@ import io.github.treefinderer.weather.calc.Fact
 import io.github.treefinderer.weather.calc.HistoryContent
 import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.Section
+import io.github.treefinderer.weather.calc.SectionGroup
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.calc.SourceAgreement
 import kotlinx.coroutines.launch
@@ -60,13 +61,13 @@ import java.time.LocalDate
 /** A jump focuses a header also by touch, where a fill would stay behind. The keyboard has the focus ring. */
 internal val NoFocusFill = RippleConfiguration(rippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0f, hoveredAlpha = 0.08f, pressedAlpha = 0.1f))
 
-/**
- * History's sections: one card for each group, with a row for each section that opens to show its chart. [onDay] gets the
- * day of a large gap to show in the table.
- */
+/** What shows a day in the table: this city's, for a button in a section, or another city's. */
+class DayLinks(val onDay: (SectionId, LocalDate) -> Unit, val onOtherCity: (Long, LocalDate) -> Unit)
+
+/** History's sections: one card for each group, with a row for each section that opens to show its chart. */
 @Composable
-fun Sections(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, onDay: (LocalDate) -> Unit) =
-    content.everySection.groupBy { it.id.group }.forEach { (group, inside) ->
+fun Sections(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, days: DayLinks) =
+    ui.sections.groupBy { it.id.group }.forEach { (group, inside) ->
         Text(
             group.title, Modifier.padding(top = 20.dp, bottom = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -83,8 +84,10 @@ fun Sections(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, 
                     }
                     AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) {
                         val chart = section.chart
-                        SectionContent(section, chart?.let { ui.chartDate(section.id, it) }, { actions.selectChartDate(section.id, it) }, fit) {
-                            if (section.id == SectionId.AGREEMENT) content.agreement?.let { GapDays(it, ui.allGapDays, actions::showAllGapDays, places, onDay) }
+                        val explore = ui.explore
+                        if (explore != null && group == SectionGroup.EXPLORE) ExploreContent(section.id, explore, ui.city?.id, actions, fit, places, days)
+                        else SectionContent(section, chart?.let { ui.chartDate(section.id, it) }, { actions.selectChartDate(section.id, it) }, fit) {
+                            if (section.id == SectionId.AGREEMENT) content.agreement?.let { GapDays(it, ui.allGapDays, actions::showAllGapDays, places) { date -> days.onDay(SectionId.AGREEMENT, date) } }
                         }
                     }
                 }
@@ -201,7 +204,7 @@ private fun GapDays(agreement: SourceAgreement, all: Boolean, onAll: () -> Unit,
                 CompositionLocalProvider(LocalRippleConfiguration provides NoFocusFill) {
                     OutlinedAction(
                         day.text, { onDay(day.date) },
-                        Modifier.place(places, Place.GapDay(day.date)).semantics { onClick("show this day in the table", null) },
+                        Modifier.place(places, Place.DayButton(SectionId.AGREEMENT, day.date)).semantics { onClick("show this day in the table", null) },
                         spoken = day.text.replace(" · ", ", "),
                         icon = { GapSample() },
                     )
@@ -213,7 +216,7 @@ private fun GapDays(agreement: SourceAgreement, all: Boolean, onAll: () -> Unit,
             OutlinedAction(more, {
                 onAll()
                 // Where the button was, the next day is now.
-                scope.launch { places.focusOn(Place.GapDay(agreement.days[agreement.newest.size].date)) }
+                scope.launch { places.focusOn(Place.DayButton(SectionId.AGREEMENT, agreement.days[agreement.newest.size].date)) }
             })
         }
     }

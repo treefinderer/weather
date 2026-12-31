@@ -3,6 +3,7 @@ package io.github.treefinderer.weather.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.treefinderer.weather.calc.ExploreMemory
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Backend
 import io.github.treefinderer.weather.data.Loaded
@@ -66,6 +67,8 @@ class AppViewModel(
     private val saved: SavedStateHandle,
     /** Which of History's sections are open, for every city and period. It outlives the app and the session. */
     private val sections: OpenSections,
+    /** The chosen activity and the game's score. They outlive both too. */
+    val memory: ExploreMemory,
     val now: () -> Instant = Instant::now,
 ) : ViewModel() {
     private val _openSections = MutableStateFlow(sections.read())

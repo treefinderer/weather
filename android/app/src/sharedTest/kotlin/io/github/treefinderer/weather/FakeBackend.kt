@@ -115,6 +115,12 @@ object Samples {
         if (it.date in dates && it.slot == Slot.DAY && it.provider == Provider.OPEN_METEO) it.copy(temperatureC = it.temperatureC!! + 5) else it
     }
 
+    /** [readings], with [dates] mild, dry and clear, day and night: good for running. */
+    fun mild(readings: List<Reading>, dates: Set<LocalDate>): List<Reading> = readings.map {
+        val clear = if (it.provider == Provider.OPEN_METEO) "0" else "clearsky_${it.slot.key}"
+        if (it.date in dates) it.copy(temperatureC = 15.0, feelsLikeC = 14.0, humidityPct = 50.0, precipitationMm = 0.0, weatherCode = clear) else it
+    }
+
     private fun days(from: LocalDate, to: LocalDate) = generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.toList()
 
     /** Every optional part, with gaps in the daily totals and nothing after [to]'s day before. */

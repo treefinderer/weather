@@ -156,7 +156,7 @@ fun spoken(value: String): String = if (value == NONE) NO_READING else value
 const val NO_READING = "no reading"
 
 private val ButtonPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
-private const val DISABLED = 0.45f
+internal const val DISABLED = 0.45f
 
 /** [busy] can't be pressed either, but stays fully readable. */
 @Composable

@@ -326,7 +326,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 
 ## 6. Phase 3: story, good days and the game
 
-**Week in a story.** Closed: the first sentence as the caption. Open: the week's dates (`bodySmall`, muted), the story in `bodyLarge` with its date facts in 500, then one outlined button per fact, "Show Dec 24 in the table", because words inside a sentence are too small to tap. Then "Previous week" and "Next week", disabled at the ends, and the website's hint. The text is a polite live region.
+**Week in a story.** Closed: the first sentence as the caption. Open: the week's dates (`bodySmall`, muted), the story in `bodyLarge` with its date facts in 500, then one outlined button per fact date, "Show Dec 24 in the table", because words inside a sentence are too small to tap. Two facts on one date share a button. Then "Previous week" and "Next week", disabled at the ends, and the website's hint. The text is a polite live region.
 
 **Good days.** Closed: "12 of 28", caption "Good running days". Open:
 
@@ -352,7 +352,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 
 **Which city was it?** Closed: the website's intro, then "Streak 3 · Best 7" once played. Open: the intro and "Play". A card is a `softFill` 14dp block with the date and slot, and the four values in two columns (Stacked: one). Under it, answers are outlined, full-width 48dp buttons with 8dp between them, two across in Regular when there are more than five cities. No number keys on the phone.
 - **Answered:** right is a 2dp `ok` edge, a check and "(right answer)"; a wrong pick is a 2dp `error` edge, a cross and "(your pick)"; the others go muted. Then the website's sentence, "Show Dec 14 in Oslo's table", and "Next" or "See score". Focus moves to the sentence. Then come the score line and any "Left out" note.
-- If the answer is another city, its button opens **that city's History on top**. Back returns to the round, still in progress.
+- If the answer is another city, its button opens **that city's History on top**. It has the same period and source and no comparison. Back returns to the round, still in progress, with focus on the button.
 - Loading, too few cities, no readings and "Play again" are as on the website.
 
 ## 7. Phase 4: cities and account
