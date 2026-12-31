@@ -362,6 +362,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 **Your cities.** "3 of 10 cities" (`bodyMedium`, muted) under the title, then a field-shaped button "Search for a city" with a search icon.
 - At 10 cities the button gives way to "You can follow up to 10 cities. Remove one to add another." Empty: "No cities yet. Search for a city to add it." with the same button.
 - **Search screen:** Back arrow, the field with the keyboard up, results below. Each result is a 56dp row: name, then region and country in muted, wrapping. Right side: "Added" or "Adding…", in muted. While one is being added, no other can be chosen.
+- When the tenth city is added, the limit text takes the place of the field here too.
 - After adding: "Added Oslo." in `ok`, the field clears and you can add another. Back shows the new card. Errors show under the field with the website's messages. The number of suggestions is spoken politely.
 - **Remove:** a text button in `error` at the end of the card's details. It opens a dialog:
 
@@ -380,6 +381,8 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 **Forms.** Create an account, Forgot password and Change password look like Sign in: Back arrow, title, fields, helper text under the first new password, message directly above the filled button, up to 480dp wide. New password fields have a "Show password" eye button. Titles, labels, messages and busy labels are the website's.
 - **Sign in** loses the "Opens the website…" paragraph and its line. "Please confirm your email first." is followed by an outlined "Resend confirmation email".
 - **Success** replaces the form with the message in `ok`. For the reset it is followed by "The link opens the website, where you choose a new password."
+
+**On another screen.** Leaving a screen doesn't stop what it sent. The outcome then shows in a card over the lower edge of whichever screen is open, with a "Close" cross, and goes when that screen is left. An outcome that couldn't be checked also stays on its own screen.
 
 **Writing states, for phases 4 and 6**
 
@@ -465,6 +468,6 @@ Approving the brief approves these. Everything else is the website's text, somet
 - **Phase 1:** "Jump to", "Period and source", "Sun and air", "Temperature" (as a group name), "Rain, wind and sea", "Loading…", "Peak" (short for "Air quality peak" and "UV and pollen peak"), "Show details", "Hide details", and "Air quality" as a section name.
 - **Phase 2:** "Back to Source agreement" (and each other section's name), the date fields' "Nov 30, 2026" and, for TalkBack only, "choose a date" and "show this day in the table".
 - **Phase 3:** "Explore", "Show Dec 24 in the table", "Good running days" (and the other activities), "12 of 28", "3 of 12", "Previous good day", "Next good day".
-- **Phase 4:** "Remove Oslo?", "Its range alerts are deleted too. You can add the city again later.", "Cancel", "Removing…", "Signed in as", "Show password", "Hide password", "The link opens the website, where you choose a new password.", "The connection was lost. Checking whether that worked…", "Couldn't check whether that worked. Try again when you're online.", "Your account may already exist. Check your email before you try again.", "Your password may have changed. Try both the next time you sign in.", and, where the website leaves an empty field to the browser, "Enter your email address." and "Enter your current password."
+- **Phase 4:** "Remove Oslo?", "Its range alerts are deleted too. You can add the city again later.", "Cancel", "Removing…", "Signed in as", "Show password", "Hide password", "The link opens the website, where you choose a new password.", "The connection was lost. Checking whether that worked…", "Couldn't check whether that worked. Try again when you're online.", "Your account may already exist. Check your email before you try again.", "Your password may have changed. Try both the next time you sign in.", and, where the website leaves an empty field to the browser, "Enter your email address." and "Enter your current password." In About: "City search from Open-Meteo, using GeoNames data (CC BY 4.0)."
 - **Phase 5:** "Show picture".
 - **Phase 6:** "Leave without saving?", "Stay", "Leave", "Delete this alert?", "Deleting…".

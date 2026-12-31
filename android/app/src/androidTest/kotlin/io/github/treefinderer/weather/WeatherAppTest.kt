@@ -156,7 +156,7 @@ class WeatherAppTest {
     }
 
     private fun assertOnWelcome() = text(WelcomeContent.TITLE).assertIsDisplayed()
-    private fun row(name: String) = compose.onNode(hasContentDescription("$name.", substring = true) and hasStateDescription())
+    private fun row(name: String) = compose.onNode(hasContentDescription(if (name.endsWith("?")) name else "$name.", substring = true) and hasStateDescription())
     private fun hasStateDescription() = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription) and isHeading()
     private fun chart() = described("Day and night temperature, ")
 
@@ -207,10 +207,12 @@ class WeatherAppTest {
     @Test
     fun getStartedAndTheCreditsOpenTheirPages() {
         start(signedIn = false)
-        text("Opens the website.").assertIsDisplayed()
-        repeat(2) { compose.onAllNodes(hasText("Get started") and hasClickAction())[it].performScrollTo().performClick() }
-        assertEquals(List(2) { "https://treefinderer.github.io/weather/" }, opened)
-        opened.clear()
+        repeat(2) {
+            compose.onAllNodes(hasText("Get started") and hasClickAction())[it].performScrollTo().performClick()
+            compose.onNode(hasText("Create an account") and isHeading()).assertIsDisplayed()
+            described("Back").performClick()
+        }
+        assertEquals(emptyList<String>(), opened)
         listOf("NASA GIBS / EOSDIS", "windy.com", "add new webcam").forEach { button(it).performScrollTo().performClick() }
         assertEquals(listOf("https://www.earthdata.nasa.gov/gibs", "https://www.windy.com/", "https://www.windy.com/webcams/add"), opened)
     }
@@ -221,7 +223,7 @@ class WeatherAppTest {
         (listOf(WelcomeContent.HERO) + WelcomeContent.FEATURES.mapNotNull { it.shot }).forEach {
             compose.onNodeWithContentDescription(it.alt).performScrollTo().assertIsDisplayed()
         }
-        compose.onAllNodesWithText("On the website for now").assertCountEquals(4)
+        compose.onAllNodesWithText("On the website for now").assertCountEquals(3)
         // The webcam drawing says nothing.
         assertEquals(6, compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image)).fetchSemanticsNodes().size)
         (listOf(WelcomeContent.TITLE, WelcomeContent.STEPS_TITLE, WelcomeContent.CLOSING_TITLE) + WelcomeContent.FEATURES.map { it.title })
@@ -277,11 +279,19 @@ class WeatherAppTest {
     }
 
     @Test
-    fun bothWebsiteButtonsOpenTheSite() {
+    fun createAccountAndForgotPasswordOpenTheirForms() {
         startAtSignIn()
+        compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("test@example.com")
         button("Create account").performScrollTo().performClick()
+        compose.onNode(hasText("Create an account") and isHeading()).assertIsDisplayed()
+        button("Sign in").performScrollTo().performClick()
         button("Forgot password?").performScrollTo().performClick()
-        assertEquals(List(2) { "https://treefinderer.github.io/weather/" }, opened)
+        compose.onNode(hasText("Forgot password") and isHeading()).assertIsDisplayed()
+        // The typed address comes along.
+        text("test@example.com").assertExists()
+        button("Back to sign in").performScrollTo().performClick()
+        text("test@example.com").assertExists()
+        assertEquals(emptyList<String>(), opened)
     }
 
     @Test
@@ -291,12 +301,13 @@ class WeatherAppTest {
         text("Weather data from Open-Meteo and MET Norway. Weather Insights records past readings; it doesn't forecast.").assertIsDisplayed()
         text("Air quality from Open-Meteo (CC BY 4.0), using Copernicus Atmosphere Monitoring Service data.").assertExists()
         text("Sea temperature from Open-Meteo Marine (CC BY 4.0), generated using E.U. Copernicus Marine Service information.").assertExists()
+        text("City search from Open-Meteo, using GeoNames data (CC BY 4.0).").assertExists()
         text("Average is calculated by this app.").assertExists()
-        listOf("Open-Meteo", "MET Norway", "Copernicus Atmosphere Monitoring Service", "E.U. Copernicus Marine Service", "CC BY 4.0").forEach { button(it).performScrollTo().performClick() }
+        listOf("Open-Meteo", "MET Norway", "Copernicus Atmosphere Monitoring Service", "E.U. Copernicus Marine Service", "GeoNames", "CC BY 4.0").forEach { button(it).performScrollTo().performClick() }
         assertEquals(
             listOf(
                 "https://open-meteo.com/", "https://api.met.no/", "https://atmosphere.copernicus.eu/", "https://marine.copernicus.eu/",
-                "https://creativecommons.org/licenses/by/4.0/",
+                "https://www.geonames.org/", "https://creativecommons.org/licenses/by/4.0/",
             ),
             opened,
         )
@@ -347,12 +358,12 @@ class WeatherAppTest {
     }
 
     @Test
-    fun noCitiesOffersTheWebsite() {
+    fun noCitiesOffersTheSearch() {
         backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, emptyList())) }
         start()
-        text("No cities yet. Add cities on the website.").assertIsDisplayed()
-        button("Open the website").performClick()
-        assertEquals(listOf("https://treefinderer.github.io/weather/"), opened)
+        text("No cities yet. Search for a city to add it.").assertIsDisplayed()
+        button("Search for a city").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Search for a city")).assertIsDisplayed().assertIsFocused()
     }
 
     @Test

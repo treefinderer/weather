@@ -1,0 +1,486 @@
+package io.github.treefinderer.weather
+
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.Bundle
+import android.util.SparseArray
+import androidx.compose.runtime.State
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.treefinderer.weather.calc.AccountText
+import io.github.treefinderer.weather.calc.CityText
+import io.github.treefinderer.weather.data.Change
+import io.github.treefinderer.weather.data.Loaded
+import io.github.treefinderer.weather.data.SignInResult
+import io.github.treefinderer.weather.data.SignUpResult
+import io.github.treefinderer.weather.data.WriteResult
+import io.github.treefinderer.weather.model.CityList
+import io.github.treefinderer.weather.model.CityWithLatest
+import io.github.treefinderer.weather.model.Place
+import io.github.treefinderer.weather.model.TemperatureUnit
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Cities and the account on a device, against fakes only (spec 0029, phase 4). */
+@RunWith(AndroidJUnit4::class)
+class AccountAppTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val application = instrumentation.targetContext.applicationContext as FakeBackendApplication
+    private val backend = FakeBackend().also { application.backend = it }
+    private lateinit var activity: ActivityScenario<MainActivity>
+    private val paris = Place(2988507, "Paris", "Île-de-France", "France", 48.85, 2.35, "Europe/Paris")
+    private val texas = Place(4717560, "Paris", "Texas", "United States", 33.66, -95.56, "America/Chicago")
+
+    private fun start(signedIn: Boolean = true) {
+        backend.hasSession = signedIn
+        activity = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitForIdle()
+    }
+
+    @After
+    fun close() = activity.close()
+
+    private fun text(text: String) = compose.onNodeWithText(text)
+    private fun described(text: String) = compose.onNodeWithContentDescription(text, substring = true)
+    private fun button(text: String) = compose.onNode(hasText(text) and hasClickAction())
+    private fun title(text: String) = compose.onNode(hasText(text) and isHeading())
+    private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label))
+    private fun SemanticsNodeInteraction.typed() = fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+    private fun suggestion(place: Place, status: String = "") = compose.onNode(hasContentDescription(place.label + status) and hasClickAction())
+
+    private fun more(item: String) {
+        described("More options").performClick()
+        button(item).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun search(query: String = "Paris") {
+        field("Search for a city").performTextInput(query)
+        field("Search for a city").performImeAction()
+        compose.waitForIdle()
+    }
+
+    private fun startSearching() {
+        backend.onFind = { listOf(paris, texas) }
+        start()
+        button("Search for a city").performClick()
+        search()
+    }
+
+    private fun startAtSignUp() {
+        start(signedIn = false)
+        compose.onAllNodesWithText("Get started")[0].performScrollTo().performClick()
+    }
+
+    private fun startAtSignIn() {
+        start(signedIn = false)
+        compose.onAllNodes(hasText("Sign in") and hasClickAction())[0].performClick()
+    }
+
+    // --- Search and add ---
+
+    @Test
+    fun aCityIsFoundAndAdded() {
+        val reply = CompletableDeferred<WriteResult>()
+        backend.account.onWrite = { reply.await() }
+        startSearching()
+        text("2 suggestions available.").assertIsDisplayed()
+        suggestion(paris).performClick()
+        suggestion(paris, ", adding").assertIsNotEnabled()
+        suggestion(texas).assertIsNotEnabled()
+        reply.complete(WriteResult.Success(CityText.added("Paris")))
+        compose.waitForIdle()
+        text("Added Paris.").assertIsDisplayed()
+        assertEquals("", field("Search for a city").assertIsFocused().typed())
+        search()
+        suggestion(paris, ", already added").assertIsNotEnabled()
+        suggestion(texas).assertIsEnabled()
+        described("Back").performClick()
+        text("3 of 10 cities").assertIsDisplayed()
+        compose.onNode(hasText("Paris, Île-de-France, France") and hasClickAction()).performScrollTo().assertIsDisplayed()
+        assertEquals(listOf<Change>(Change.Add(paris)), backend.account.writes)
+    }
+
+    @Test
+    fun searchSaysWhatWentWrong() {
+        start()
+        button("Search for a city").performClick()
+        search("P")
+        text(CityText.SHORT).assertIsDisplayed()
+        search("aris")
+        text(CityText.nothingFound("Paris")).assertIsDisplayed()
+        backend.onFind = { null }
+        search(" x")
+        text(CityText.SEARCH_FAILED).assertIsDisplayed()
+    }
+
+    @Test
+    fun addingFailsAndTheTypedTextStays() {
+        backend.account.onWrite = { WriteResult.Failed(CityText.ADD_FAILED) }
+        startSearching()
+        suggestion(paris).performClick()
+        text(CityText.ADD_FAILED).assertIsDisplayed()
+        assertEquals("Paris", field("Search for a city").typed())
+        suggestion(paris).assertIsEnabled()
+    }
+
+    @Test
+    fun atTenCitiesTheLimitTakesTheSearchsPlace() {
+        val nine = (1L..9L).map { CityWithLatest(Samples.oslo.copy(id = it, name = "City $it"), emptyList()) }
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, nine)) }
+        startSearching()
+        suggestion(paris).performClick()
+        compose.waitForIdle()
+        text(CityText.LIMIT).assertIsDisplayed()
+        field("Search for a city").assertDoesNotExist()
+        described("Back").performClick()
+        text("10 of 10 cities").assertIsDisplayed()
+        text(CityText.LIMIT).assertIsDisplayed()
+        button("Search for a city").assertDoesNotExist()
+    }
+
+    @Test
+    fun anOpenOutcomeIsCheckedFirst() {
+        val check = CompletableDeferred<WriteResult>()
+        backend.account.onWrite = { WriteResult.Unknown(CityText.CHECKING) }
+        backend.account.onCheck = { check.await() }
+        startSearching()
+        suggestion(paris).performClick()
+        text(CityText.CHECKING).assertIsDisplayed()
+        check.complete(WriteResult.Unknown(CityText.CHECK_FAILED))
+        compose.waitForIdle()
+        text(CityText.CHECK_FAILED).assertIsDisplayed()
+        suggestion(texas).assertIsNotEnabled()
+        backend.account.onCheck = { WriteResult.Success(CityText.added("Paris")) }
+        button("Try again").performClick()
+        text("Added Paris.").assertIsDisplayed()
+        assertEquals(1, backend.account.writes.size)
+        assertEquals(2, backend.account.checks.size)
+    }
+
+    @Test
+    fun anOutcomeFindsTheUserOnAnotherScreen() {
+        val reply = CompletableDeferred<WriteResult>()
+        backend.account.onWrite = { reply.await() }
+        startSearching()
+        suggestion(paris).performClick()
+        described("Back").performClick()
+        more("About")
+        reply.complete(WriteResult.Success(CityText.added("Paris")))
+        compose.waitForIdle()
+        text("Added Paris.").assertIsDisplayed()
+        described("Close").performClick()
+        text("Added Paris.").assertDoesNotExist()
+        described("Back").performClick()
+        text("3 of 10 cities").assertExists()
+        text("Added Paris.").assertDoesNotExist()
+    }
+
+    // --- Remove ---
+
+    private fun askToRemove(city: String) {
+        if (compose.onAllNodes(hasContentDescription("Show details, $city")).fetchSemanticsNodes().isNotEmpty()) {
+            described("Show details, $city").performScrollTo().performClick()
+        }
+        described("Remove, $city").performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun removeAsksFirstAndThenGoesToTheNextCard() {
+        val reply = CompletableDeferred<WriteResult>()
+        backend.account.onWrite = { reply.await() }
+        start()
+        askToRemove("Oslo")
+        text("Remove Oslo?").assertIsDisplayed()
+        text("Its range alerts are deleted too. You can add the city again later.").assertIsDisplayed()
+        button("Cancel").assertIsFocused().performClick()
+        text("Remove Oslo?").assertDoesNotExist()
+        assertTrue(backend.account.writes.isEmpty())
+        askToRemove("Oslo")
+        button("Remove").performClick()
+        described("Removing…, Oslo").assertIsDisplayed().assertIsNotEnabled()
+        reply.complete(WriteResult.Success(CityText.removed("Oslo")))
+        compose.waitForIdle()
+        text("Removed Oslo.").assertExists()
+        text("1 of 10 cities").assertExists()
+        compose.onNode(hasText("Lisbon, Portugal") and hasClickAction()).assertIsFocused()
+        assertEquals(listOf<Change>(Change.Remove(Samples.oslo)), backend.account.writes)
+
+        // After the last one only the button for a new one is left.
+        askToRemove("Lisbon")
+        button("Remove").performClick()
+        text(CityText.EMPTY).assertIsDisplayed()
+        button("Search for a city").assertIsFocused()
+    }
+
+    @Test
+    fun removingFailsOrCannotBeChecked() {
+        backend.account.onWrite = { WriteResult.Failed(CityText.REMOVE_FAILED) }
+        start()
+        askToRemove("Oslo")
+        button("Remove").performClick()
+        text(CityText.REMOVE_FAILED).performScrollTo().assertIsDisplayed()
+        backend.account.onWrite = { WriteResult.Unknown(CityText.CHECKING) }
+        backend.account.onCheck = { WriteResult.Unknown(CityText.CHECK_FAILED) }
+        askToRemove("Oslo")
+        button("Remove").performClick()
+        text(CityText.CHECK_FAILED).performScrollTo().assertIsDisplayed()
+        described("Remove, Oslo").assertDoesNotExist()
+        backend.account.onCheck = { WriteResult.Success(CityText.removed("Oslo")) }
+        button("Try again").performScrollTo().performClick()
+        text("Removed Oslo.").assertExists()
+        assertEquals(2, backend.account.writes.size)
+    }
+
+    // --- Settings ---
+
+    @Test
+    fun theUnitIsSavedAndRedrawsEveryNumber() {
+        val reply = CompletableDeferred<WriteResult>()
+        backend.account.onWrite = { reply.await() }
+        start()
+        more("Settings")
+        text("test@example.com", substring = true).assertIsDisplayed()
+        button("°C").assertIsSelected()
+        button("°F").performClick()
+        button("°F").assertIsSelected().assertIsNotEnabled()
+        text("Saving…").assertIsDisplayed()
+        reply.complete(WriteResult.Success(AccountText.UNIT_SAVED))
+        compose.waitForIdle()
+        text("Saved").assertIsDisplayed()
+        backend.account.onWrite = { WriteResult.Failed(AccountText.UNIT_FAILED) }
+        button("°C").performClick()
+        text(AccountText.UNIT_FAILED).assertIsDisplayed()
+        button("°F").assertIsSelected()
+        described("Back").performClick()
+        assertTrue(compose.onAllNodesWithText("°F", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(1, backend.account.citiesRequests)
+    }
+
+    private fun text(text: String, substring: Boolean) = compose.onNodeWithText(text, substring = substring)
+
+    // --- Forms ---
+
+    @Test
+    fun aWrongCurrentPasswordClearsOnlyThatField() {
+        start()
+        more("Settings")
+        button("Change password").performClick()
+        val reply = CompletableDeferred<WriteResult>()
+        backend.onAccountWrite = { reply.await() }
+        field("Current password").performTextInput("made-up")
+        field("New password").performTextInput("Abcdefghi1")
+        field("Confirm new password").performTextInput("Abcdefghi1")
+        button("Change password").performScrollTo().performClick()
+        text("Changing password…").assertIsNotEnabled()
+        reply.complete(WriteResult.Failed(AccountText.WRONG_CURRENT))
+        compose.waitForIdle()
+        text(AccountText.WRONG_CURRENT).assertExists()
+        assertEquals("", field("Current password").assertIsFocused().typed())
+        assertEquals(10, field("New password").typed().length)
+        backend.onAccountWrite = { WriteResult.Unknown(AccountText.PASSWORD_MAY_HAVE_CHANGED) }
+        button("Change password").performScrollTo().performClick()
+        text(AccountText.PASSWORD_MAY_HAVE_CHANGED).assertIsDisplayed()
+        button("Try again").assertDoesNotExist()
+        backend.onAccountWrite = { WriteResult.Success(AccountText.PASSWORD_CHANGED) }
+        button("Change password").performScrollTo().performClick()
+        text(AccountText.PASSWORD_CHANGED).assertIsDisplayed()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+    }
+
+    @Test
+    fun aNewPasswordIsHiddenUntilAsked() {
+        startAtSignUp()
+        text("At least 10 characters, with upper case, lower case and a digit.").assertExists()
+        field("Password").performTextInput("Abcdefghi1")
+        assertEquals("•".repeat(10), field("Password").typed())
+        compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick()
+        assertEquals("Abcdefghi1", field("Password").typed())
+        described("Hide password").performClick()
+        assertEquals("•".repeat(10), field("Password").typed())
+    }
+
+    @Test
+    fun turningThePhoneKeepsTheAddressAndDropsThePasswords() {
+        startAtSignUp()
+        field("Email").performTextInput("test@example.com")
+        field("Password").performTextInput("Abcdefghi1")
+        field("Confirm password").performTextInput("Abcdefghi1")
+        // Nothing that Android keeps of the screen has the password.
+        activity.onActivity {
+            val kept = Bundle().also { out -> instrumentation.callActivityOnSaveInstanceState(it, out) }
+            assertTrue("the address is in there", "test@example.com" in contents(kept))
+            assertFalse("Abcdefghi1" in contents(kept))
+        }
+        turn(landscape = true)
+        assertEquals("test@example.com", field("Email").typed())
+        assertEquals(listOf("", ""), listOf("Password", "Confirm password").map { field(it).typed() })
+        turn(landscape = false)
+        title("Create an account").assertExists()
+    }
+
+    /** Everything in a saved state, as text. */
+    @Suppress("DEPRECATION")
+    private fun contents(value: Any?): String = when (value) {
+        is Bundle -> value.keySet().joinToString { "$it=${contents(value.get(it))}" }
+        is Iterable<*> -> value.joinToString { contents(it) }
+        is Array<*> -> value.joinToString { contents(it) }
+        is Map<*, *> -> value.entries.joinToString { "${contents(it.key)}=${contents(it.value)}" }
+        is SparseArray<*> -> (0 until value.size()).joinToString { contents(value.valueAt(it)) }
+        is State<*> -> contents(value.value)
+        else -> "$value"
+    }
+
+    private fun turn(landscape: Boolean) {
+        val (asked, expected) =
+            if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE to Configuration.ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT to Configuration.ORIENTATION_PORTRAIT
+        activity.onActivity { it.requestedOrientation = asked }
+        compose.waitUntil(10_000) {
+            var turned = false
+            activity.onActivity { turned = it.resources.configuration.orientation == expected }
+            turned
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun signUpFailsThenAsksToCheckTheEmail() {
+        startAtSignUp()
+        backend.onSignUp = { SignUpResult.Done(WriteResult.Unknown(AccountText.ACCOUNT_MAY_EXIST)) }
+        field("Email").performTextInput("test@example.com")
+        button("Create account").performScrollTo().performClick()
+        text(AccountText.ACCOUNT_MAY_EXIST).assertIsDisplayed()
+        backend.onSignUp = { SignUpResult.Done(WriteResult.Success(AccountText.CHECK_EMAIL)) }
+        button("Create account").performScrollTo().performClick()
+        text(AccountText.CHECK_EMAIL).assertIsDisplayed()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        button("Sign in").performClick()
+        text(AccountText.CHECK_EMAIL).assertDoesNotExist()
+        field("Password").assertExists()
+    }
+
+    @Test
+    fun aResetSaysWhereTheLinkOpens() {
+        startAtSignIn()
+        button("Forgot password?").performScrollTo().performClick()
+        backend.onAccountWrite = { WriteResult.Success(AccountText.RESET_SENT) }
+        field("Email").performTextInput("test@example.com")
+        button("Send reset link").performScrollTo().performClick()
+        text(AccountText.RESET_SENT).assertIsDisplayed()
+        text(AccountText.RESET_LINK).assertIsDisplayed()
+        assertEquals(listOf("reset"), backend.accountWrites)
+    }
+
+    @Test
+    fun anUnconfirmedAddressCanAskForAnotherEmail() {
+        startAtSignIn()
+        button("Resend confirmation email").assertDoesNotExist()
+        backend.onSignIn = { SignInResult.Unconfirmed }
+        field("Email").performTextInput("test@example.com")
+        field("Password").performTextInput("made-up")
+        button("Sign in").performScrollTo().performClick()
+        text("Please confirm your email first.").assertIsDisplayed()
+        backend.onAccountWrite = { WriteResult.Success(AccountText.RESENT) }
+        button("Resend confirmation email").performScrollTo().performClick()
+        text(AccountText.RESENT).assertIsDisplayed()
+        assertEquals(listOf("resend"), backend.accountWrites)
+    }
+
+    // --- Demo ---
+
+    @Test
+    fun theDemoHasOnlyTheUnit() {
+        start(signedIn = false)
+        button("Explore a demo account").performScrollTo().performClick()
+        compose.waitForIdle()
+        button("Search for a city").assertDoesNotExist()
+        described("Show details, Oslo").performScrollTo().performClick()
+        described("Remove, Oslo").assertDoesNotExist()
+        described("More options").performClick()
+        text("Settings").assertDoesNotExist()
+        button("About").performClick()
+        described("Back").performClick()
+        button("°F").performScrollTo().performClick()
+        button("°F").assertIsSelected()
+        compose.onNode(hasText("Oslo, Oslo, Norway") and hasClickAction()).performScrollTo().performClick()
+        button("°F").assertIsSelected()
+        assertTrue(backend.account.writes.isEmpty() && backend.accountWrites.isEmpty())
+    }
+
+    @Test
+    fun aDemoAfterSettingsHasNoAccountScreen() {
+        start()
+        more("Settings")
+        activity.recreate()
+        title("Settings").assertIsDisplayed()
+        described("Back").performClick()
+        more("Sign out")
+        button("Explore a demo account").performScrollTo().performClick()
+        compose.waitForIdle()
+        title("Your cities").assertIsDisplayed()
+        activity.recreate()
+        title("Your cities").assertIsDisplayed()
+        title("Settings").assertDoesNotExist()
+    }
+
+    // --- For a screen reader ---
+
+    @Test
+    fun theNewScreensNameTheirControls() {
+        startSearching()
+        assertAllNamed("Search")
+        described("Back").performClick()
+        askToRemove("Oslo")
+        assertAllNamed("Remove")
+        button("Cancel").performClick()
+        more("Settings")
+        assertAllNamed("Settings")
+        button("Change password").performClick()
+        assertAllNamed("Change password")
+    }
+
+    private fun assertAllNamed(screen: String) {
+        compose.waitForIdle()
+        val controls = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertTrue("$screen has controls", controls.isNotEmpty())
+        controls.forEach { node ->
+            val name = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+            assertTrue("$screen: a control without a name at ${node.boundsInRoot}", name.any { it.isNotBlank() })
+        }
+    }
+}
