@@ -335,7 +335,9 @@ Added to `EmailChatAppTest`: an account with no cities, and a demo entered from 
 - A real account, server, email or chat reply; a physical phone.
 - TalkBack and screenshots on Android 12 and 8.0; a hardware keyboard.
 
-## Owner's phone check, phase 6 (PENDING)
+## Owner's phone check, phase 6: confirmed 2026-12-31
+
+The owner was sent a shorter version of this list, answered "It works, merge it", and did not report on each item separately.
 
 The first time this phase touches the live account. In this order:
 
