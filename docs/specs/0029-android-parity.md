@@ -176,15 +176,16 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
   - File and content access, mixed content, third-party cookies, location, camera and microphone all off.
   - Only the stored `https` player URL loads as the page. Any other top-level link opens in the browser.
   - It pauses in the background. A load failure shows "Picture unavailable" and the camera link stays.
-- **First step:** try the player in a WebView before building around it. If Windy refuses to run there, Live view opens the camera's page in the browser and the owner is told. Result: it runs and plays in Android 17's WebView with every setting above, so there is no such fallback. The Android 8.0 emulator has no WebView at all: there Live view shows "Picture unavailable" with the camera link, and four player tests are skipped.
+- **First step:** try the player in a WebView before building around it. If Windy refuses to run there, Live view opens the camera's page in the browser and the owner is told. Result: it runs and plays in Android 17's WebView with every setting above, so there is no such fallback. The Android 8.0 emulator has no WebView at all: there Live view shows "Picture unavailable" with the camera link, and the player tests are skipped.
 - **Demo:** pictures and webcams work. The reply has no file names, so the app names a kept picture by city, date and slot.
-- **Signed URLs:** asked for with storage-kt's own request, but read by the app: storage-kt fails the whole batch when one file is missing, and the website shows the others. `latest_pictures` and `city_pictures` are read after the cities and readings, like the other optional parts. After 50 minutes the whole screen is loaded again, when it comes back or when a picture is chosen; this replaces 0013's hour for all data.
+- **Signed URLs:** asked for with storage-kt's own request, but read by the app: storage-kt fails the whole batch when one file is missing, and the website shows the others. `latest_pictures` and `city_pictures` are read after the cities and readings, like the other optional parts. After 50 minutes the whole screen is loaded again, when it comes back or when a picture is chosen; this replaces 0013's hour for all data. If that load fails, it is tried again each time the screen comes back.
 - **Differences from the website:**
-  - A refresh that can't read or sign the pictures keeps the earlier ones and says it failed. The website shows "Picture unavailable".
+  - A refresh that can't read or sign the pictures keeps the earlier ones. History says that the refresh failed, Your cities shows no message. The website shows "Picture unavailable".
   - Pictures arrive a moment after the readings, so until the user chooses a step the viewer moves to the newest picture when it comes.
   - Only one live view is open at a time.
+  - The player has no fullscreen: its button does nothing in the app. The website allows it.
   - Cities are asked for again without their webcams only when the server answered with an error, not when the connection was lost.
-  - Opening a table row selects its date. The website selects a cell, with its slot.
+  - Opening a table row selects its date. The website selects a cell, with its slot. The newest row starts open without being selected, so the first tap on it closes it and the next one selects it.
 
 ## Phase 6: email settings and chat (medium, writes)
 
