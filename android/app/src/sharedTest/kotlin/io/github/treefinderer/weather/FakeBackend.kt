@@ -227,7 +227,7 @@ object Samples {
             sea = Part.Ready(days(from, to).flatMap { listOf(SeaReading(Slot.DAY, it, 8.0 + it.dayOfYear % 3), SeaReading(Slot.NIGHT, it, 7.5)) }),
             precipitation = Part.Ready(finished.map { DailyPrecipitation(it, (it.dayOfYear % 6) * 1.5, if (it.monthValue in 4..10) 0.0 else (it.dayOfYear % 5) * 0.8) }),
             sunshine = Part.Ready(finished.map { DailySunshine(it, (it.dayOfYear % 5) * 5400.0) }),
-            pictures = Part.Ready(Pictures(finished.flatMap { listOf(picture(oslo, it, Slot.NIGHT), picture(oslo, it, Slot.DAY)) })),
+            pictures = Part.Ready(Pictures(finished.filter { it.dayOfMonth !in 10..12 }.flatMap { listOf(picture(oslo, it, Slot.NIGHT), picture(oslo, it, Slot.DAY)) })),
         )
     }
 

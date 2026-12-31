@@ -214,7 +214,7 @@ class AccountAppTest {
         compose.waitForIdle()
         text("Added Paris.").assertIsDisplayed()
         // The page's last button can still be seen whole.
-        val last = button("CC BY 4.0").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        val last = button("Source code on GitHub").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
         assertTrue(last.boundsInRoot.bottom <= text("Added Paris.").fetchSemanticsNode().boundsInRoot.top)
         assertEquals(last.size.height.toFloat(), last.boundsInRoot.height, 1f)
         described("Close").performClick()

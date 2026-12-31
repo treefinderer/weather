@@ -12,21 +12,23 @@ import android.graphics.BitmapFactory
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebView
 import android.widget.DatePicker
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -47,12 +49,15 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -78,6 +83,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.treefinderer.weather.calc.Activity as RememberedActivity
 import io.github.treefinderer.weather.calc.Format
+import io.github.treefinderer.weather.calc.Moment
+import io.github.treefinderer.weather.calc.PictureText
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.data.SignInResult
@@ -85,11 +92,16 @@ import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.AirReading
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.Part
+import io.github.treefinderer.weather.model.Pictures
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
+import io.github.treefinderer.weather.model.Webcam
 import io.github.treefinderer.weather.ui.OpenSections
 import io.github.treefinderer.weather.ui.WelcomeContent
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -100,9 +112,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 
 /** The screens on a device, with made-up data (spec 0013, criteria 9 and 11, and spec 0029, phases 1 to 3). */
 @OptIn(ExperimentalTestApi::class)
@@ -223,7 +232,7 @@ class WeatherAppTest {
         (listOf(WelcomeContent.HERO) + WelcomeContent.FEATURES.mapNotNull { it.shot }).forEach {
             compose.onNodeWithContentDescription(it.alt).performScrollTo().assertIsDisplayed()
         }
-        compose.onAllNodesWithText("On the website for now").assertCountEquals(3)
+        compose.onAllNodesWithText("On the website for now").assertCountEquals(1)
         // The webcam drawing says nothing.
         assertEquals(6, compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image)).fetchSemanticsNodes().size)
         (listOf(WelcomeContent.TITLE, WelcomeContent.STEPS_TITLE, WelcomeContent.CLOSING_TITLE) + WelcomeContent.FEATURES.map { it.title })
@@ -303,11 +312,14 @@ class WeatherAppTest {
         text("Sea temperature from Open-Meteo Marine (CC BY 4.0), generated using E.U. Copernicus Marine Service information.").assertExists()
         text("City search from Open-Meteo, using GeoNames data (CC BY 4.0).").assertExists()
         text("Average is calculated by this app.").assertExists()
-        listOf("Open-Meteo", "MET Norway", "Copernicus Atmosphere Monitoring Service", "E.U. Copernicus Marine Service", "GeoNames", "CC BY 4.0").forEach { button(it).performScrollTo().performClick() }
+        text("Imagery: NASA GIBS / EOSDIS.").assertExists()
+        text("Webcams provided by windy.com - add new webcam.").assertExists()
+        listOf("Open-Meteo", "MET Norway", "Copernicus Atmosphere Monitoring Service", "E.U. Copernicus Marine Service", "GeoNames", "CC BY 4.0", "NASA GIBS / EOSDIS", "windy.com", "add new webcam", "Source code on GitHub").forEach { button(it).performScrollTo().performClick() }
         assertEquals(
             listOf(
                 "https://open-meteo.com/", "https://api.met.no/", "https://atmosphere.copernicus.eu/", "https://marine.copernicus.eu/",
                 "https://www.geonames.org/", "https://creativecommons.org/licenses/by/4.0/",
+                "https://www.earthdata.nasa.gov/gibs", "https://www.windy.com/", "https://www.windy.com/webcams/add", "https://github.com/treefinderer/weather",
             ),
             opened,
         )
@@ -385,9 +397,11 @@ class WeatherAppTest {
         // From another time than the card's own.
         text("Sea: 8°C  Night (12am), Dec 29").assertExists()
         described("PM2.5").assertDoesNotExist()
-        // Without readings there is only Remove.
+        // Without readings or a picture.
         described("Show details, Lisbon").performScrollTo().performClick()
         described("Remove, Lisbon").assertExists()
+        text("No satellite picture yet").assertExists()
+        text("No webcam nearby").assertExists()
         val details = described("details, Oslo").performScrollTo()
         assertEquals("Collapsed", details.state())
         details.performClick()
@@ -471,7 +485,7 @@ class WeatherAppTest {
         val picked = compose.onNode(hasContentDescription("Dec 29. Day (12pm) ", substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).spoken()
         assertTrue(picked, picked.matches(Regex("Dec 29\\. Day \\(12pm\\) \\d+ [A-Z].*\\. Night \\(12am\\) \\d+ [A-Z].*")))
         // The temperature chart keeps its own.
-        text("Tap the chart to see a date.").assertExists()
+        chartSays(Moment(newest, Slot.DAY))
     }
 
     @Test
@@ -698,10 +712,10 @@ class WeatherAppTest {
         backend.account.onWeather = { flowOf(Weather(air = Part.Ready(AirPeriod(listOf(air))))) }
         start()
         openOslo()
-        described("Dec 27. Day (12pm) no reading. Night (12am) no reading").performScrollTo().performClick()
+        tableRow(today.minusDays(2)).performScrollTo().performClick()
         described("AQI. Day 42 Moderate. Night no reading").performScrollTo().assertIsDisplayed()
         described("PM2.5. Day 8.4 µg/m³. Night no reading").assertExists()
-        assertFalse(SemanticsActions.OnClick in described("Dec 28. Day (12pm) no reading").fetchSemanticsNode().config)
+        assertFalse(SemanticsActions.OnClick in tableRow(today.minusDays(1)).fetchSemanticsNode().config)
     }
 
     @Test
@@ -713,7 +727,7 @@ class WeatherAppTest {
         text("Couldn't load the history. Check your connection and try again.").assertIsDisplayed()
         val weather = backend.account.onWeather
         backend.account.onHistory = { Loaded.Success(emptyList()) }
-        backend.account.onWeather = { flowOf(Weather(air = Part.Ready(AirPeriod(emptyList())))) }
+        backend.account.onWeather = { flowOf(Weather(air = Part.Ready(AirPeriod(emptyList())), pictures = Part.Ready(Pictures(emptyList())))) }
         button("Try again").performClick()
         text("No readings in this period. Readings are recorded at 12am and 12pm local time.").assertIsDisplayed()
         backend.account.onHistory = works
@@ -767,7 +781,7 @@ class WeatherAppTest {
         openOslo()
         // The newest date starts open.
         described("Precipitation. Day 0.4 mm. Night 0.4 mm").performScrollTo().assertIsDisplayed()
-        val row = described("${Format.day(today.minusDays(1))}. Day (12pm)").performScrollTo()
+        val row = tableRow(today.minusDays(1)).performScrollTo()
         assertEquals("Collapsed", row.state())
         row.performClick()
         assertEquals("Expanded", row.state())
@@ -785,29 +799,314 @@ class WeatherAppTest {
         val summary = "Day and night temperature, Nov 30 to Dec 29, Average. Day -2°C to 6°C, night -8°C to 0°C."
         val description = chart().performScrollTo().fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
         assertEquals(listOf(summary), description)
-        text("Tap the chart to see a date.").assertExists()
+        // It opens on the newest picture.
+        chartSays(Moment(newest, Slot.DAY))
 
-        // Taps near the right edge pick the newest date, then clear it.
-        chart().performTouchInput { click(centerRight.copy(x = right - 8)) }
-        text("Tap the chart to see a date.").assertDoesNotExist()
-        assertEquals(2, compose.onAllNodes(hasContentDescription(readout(today))).fetchSemanticsNodes().size)
-        chart().performTouchInput { click(centerRight.copy(x = right - 8)) }
-        text("Tap the chart to see a date.").assertExists()
+        // A tap picks the nearest point. A second one clears nothing.
+        repeat(2) {
+            tapNewest(Slot.DAY)
+            chartSays(Moment(today, Slot.DAY))
+        }
+        tapNewest(Slot.NIGHT)
+        chartSays(Moment(today, Slot.NIGHT))
 
         // A screen reader's actions.
-        val previous = chart().fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "Previous date" }
-        compose.runOnIdle { previous.action() }
-        compose.waitForIdle()
-        assertPicked(today)
+        fun act(name: String) {
+            val action = chart().fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == name }
+            compose.runOnIdle { action.action() }
+            compose.waitForIdle()
+        }
+        act("Older")
+        chartSays(Moment(today.minusDays(1), Slot.DAY))
+        act("Newer")
+        chartSays(Moment(today, Slot.NIGHT))
 
         // A keyboard.
         chart().performSemanticsAction(SemanticsActions.RequestFocus)
-        chart().performKeyInput { pressKey(Key.DirectionLeft) }
-        assertPicked(today.minusDays(1))
+        chart().performKeyInput { pressKey(Key.DirectionRight) }
+        chartSays(Moment(today, Slot.DAY))
+        chart().performKeyInput { pressKey(Key.DirectionRight) }
+        chartSays(Moment(today, Slot.DAY))
         chart().performKeyInput { pressKey(Key.MoveHome) }
-        assertPicked(today.minusDays(29))
+        chartSays(Moment(today.minusDays(29), Slot.NIGHT))
         chart().performKeyInput { pressKey(Key.Escape) }
-        text("Tap the chart to see a date.").assertExists()
+        chartSays(Moment(today.minusDays(29), Slot.NIGHT))
+    }
+
+    /** Near today's 1°C by day, or -5°C by night, on an axis from 10°C to -10°C. */
+    private fun tapNewest(slot: Slot) = chart().performTouchInput { click(Offset(right - 12.dp.toPx(), height * if (slot == Slot.DAY) 0.44f else 0.7f)) }
+
+    /** The samples' newest finished day, which has pictures. */
+    private val newest = today.minusDays(2)
+
+    /** The readout has the point first, and then the date's values in the same words as its table row. */
+    private fun chartSays(point: Moment) {
+        val values = readout(point.date).substringAfter(". ")
+        compose.onNodeWithContentDescription("${point.label}. $values").assertExists()
+    }
+
+    // --- Satellite pictures and the live view (spec 0029, phase 5) ---
+
+    private fun viewerSays(point: Moment) = compose.onNode(hasText(point.label) and hasAnyAncestor(hasScrollAction())).assertExists()
+    private fun pictureOf(date: LocalDate, slot: Slot) = PictureText.description(Samples.picture(Samples.oslo, date, slot), "Oslo")
+    private fun picture(date: LocalDate, slot: Slot) = compose.onNodeWithContentDescription(pictureOf(date, slot))
+    private fun openViewer() {
+        start()
+        openOslo()
+        row("Satellite pictures").performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
+    /** Waits for a picture that was loaded outside Compose. */
+    private fun waitForMarker(count: Int = 1) = compose.waitUntil(5_000) { backend.pictures.files.size >= count }
+
+    @Test
+    fun aCardShowsItsPictureInItsDetailsAndSaysWhenItFails() {
+        backend.pictures.onFile = { false }
+        start()
+        described("Show details, Oslo").performScrollTo().performClick()
+        val name = pictureOf(today.minusDays(1), Slot.DAY)
+        text("Picture unavailable").performScrollTo()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Picture unavailable").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(name).assertDoesNotExist()
+        text("True color · Day (12pm), Dec 28 · Imagery: NASA GIBS / EOSDIS").assertDoesNotExist()
+        val tried = backend.pictures.files.size
+        // The same address isn't tried again. A new one is, and works.
+        described("Refresh").performClick()
+        compose.waitForIdle()
+        assertEquals(tried, backend.pictures.files.size)
+        backend.pictures.onFile = { true }
+        backend.account.onCardWeather = { city -> Samples.cardWeather(city).let { it.copy(picture = Part.Ready(Samples.picture(city, today.minusDays(1), Slot.DAY).copy(address = "https://pictures.example/new/day.jpg"))) } }
+        described("Refresh").performClick()
+        compose.waitUntil(5_000) { "https://pictures.example/new/day.jpg" in backend.pictures.files }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription(name)).fetchSemanticsNodes().isNotEmpty() }
+        text("True color · Day (12pm), Dec 28 · Imagery: NASA GIBS / EOSDIS").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aNewAddressLoadsNoPictureAgain() {
+        start()
+        described("Show details, Oslo").performScrollTo().performClick()
+        described("Satellite picture of the area around Oslo").performScrollTo()
+        waitForMarker()
+        compose.waitForIdle()
+        val before = backend.pictures.files.toList()
+        backend.account.onCardWeather = { city -> Samples.cardWeather(city).let { card -> card.copy(picture = Part.Ready(Samples.picture(city, today.minusDays(1), Slot.DAY).copy(address = "https://pictures.example/again.jpg"))) } }
+        described("Refresh").performClick()
+        compose.waitForIdle()
+        assertEquals(before, backend.pictures.files)
+    }
+
+    @Test
+    fun theViewerTheChartAndTheTableStayOnOneDate() {
+        openViewer()
+        assertEquals("Satellite pictures. Day (12pm), Dec 27", row("Satellite pictures").spoken())
+        picture(newest, Slot.DAY).assertExists()
+        text("True color · Day (12pm), Dec 27 · Imagery: NASA GIBS / EOSDIS").assertExists()
+        assertTrue(tableRow(newest).fetchSemanticsNode().config.getOrElse(SemanticsProperties.Selected) { false })
+
+        // From the viewer.
+        described("Older picture").performScrollTo().performClick()
+        viewerSays(Moment(newest, Slot.NIGHT))
+        picture(newest, Slot.NIGHT).assertExists()
+        text("Infrared · Night (12am), Dec 27 · Imagery: NASA GIBS / EOSDIS").assertExists()
+        chartSays(Moment(newest, Slot.NIGHT))
+
+        // From the table: the night stays a night.
+        val day = today.minusDays(4)
+        tableRow(day).performScrollTo().performClick()
+        viewerSays(Moment(day, Slot.NIGHT))
+        chartSays(Moment(day, Slot.NIGHT))
+        assertTrue(tableRow(day).fetchSemanticsNode().config[SemanticsProperties.Selected])
+        assertFalse(SemanticsProperties.Selected in tableRow(newest).fetchSemanticsNode().config)
+
+        // From the chart, whose button goes to the picture.
+        chart().performScrollTo()
+        tapNewest(Slot.DAY)
+        viewerSays(Moment(today, Slot.DAY))
+        text("The satellite picture for Day (12pm), Dec 29 is saved after midnight, city time.").assertExists()
+        button("Satellite pictures").performScrollTo().performClick()
+        compose.waitForIdle()
+        row("Satellite pictures").assertIsFocused().assertIsDisplayed()
+    }
+
+    @Test
+    fun atTheEndsTheFocusGoesToTheOtherButton() {
+        openViewer()
+        choosePeriod("Last 7 days")
+        compose.waitForIdle()
+        described("Newer picture").performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        repeat(4) { described("Newer picture").performClick() }
+        viewerSays(Moment(today, Slot.DAY))
+        described("Newer picture").assertIsNotEnabled()
+        compose.waitForIdle()
+        described("Older picture").assertIsEnabled().assertIsFocused()
+    }
+
+    @Test
+    fun aRowShowsItsPictureAndTheWayBackReturnsToIt() {
+        start()
+        openOslo()
+        val day = today.minusDays(4)
+        tableRow(day).performScrollTo().performClick()
+        described("Show picture, Dec 25").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("Expanded", row("Satellite pictures").assertIsFocused().state())
+        picture(day, Slot.DAY).assertExists()
+        button("Back to Daily readings").performClick()
+        compose.waitForIdle()
+        described("Show picture, Dec 25").assertIsDisplayed().assertIsFocused()
+        button("Back to Daily readings").assertDoesNotExist()
+        // Today's has none yet.
+        described("Show picture, Dec 29").assertDoesNotExist()
+    }
+
+    @Test
+    fun theWayBackFromAPictureIsNextForAScreenReader() = withTouchExploration {
+        start()
+        openOslo()
+        val day = today.minusDays(4)
+        tableRow(day).performScrollTo().performClick()
+        described("Show picture, Dec 25").performScrollTo().performClick()
+        assertReaderOn("the section", row("Satellite pictures"))
+        button("Back to Daily readings").assertIsDisplayed().performClick()
+        assertReaderOn("the row's button", described("Show picture, Dec 25"))
+    }
+
+    @Test
+    fun aDateWithOnlyAPictureIsListedAndOpens() {
+        val date = today.minusDays(3)
+        backend.account.onHistory = { Loaded.Success(Samples.readings(today, today)) }
+        backend.account.onWeather = { flowOf(Weather(air = Part.Ready(AirPeriod(emptyList())), pictures = Part.Ready(Pictures(listOf(Samples.picture(Samples.oslo, date, Slot.NIGHT)))))) }
+        openViewer()
+        viewerSays(Moment(date, Slot.NIGHT))
+        tableRow(date).performScrollTo().performClick()
+        described("Show picture, Dec 26").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun signedOutLeavesNoPicture() {
+        openViewer()
+        waitForMarker()
+        val before = backend.pictures.clears
+        described("More options").performClick()
+        button("Sign out").performClick()
+        assertOnWelcome()
+        assertEquals(before + 1, backend.pictures.clears)
+        described("Satellite picture of").assertDoesNotExist()
+    }
+
+    /** What the player shows instead of Windy's page, which no test may ask for. */
+    private fun camera(page: String) = Webcam.Found("Oslo › South: Harbour", "https://webcams.example/oslo", "data:text/html,$page")
+
+    private fun startWithCamera(webcam: Webcam) {
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.map { it.copy(city = it.city.copy(webcam = webcam)) })) }
+        start()
+        listOf("Oslo", "Lisbon").forEach { described("Show details, $it").performScrollTo().performClick() }
+    }
+
+    private fun players(): List<WebView> {
+        val found = mutableListOf<WebView>()
+        fun look(view: View) { if (view is WebView) found += view else (view as? ViewGroup)?.children?.forEach(::look) }
+        activity.onActivity { look(it.window.decorView) }
+        return found
+    }
+
+    private fun liveButton(name: String, index: Int = 0) = compose.onAllNodes(hasContentDescription("$name: ", substring = true) and hasClickAction())[index]
+
+    @Test
+    fun aLiveViewOpensOnlyWhenAskedAndOnlyOneAtATime() {
+        startWithCamera(camera("<p>Made up</p>"))
+        assertEquals(0, players().size)
+        liveButton("Live view", 0).performScrollTo().performClick()
+        compose.waitUntil(20_000) { players().size == 1 && compose.onAllNodes(hasContentDescription("Loading")).fetchSemanticsNodes().isEmpty() }
+        text("Picture unavailable").assertDoesNotExist()
+        val first = players().single()
+        liveButton("Live view", 0).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertTrue(players().single() !== first)
+
+        // Turned, it is open again. After another screen it isn't.
+        activity.recreate()
+        compose.waitUntil(20_000) { players().size == 1 }
+        compose.onNode(hasText("Oslo, Oslo, Norway") and hasClickAction()).performScrollTo().performClick()
+        compose.waitForIdle()
+        described("Back").performClick()
+        compose.waitForIdle()
+        assertEquals(0, players().size)
+        liveButton("Live view", 0).performScrollTo().performClick()
+        liveButton("Hide live view").performClick()
+        compose.waitForIdle()
+        assertEquals(0, players().size)
+        // Hidden details hide it too.
+        liveButton("Live view", 0).performScrollTo().performClick()
+        described("Hide details, Oslo").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(0, players().size)
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
+    fun aPlayerThatFailsSaysSoAndTheLinksStay() {
+        // The name can't exist, so nothing is reached.
+        startWithCamera(camera("").copy(player = "https://player.invalid/"))
+        liveButton("Live view").performScrollTo().performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Picture unavailable").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("a failed one is gone", 0, players().size)
+        compose.onAllNodes(hasText("Oslo › South: Harbour") and hasClickAction())[0].performScrollTo().performClick()
+        compose.onAllNodes(hasText("windy.com") and hasClickAction())[0].performScrollTo().performClick()
+        compose.onAllNodes(hasText("add new webcam") and hasClickAction())[0].performScrollTo().performClick()
+        assertEquals(listOf("https://webcams.example/oslo", "https://www.windy.com/", "https://www.windy.com/webcams/add"), opened)
+    }
+
+    @Test
+    fun thePlayerHasNothingItDoesNotNeed() {
+        startWithCamera(camera("<p>Made up</p>"))
+        liveButton("Live view").performScrollTo().performClick()
+        compose.waitUntil(20_000) { players().size == 1 }
+        val view = players().single()
+        activity.onActivity {
+            view.settings.run {
+                assertTrue(javaScriptEnabled)
+                assertEquals(WebSettings.MIXED_CONTENT_NEVER_ALLOW, mixedContentMode)
+                assertEquals(
+                    List(5) { false },
+                    listOf(allowFileAccess, allowContentAccess, domStorageEnabled, javaScriptCanOpenWindowsAutomatically, supportMultipleWindows()),
+                )
+            }
+            assertFalse(CookieManager.getInstance().acceptThirdPartyCookies(view))
+        }
+    }
+
+    /** Only the player is ever the page: a script can't change it, and a tapped link opens in the browser. */
+    @Test
+    fun thePlayerIsTheOnlyPage() {
+        startWithCamera(camera("<body style='margin:0'><a style='display:block;height:100vh;background:teal' href='https://link.invalid/x'>Made up</a>"))
+        liveButton("Live view").performScrollTo().performClick()
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("Loading")).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithContentDescription("Live webcam: Oslo › South: Harbour").performScrollTo()
+        // A finger on the glass: the page has to see that a person did it. It is drawn a little after it has loaded.
+        compose.waitUntil(20_000) {
+            val at = IntArray(2)
+            val view = players().single()
+            activity.onActivity { view.getLocationOnScreen(at) }
+            val down = SystemClock.uptimeMillis()
+            for ((action, time) in listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to down + 60)) {
+                instrumentation.sendPointerSync(MotionEvent.obtain(down, time, action, at[0] + view.width / 2f, at[1] + view.height / 2f, 0))
+            }
+            SystemClock.sleep(300)
+            opened.isNotEmpty()
+        }
+        assertEquals(setOf<String?>("https://link.invalid/x"), opened.toSet())
+        assertEquals(1, players().size)
+    }
+
+    @Test
+    fun aPageThatLeavesByItselfHasFailed() {
+        startWithCamera(camera("<script>location.href='https://elsewhere.invalid/'</script>"))
+        liveButton("Live view").performScrollTo().performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Picture unavailable").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(emptyList<String>(), opened)
     }
 
     @Test
@@ -826,10 +1125,6 @@ class WeatherAppTest {
         val shown = Samples.readings(date, date).groupBy { it.slot }.mapValues { Format.temperature(it.value.first().temperatureC, TemperatureUnit.C) }
         return "${Format.day(date)}. " + shown.entries.joinToString(". ") { (slot, value) -> "${slot.label} $value" }
     }
-
-    /** The readout says the date in the same words as its table row. */
-    private fun assertPicked(date: LocalDate) =
-        assertEquals("$date", 2, compose.onAllNodes(hasContentDescription(readout(date))).fetchSemanticsNodes().size)
 
     @Test
     fun aNewActivityKeepsTheEmailAndTheScreenButNotThePassword() {
@@ -872,7 +1167,10 @@ class WeatherAppTest {
     }
 
     private fun gapButton(date: LocalDate) = compose.onNode(hasContentDescription("${Format.day(date)}, 5.0°C") and hasClickAction())
-    private fun tableRow(date: LocalDate) = described("${Format.day(date)}. Day (12pm)")
+    /** The chart's readout says the same, but with its slot first. */
+    private fun tableRow(date: LocalDate) = compose.onNode(
+        SemanticsMatcher("the row of $date") { node -> node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith("${Format.day(date)}. Day (12pm)") } == true },
+    )
     private fun scrolled() = compose.onNode(hasScrollAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     @Test
@@ -945,8 +1243,9 @@ class WeatherAppTest {
         fun chartOf(name: String) = compose.onNode(hasContentDescription(name, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
         charts.forEach { assertTrue(it, chartOf(it).performScrollTo().assertIsDisplayed().spoken().contains("Lisbon: ")) }
         // The readout names each city, on a real canvas with both.
-        chart().performScrollTo().performTouchInput { click(centerRight.copy(x = right - 8)) }
-        described("Dec 29. Oslo · Day (12pm) ").assertExists()
+        chart().performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        chart().performKeyInput { pressKey(Key.MoveEnd) }
+        described("Day (12pm), Dec 29. Oslo · Day (12pm) ").assertExists()
         choosePeriod("Last 12 months")
         charts.forEach { chartOf(it).performScrollTo().assertIsDisplayed() }
 

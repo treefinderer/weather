@@ -2,7 +2,9 @@ package io.github.treefinderer.weather.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.net.http.SslError
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -152,6 +154,10 @@ private fun Player(webcam: Webcam.Found, onLink: (String) -> Unit) = Box(
 /** A WebView that shows [address] and no other page. Any other https link that is tapped goes to [onLink]. */
 internal fun playerView(context: Context, address: String, onLink: (String) -> Unit, onReady: () -> Unit, onFailed: () -> Unit): WebView = WebView(context).apply {
     lockDown()
+    // Left to itself, the page takes the box's height for 0.
+    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    // White would flash in dark mode.
+    setBackgroundColor(Color.TRANSPARENT)
     webChromeClient = object : WebChromeClient() {
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
     }
