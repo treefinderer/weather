@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,11 +55,16 @@ fun SignInScreen(
     val passwordFocus = remember { FocusRequester() }
     val errorInView = remember { BringIntoViewRequester() }
 
+    val mode = LocalInputModeManager.current
+    val hide = hideKeyboard()
+
     LaunchedEffect(ui) {
+        // On a small touch screen the keyboard would cover the message.
+        if (ui.error != null && ui.error != SignInError.EMPTY) hide()
         when (ui.error) {
             SignInError.WRONG_DETAILS -> {
                 password = ""
-                passwordFocus.requestFocus()
+                if (mode.inputMode == InputMode.Keyboard) passwordFocus.requestFocus()
             }
             SignInError.EMPTY -> (if (email.isBlank()) emailFocus else passwordFocus).requestFocus()
             else -> Unit

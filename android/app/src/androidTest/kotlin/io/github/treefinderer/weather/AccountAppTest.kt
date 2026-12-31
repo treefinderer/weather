@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.util.SparseArray
 import android.view.KeyEvent
 import androidx.compose.runtime.State
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -13,11 +14,13 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -29,7 +32,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -68,6 +74,8 @@ class AccountAppTest {
 
     private fun start(signedIn: Boolean = true) {
         backend.hasSession = signedIn
+        // Keys that an earlier test sent would still count as the way in.
+        instrumentation.setInTouchMode(true)
         activity = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
     }
@@ -518,6 +526,88 @@ class AccountAppTest {
         text(AccountText.ACCOUNT_MAY_EXIST).assertExists()
         assertEquals("test@example.com", field("Email").typed())
         assertEquals(listOf("sign up"), backend.accountWrites)
+    }
+
+    @Test
+    fun aWrongCurrentPasswordTakesTheKeyboardBackToItsField() {
+        backend.onAccountWrite = { WriteResult.Failed(AccountText.WRONG_CURRENT) }
+        start()
+        more("Settings")
+        button("Change password").performClick()
+        tabTo(button("Change password"))
+        key(KeyEvent.KEYCODE_ENTER)
+        text(AccountText.WRONG_CURRENT).assertExists()
+        field("Current password").assertIsFocused()
+    }
+
+    /** On touch the keyboard makes room for the message. With a hardware keyboard the password is next. */
+    @Test
+    fun wrongSignInDetailsFocusThePasswordOnlyForAHardwareKeyboard() {
+        backend.onSignIn = { SignInResult.WrongDetails }
+        startAtSignIn()
+        field("Email").performTextInput("test@example.com")
+        field("Password").performTextInput("made-up")
+        button("Sign in").performClick()
+        text("Email or password is incorrect.").assertIsDisplayed()
+        field("Password").assertIsNotFocused()
+        field("Password").performTextInput("made-up")
+        val reply = CompletableDeferred<SignInResult>()
+        backend.onSignIn = { reply.await() }
+        tabTo(button("Sign in"))
+        key(KeyEvent.KEYCODE_ENTER)
+        button("Signing in…").assertExists()
+        reply.complete(SignInResult.WrongDetails)
+        compose.waitForIdle()
+        field("Password").assertIsFocused()
+    }
+
+    // --- Messages that were seen ---
+
+    private fun keyboardIsUp(): Boolean {
+        var up = false
+        activity.onActivity { up = ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime()) }
+        return up
+    }
+
+    /** On a turned phone the keyboard leaves no room for a notice. The screen's own message is seen all the same. */
+    @Test
+    fun aMessageSeenAboveTheKeyboardIsNotRepeated() {
+        backend.onSignIn = { SignInResult.Unconfirmed }
+        backend.onAccountWrite = { WriteResult.Failed(AccountText.NETWORK) }
+        startAtSignIn()
+        turn(landscape = true)
+        field("Email").performScrollTo().performTextInput("test@example.com")
+        field("Password").performScrollTo().performTextInput("made-up")
+        button("Sign in").performScrollTo().performClick()
+        field("Password").performScrollTo().performClick()
+        compose.waitUntil("the keyboard is up", 5_000) { keyboardIsUp() }
+        button("Resend confirmation email").performScrollTo().performClick()
+        text(AccountText.NETWORK).assertExists()
+        assertTrue(keyboardIsUp())
+        button("Forgot password?").performScrollTo().performClick()
+        compose.waitUntil("the keyboard is down", 5_000) { !keyboardIsUp() }
+        compose.waitForIdle()
+        title("Forgot password").assertExists()
+        text(AccountText.NETWORK).assertDoesNotExist()
+    }
+
+    @Test
+    fun comingBackDoesNotJumpToAnOpenOutcome() {
+        val cities = Samples.cities.take(1) + (1L..4L).map { Samples.cities[0].copy(city = Samples.oslo.copy(id = it, name = "City $it")) }
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, cities)) }
+        backend.account.onWrite = { WriteResult.Unknown(CityText.CHECKING) }
+        backend.account.onCheck = { WriteResult.Unknown(CityText.CHECK_FAILED) }
+        start()
+        askToRemove("City 2")
+        confirm()
+        text(CityText.CHECK_FAILED).assertIsDisplayed()
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        compose.onNode(hasText("Oslo, Oslo, Norway") and hasClickAction()).performClick()
+        described("Back").performClick()
+        compose.waitForIdle()
+        title("Your cities").assertIsDisplayed()
+        text(CityText.CHECK_FAILED).assertExists()
+        assertEquals(0f, compose.onNode(hasScrollAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 0f)
     }
 
     // --- Demo ---

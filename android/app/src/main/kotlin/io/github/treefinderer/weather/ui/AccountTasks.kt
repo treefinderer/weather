@@ -131,10 +131,10 @@ class AccountTasks(
         if (task == null) all else if (task.busy || task.unresolved) all + (id to task.copy(seenOn = "")) else all - id
     }
 
-    /** [screen] shows what nobody has seen yet. What was seen on the screen before it has been said, and goes. */
-    fun shownOn(screen: String) = _all.update { all ->
+    /** [screen] shows what nobody has seen yet, except what is [held] back. What was seen on the screen before it has been said, and goes. */
+    fun shownOn(screen: String, held: (TaskId) -> Boolean = { false }) = _all.update { all ->
         all.filterValues { it.busy || it.unresolved || it.seenOn == null || it.seenOn == screen }
-            .mapValues { (_, task) -> if (task.message != null && task.seenOn == null) task.copy(seenOn = screen) else task }
+            .mapValues { (id, task) -> if (task.message != null && task.seenOn == null && !held(id)) task.copy(seenOn = screen) else task }
     }
 
     /** A new [list] can tell the outcome of a change that is still open. */

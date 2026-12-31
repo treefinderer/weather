@@ -221,7 +221,7 @@ private fun Screens(nav: NavHostController, start: String, tasks: AccountTasks, 
     val keyboard = WindowInsets.ime.getBottom(density)
     val left = with(density) { (LocalWindowInfo.current.containerSize.height - keyboard).toDp() } / density.fontScale
     val wait = keyboard > 0 && left < 400.dp
-    LaunchedEffect(screen, all, wait) { if (screen != null && !wait) tasks.shownOn(screen) }
+    LaunchedEffect(screen, all, wait) { if (screen != null) tasks.shownOn(screen) { wait && screen !in it.screens } }
     val notices = if (screen == null || wait) emptyList() else {
         all.keys.filter { screen !in it.screens }.mapNotNull { id -> all.messageOn(screen, id)?.let { id to it } }
     }

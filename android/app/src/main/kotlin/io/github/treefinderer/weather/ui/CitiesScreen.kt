@@ -219,7 +219,7 @@ private class Removing(val task: Task?, val message: Message?, val onCheck: () -
 @Composable
 private fun RemoveButton(city: String, removing: Removing) {
     val inView = remember { BringIntoViewRequester() }
-    LaunchedEffect(removing.message) { if (removing.message != null) inView.bringIntoView() }
+    OnNews(removing.message) { inView.bringIntoView() }
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(inView).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { RemoveContent(city, removing) }
 }
 

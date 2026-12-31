@@ -499,11 +499,24 @@ fun hideKeyboard(): () -> Unit {
     return { if (mode.inputMode == InputMode.Touch) focus.clearFocus() }
 }
 
+/** Runs [show] once for each [message], and not again when the user comes back to a screen that still has it. */
+@Composable
+fun OnNews(message: Message?, show: suspend () -> Unit) {
+    // The message itself, not its text: the same words can be the answer to another try.
+    var shown by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(message) {
+        val news = System.identityHashCode(message)
+        if (message == null || news == shown) return@LaunchedEffect
+        shown = news
+        show()
+    }
+}
+
 /** How one thing that was sent stands. A problem scrolls into view. [onCheck] is "Try again", which asks before anything is sent. */
 @Composable
 fun Outcome(message: Message, onCheck: () -> Unit, modifier: Modifier = Modifier) {
     val inView = remember { BringIntoViewRequester() }
-    LaunchedEffect(message) { if (message.tone == Tone.ERROR || message.tone == Tone.CHECK_FAILED) inView.bringIntoView() }
+    OnNews(message) { if (message.tone == Tone.ERROR || message.tone == Tone.CHECK_FAILED) inView.bringIntoView() }
     OutcomeText(message, onCheck, modifier.bringIntoViewRequester(inView))
 }
 
