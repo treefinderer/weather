@@ -84,7 +84,7 @@ fun ChatScreen(ui: ChatUi, field: TextFieldValue, onType: (TextFieldValue) -> Un
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
         ) {
-            // With the keyboard up, large text or a turned phone, the small print goes along with the messages.
+            // With the keyboard up, large text or a turned phone, the small print scrolls away with the title.
             val cramped = maxHeight / LocalDensity.current.fontScale < 330.dp
             Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
                 Messages(ui, cramped, Modifier.weight(1f))
@@ -108,11 +108,12 @@ private fun Messages(ui: ChatUi, cramped: Boolean, modifier: Modifier) {
     }
     Column(modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
         ScreenTitle(ChatText.TITLE, Modifier.padding(top = 16.dp))
+        // Not at the end, where it would take the newest message's place.
+        if (cramped) SmallPrint(ui)
         ui.messages.forEachIndexed { i, message ->
             Bubble(message.by, message.text, isNews = i == size - 1 && i > 0 && message.by != Speaker.USER)
         }
         if (ui.waiting) Bubble(Speaker.ASSISTANT, ChatText.THINKING, isNews = true)
-        if (cramped) SmallPrint(ui)
         Box(Modifier.padding(bottom = 4.dp))
     }
 }

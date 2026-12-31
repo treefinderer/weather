@@ -419,7 +419,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 - It is a full screen, not a sheet, so the keyboard and TalkBack behave. Back arrow, title, messages, then the input pinned above the keyboard: field "Ask a question" and a filled "Send". Under them: questions left, "Answers are AI-generated and may be wrong.", and the Cloudflare and Llama credit.
 - Your bubbles are on the right, white on `primaryContainer` (4.70). Assistant bubbles are on the left on `softFill`. Notices add a 3dp `error` bar. At most 85% wide, 18dp corners. TalkBack says "You:" or "Assistant:" first. New replies are polite.
 - "Thinking…" while waiting. At the limit or when busy, the field and Send are disabled and the website's message says when to return. Leaving the screen keeps the conversation; signing in or out clears it.
-- With text over 130%, "Send" is an arrow button that TalkBack still calls "Send". When the keyboard leaves under 200dp, the top bar gives its room to the field, and in any cramped window the lines under the field move to the end of the messages.
+- With text over 130%, "Send" is an arrow button that TalkBack still calls "Send". When the keyboard leaves under 200dp, the top bar gives its room to the field, and in any cramped window the lines under the field move up under the title, so the newest message stays in sight.
 
 Neither appears in the demo.
 
