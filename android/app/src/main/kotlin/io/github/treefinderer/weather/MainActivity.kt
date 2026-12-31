@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) holdAutomaticFocus()
         val application = application as WeatherApplication
-        setContent { WeatherApp(viewModel { AppViewModel(application.backend, createSavedStateHandle(), application.openSections, application.now) }) }
+        setContent { WeatherApp(viewModel { AppViewModel(application.backend, createSavedStateHandle(), application.openSections, application.exploreMemory, application.now) }) }
     }
 
     /**

@@ -94,6 +94,8 @@ data class HistoryInput(
 
 /** The readings and air rows by date, matching `group`, `value` and `airValue` in the website's history.js. */
 internal class Grouped(rows: HistoryRows, private val source: SourceChoice) {
+    constructor(readings: List<Reading>, source: SourceChoice) : this(HistoryRows(readings), source)
+
     private val byKey = rows.readings.associateBy { Triple(it.date, it.slot, it.provider) }
     private val airRows = (rows.weather.air as? Part.Ready)?.value?.rows.orEmpty()
     private val airByKey = airRows.associateBy { it.date to it.slot }

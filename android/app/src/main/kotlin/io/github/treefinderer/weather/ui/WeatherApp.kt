@@ -128,7 +128,12 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
                 onRefresh = { app.loadCities() }, onCity = { nav.open("$HISTORY/$it") }, onWebsite = { open(WEBSITE) },
             )
         }
-        composable("$HISTORY/{city}", listOf(navArgument("city") { type = NavType.LongType })) { entry ->
+        // Every argument but the city is only for History opened from another city's game. They go into its saved state.
+        val opening = listOf(HistoryViewModel.PERIOD, HistoryViewModel.SOURCE, HistoryViewModel.FROM, HistoryViewModel.TO, HistoryViewModel.DATE)
+        composable(
+            "$HISTORY/{city}?" + opening.joinToString("&") { "$it={$it}" },
+            listOf(navArgument("city") { type = NavType.LongType }) + opening.map { navArgument(it) { nullable = true } },
+        ) { entry ->
             val cityId = entry.arguments?.getLong("city") ?: 0
             val history = viewModel { HistoryViewModel(app, cityId, createSavedStateHandle()) }
             val ui by history.ui.collectAsStateWithLifecycle()
@@ -136,7 +141,12 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
                 history.shown()
                 onStopOrDispose {}
             }
-            HistoryScreen(ui, history, bar(ui.refreshing, history::refresh, nav::back), exitDemo)
+            HistoryScreen(ui, history, bar(ui.refreshing, history::refresh, nav::back), exitDemo) { cityId, date ->
+                val values = listOf(ui.period.name, ui.source.name, ui.custom?.from, ui.custom?.to, date)
+                val route = "$HISTORY/$cityId?" + opening.zip(values).mapNotNull { (name, value) -> value?.let { "$name=$it" } }.joinToString("&")
+                // On top of this one, which keeps its round. Only once, even when it is tapped twice.
+                if (nav.currentBackStackEntry == entry) nav.navigate(route)
+            }
         }
         composable(ABOUT) { AboutScreen(nav::back, open) }
     }

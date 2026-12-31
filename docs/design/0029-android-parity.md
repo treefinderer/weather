@@ -326,7 +326,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 
 ## 6. Phase 3: story, good days and the game
 
-**Week in a story.** Closed: the first sentence as the caption. Open: the week's dates (`bodySmall`, muted), the story in `bodyLarge` with its date facts in 500, then one outlined button per fact, "Show Dec 24 in the table", because words inside a sentence are too small to tap. Then "Previous week" and "Next week", disabled at the ends, and the website's hint. The text is a polite live region.
+**Week in a story.** Closed: the first sentence as the caption. Open: the week's dates (`bodySmall`, muted), the story in `bodyLarge` with its date facts in 500, then one outlined button per fact date, "Show Dec 24 in the table", because words inside a sentence are too small to tap. Two facts on one date share a button. Then "Previous week" and "Next week", disabled at the ends, and the website's hint. The text is a polite live region.
 
 **Good days.** Closed: "12 of 28", caption "Good running days". Open:
 
@@ -345,14 +345,14 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 ```
 
 - **Strip:** one square per date, oldest first: 20dp with 4dp gaps up to 45 dates, 10dp with 2dp gaps above, so 365 days take about 190dp. Good is a filled `chartDay` square, not good a hollow 2dp `outline` square, no reading a 3dp `outline` dot. The website's first and last dates sit under it.
-- **Reaching a day:** the squares aren't buttons. A tap or sideways drag picks the **nearest good day**, which gets a 2dp `onSurface` ring. The two 48dp arrows, "Previous good day" and "Next good day", step through them, so any day can be reached exactly. The newest is picked at first.
+- **Reaching a day:** the squares aren't buttons. A tap or sideways drag picks the **nearest good day**, which gets a 2dp `onSurface` ring. The two 48dp arrows, "Previous good day" and "Next good day", step through them, so any day can be reached exactly. The newest is picked at first. Positions count from the oldest, as the strip runs, so the newest of 12 is "12 of 12". Halfway between two good days, a tap picks the newer.
 - **TalkBack** skips the strip, whose summary is the sentence, and uses the arrows. The date between them is a polite live region: "Dec 14, good running day, 3 of 12". Keyboard: Left, Right, Home and End work on either arrow.
 - No good days: no arrows and no button. Not enough readings: the website's message only.
 - The chosen activity is remembered. "How we count" opens the website's rules.
 
 **Which city was it?** Closed: the website's intro, then "Streak 3 · Best 7" once played. Open: the intro and "Play". A card is a `softFill` 14dp block with the date and slot, and the four values in two columns (Stacked: one). Under it, answers are outlined, full-width 48dp buttons with 8dp between them, two across in Regular when there are more than five cities. No number keys on the phone.
 - **Answered:** right is a 2dp `ok` edge, a check and "(right answer)"; a wrong pick is a 2dp `error` edge, a cross and "(your pick)"; the others go muted. Then the website's sentence, "Show Dec 14 in Oslo's table", and "Next" or "See score". Focus moves to the sentence. Then come the score line and any "Left out" note.
-- If the answer is another city, its button opens **that city's History on top**. Back returns to the round, still in progress.
+- If the answer is another city, its button opens **that city's History on top**. It has the same period and source and no comparison. Back returns to the round, still in progress, with focus on the button.
 - Loading, too few cities, no readings and "Play again" are as on the website.
 
 ## 7. Phase 4: cities and account

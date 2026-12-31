@@ -156,7 +156,7 @@ fun spoken(value: String): String = if (value == NONE) NO_READING else value
 const val NO_READING = "no reading"
 
 private val ButtonPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
-private const val DISABLED = 0.45f
+internal const val DISABLED = 0.45f
 
 /** [busy] can't be pressed either, but stays fully readable. */
 @Composable
@@ -332,7 +332,7 @@ private fun MoreMenu(onAbout: () -> Unit, leaveLabel: String, onLeave: () -> Uni
 /** Scrolls what gets focus clear of the system's bars and keyboard, and of the lowest [covered] pixels above them, with room for its ring. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun focusAbove(covered: Int): BringIntoViewSpec {
+internal fun focusAbove(covered: Int): BringIntoViewSpec {
     val density = LocalDensity.current
     val bottom = WindowInsets.safeDrawing.getBottom(density) + covered + with(density) { 4.dp.toPx() }
     return remember(bottom) {

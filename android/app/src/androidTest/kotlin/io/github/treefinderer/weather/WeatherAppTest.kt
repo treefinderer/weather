@@ -9,6 +9,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -31,7 +34,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -56,6 +61,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
@@ -69,6 +76,7 @@ import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.treefinderer.weather.calc.Activity as RememberedActivity
 import io.github.treefinderer.weather.calc.Format
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Loaded
@@ -96,7 +104,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** The screens on a device, with made-up data (spec 0013, criteria 9 and 11, and spec 0029, phases 1 and 2). */
+/** The screens on a device, with made-up data (spec 0013, criteria 9 and 11, and spec 0029, phases 1 to 3). */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class WeatherAppTest {
@@ -122,6 +130,8 @@ class WeatherAppTest {
     private fun start(signedIn: Boolean = true) {
         backend.hasSession = signedIn
         application.openSections.write(OpenSections.FIRST)
+        application.exploreMemory.activity = RememberedActivity.RUN
+        application.exploreMemory.score = null
         instrumentation.addMonitor(browser)
         activity = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
@@ -173,6 +183,25 @@ class WeatherAppTest {
     fun backOnWelcomeLeavesTheApp() {
         start(signedIn = false)
         activity.onActivity { assertFalse("nothing in the app catches Back", it.onBackPressedDispatcher.hasEnabledCallbacks()) }
+    }
+
+    @Test
+    fun theNavigationBarNeverHidesWhatTheKeyboardIsOnOnWelcome() {
+        start(signedIn = false)
+        var screen = 0
+        activity.onActivity {
+            val bars = ViewCompat.getRootWindowInsets(it.window.decorView)!!.getInsets(WindowInsetsCompat.Type.systemBars())
+            screen = it.window.decorView.height - bars.bottom
+        }
+        // Nothing has focus while it goes round to the top.
+        val stops = (1..12).mapNotNull {
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+            compose.waitForIdle()
+            compose.onAllNodes(isFocused()).fetchSemanticsNodes().singleOrNull()?.also { stop ->
+                assertTrue("Tab $it: ${stop.boundsInWindow} in $screen", stop.boundsInWindow.bottom <= screen)
+            }?.id
+        }
+        assertTrue("$stops", stops.toSet().size >= 9)
     }
 
     @Test
@@ -1083,6 +1112,292 @@ class WeatherAppTest {
         assertTrue(moved)
         compose.mainClock.autoAdvance = true
         assertReaderOn("the marked row", tableRow(far))
+    }
+
+    // --- Explore (spec 0029, phase 3) ---
+
+    private val mild = listOf(40L, 20L, 5L, 2L).map(today::minusDays)
+
+    private fun withMildDays() {
+        backend.account.onHistory = { Loaded.Success(Samples.mild(Samples.readings(it.from, it.to), mild.toSet())) }
+        backend.demo.onHistory = backend.account.onHistory
+    }
+
+    private fun openExplore(name: String) {
+        row(name).performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
+    private fun tableButtons() = compose.onAllNodes(hasText("in the table", substring = true) and hasClickAction())
+    private fun picked(date: LocalDate, position: Int, count: Int) =
+        compose.onNodeWithContentDescription("${Format.day(date)}, good running day, $position of $count")
+
+    @Test
+    fun theStoryStepsThroughWeeksAndShowsItsDays() {
+        withMildDays()
+        start()
+        openOslo()
+        openExplore("Week in a story")
+        text("Dec 23 – Dec 29").performScrollTo().assertIsDisplayed()
+        val name = tableButtons()[0].fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+        button(name).performScrollTo().performClick()
+        compose.waitForIdle()
+        val day = LocalDate.of(2026, 12, name.filter { it.isDigit() }.toInt())
+        assertEquals("Expanded", tableRow(day).assertIsDisplayed().assertIsFocused().state())
+        button("Back to Week in a story").performClick()
+        compose.waitForIdle()
+        button(name).assertIsDisplayed().assertIsFocused()
+
+        button("Next week").performScrollTo().assertIsNotEnabled()
+        button("Previous week").performClick()
+        text("Dec 16 – Dec 22").assertExists()
+        button("Next week").assertIsEnabled().performClick()
+        button("Next week").assertIsNotEnabled()
+        var steps = 0
+        while (compose.onAllNodes(hasText("Previous week") and isEnabled()).fetchSemanticsNodes().isNotEmpty() && steps++ < 10) button("Previous week").performClick()
+        button("Previous week").assertIsNotEnabled()
+        assertTrue("$steps weeks", steps in 1..5)
+    }
+
+    @Test
+    fun theArrowsAndTheKeyboardStepThroughGoodDays() {
+        withMildDays()
+        start()
+        openOslo()
+        assertTrue(row("Good days").spoken().contains("Good running days"))
+        openExplore("Good days")
+        // Three of the four are in these 30 days, and the newest is picked.
+        picked(mild[3], 3, 3).performScrollTo().assertIsDisplayed()
+        val previous = compose.onNodeWithContentDescription("Previous good day")
+        val next = compose.onNodeWithContentDescription("Next good day").assertIsNotEnabled()
+        previous.performClick()
+        picked(mild[2], 2, 3).assertExists()
+        // A button only takes focus once a key was used.
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+        previous.performSemanticsAction(SemanticsActions.RequestFocus)
+        previous.performKeyInput { pressKey(Key.MoveHome) }
+        compose.waitForIdle()
+        picked(mild[1], 1, 3).assertExists()
+        previous.assertIsNotEnabled()
+        next.assertIsFocused()
+        next.performKeyInput { pressKey(Key.DirectionRight) }
+        picked(mild[2], 2, 3).assertExists()
+        button("Show ${Format.day(mild[2])} in the table").performScrollTo().performClick()
+        compose.waitForIdle()
+        tableRow(mild[2]).assertIsDisplayed().assertIsFocused()
+        button("Back to Good days").performClick()
+        compose.waitForIdle()
+        button("Show ${Format.day(mild[2])} in the table").assertIsDisplayed().assertIsFocused()
+
+        // Another day picked since: the same button, which now names that one.
+        button("Show ${Format.day(mild[2])} in the table").performClick()
+        compose.waitForIdle()
+        next.performScrollTo().performClick()
+        button("Back to Good days").performClick()
+        compose.waitForIdle()
+        button("Show ${Format.day(mild[3])} in the table").assertIsDisplayed().assertIsFocused()
+
+        button("How we count").performScrollTo().performClick()
+        compose.onNode(hasText("Run: ", substring = true)).performScrollTo().assertIsDisplayed()
+        button("Starry night").performScrollTo().performClick()
+        button("Starry night").assertIsSelected()
+        assertEquals(RememberedActivity.STARS, application.exploreMemory.activity)
+        // A year of squares on a real canvas.
+        choosePeriod("Last 12 months")
+        button("Run").performScrollTo().performClick()
+        // It started last year, so its dates say theirs.
+        described("${Format.day(mild[3], true)}, good running day, 4 of 4").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun result() = compose.onNode(hasText(", it was ", substring = true))
+    private fun result(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    private fun answer(city: String) = compose.onNode(hasText(city) and hasClickAction() and !hasText("Show", substring = true))
+
+    private fun play() {
+        button("Play").performScrollTo().performClick()
+        compose.waitForIdle()
+        card().assertIsDisplayed()
+    }
+
+    /** The game's reading, which speaks as one. */
+    private fun card() = described(". Temperature ")
+
+    /** Criterion 7, with made-up data. */
+    @Test
+    fun aFullRoundInTheDemoIsRememberedAfterARestart() {
+        withMildDays()
+        start(signedIn = false)
+        button("Explore a demo account").performScrollTo().performClick()
+        openOslo()
+        openExplore("Week in a story")
+        val fact = tableButtons()[0].fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+        button(fact).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("Expanded", described("${fact.removePrefix("Show ").substringBefore(" in ")}. Day (12pm)").assertIsDisplayed().assertIsFocused().state())
+        button("Back to Week in a story").performClick()
+        compose.waitForIdle()
+        button(fact).assertIsDisplayed().assertIsFocused()
+        openExplore("Good days")
+        button("Cycle").performScrollTo().performClick()
+        openExplore("Which city was it?")
+        play()
+        var right = 0
+        var visited = false
+        repeat(10) { card ->
+            answer("Lisbon").performScrollTo().performClick()
+            compose.waitForIdle()
+            result().assertIsDisplayed().assertIsFocused()
+            val isLisbon = result("it was Lisbon")
+            if (isLisbon) right++
+            text(if (isLisbon) "(right answer)" else "(your pick)").assertExists()
+            if (isLisbon && !visited) {
+                visited = true
+                val score = "Card ${card + 1} of 10"
+                val link = compose.onNode(hasText("in Lisbon's table", substring = true) and hasClickAction())
+                val name = link.fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+                link.performScrollTo().performClick()
+                compose.waitForIdle()
+                compose.waitUntil(5_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+                text("Lisbon, Portugal").assertExists()
+                text("Days 1–30 of 30").assertExists()
+                val day = name.removePrefix("Show ").substringBefore(" in ")
+                assertEquals("Expanded", described("$day. Day (12pm)").assertIsDisplayed().assertIsFocused().state())
+                pressBack()
+                button(name).assertIsDisplayed().assertIsFocused()
+                assertTrue("the round is kept", result(score))
+                turn(landscape = true)
+                assertTrue("and outlives a turn", result(score))
+                turn(landscape = false)
+            }
+            button(if (card < 9) "Next" else "See score").performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+        assertTrue("a round without Lisbon is one in thousands", visited)
+        text("Round over: $right of 10 right.").assertIsDisplayed().assertIsFocused()
+        val best = application.exploreMemory.score!!.best
+        assertTrue(best > 0)
+        activity.close()
+        activity = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitForIdle()
+        button("Explore a demo account").performScrollTo().performClick()
+        openOslo()
+        button("Cycle").performScrollTo().assertIsSelected()
+        assertTrue(row("Which city was it?").spoken().contains("Best $best"))
+        button("Play").assertExists()
+    }
+
+    /** 320dp wide at 200% text, where a card and its answers are taller than the screen. */
+    private fun onASmallScreen(body: () -> Unit) {
+        fun shell(command: String) = instrumentation.uiAutomation.executeShellCommand(command)
+            .let { ParcelFileDescriptor.AutoCloseInputStream(it) }.use { it.readBytes().decodeToString().trim() }
+        val scale = shell("settings get system font_scale")
+        fun waitFor(small: Boolean) = Unit.also {
+            val until = SystemClock.uptimeMillis() + 10_000
+            fun isSmall() = application.resources.configuration.run { fontScale > 1.9f && screenWidthDp <= 320 }
+            while (isSmall() != small && SystemClock.uptimeMillis() < until) SystemClock.sleep(50)
+            assertEquals("small screen", small, isSmall())
+        }
+        try {
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 2.0")
+            waitFor(small = true)
+            body()
+        } finally {
+            shell("wm size reset")
+            shell("wm density reset")
+            if (scale == "null") shell("settings delete system font_scale") else shell("settings put system font_scale $scale")
+            waitFor(small = false)
+        }
+    }
+
+    @Test
+    fun focusFollowsTheGameOnASmallScreen() = onASmallScreen {
+        withMildDays()
+        start()
+        openOslo()
+        openExplore("Which city was it?")
+        play()
+        repeat(3) {
+            // The last answer, with the header and the top of the card above the screen.
+            answer("Lisbon").performScrollTo().performClick()
+            compose.waitForIdle()
+            result().assertIsDisplayed().assertIsFocused()
+            // As far down as Next can still be pressed.
+            val next = button("Next").performScrollTo()
+            val room = next.getUnclippedBoundsInRoot().top - button("Jump to").getUnclippedBoundsInRoot().bottom - 8.dp
+            val pixels = room.value * application.resources.displayMetrics.density
+            compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, pixels) }
+            row("Which city was it?").assertIsNotDisplayed()
+            next.performClick()
+            compose.waitForIdle()
+            card().assertIsDisplayed().assertIsFocused()
+        }
+    }
+
+    /** Only Play can take a while. A page that was scrolled meanwhile stays where it is. */
+    @Test
+    fun aCardThatComesLateLeavesAScrolledPageAlone() {
+        withMildDays()
+        val works = backend.account.onHistory
+        val reply = CompletableDeferred<Unit>()
+        backend.account.onHistory = { if (it.cityId == Samples.lisbon.id) reply.await(); works(it) }
+        start()
+        openOslo()
+        openExplore("Which city was it?")
+        button("Play").performScrollTo().performClick()
+        text("Daily readings").performScrollTo()
+        val before = scrolled()
+        reply.complete(Unit)
+        compose.waitForIdle()
+        card().assertExists().assertIsNotFocused()
+        assertEquals(before, scrolled(), 0f)
+    }
+
+    @Test
+    fun aRoundIsGoneAfterSigningOut() {
+        withMildDays()
+        start()
+        openOslo()
+        openExplore("Which city was it?")
+        play()
+        described("More options").performClick()
+        text("Sign out").performClick()
+        compose.waitForIdle()
+        button("Explore a demo account").performScrollTo().performClick()
+        openOslo()
+        button("Play").performScrollTo().assertIsDisplayed()
+        card().assertDoesNotExist()
+    }
+
+    @Test
+    fun oneCityCannotPlay() {
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.take(1))) }
+        start()
+        openOslo()
+        openExplore("Which city was it?")
+        text("Follow at least 2 cities to play.").performScrollTo().assertIsDisplayed()
+        button("Play").assertDoesNotExist()
+    }
+
+    @Test
+    fun theGameAndTheTableJumpsMoveTheScreenReader() = withTouchExploration {
+        withMildDays()
+        start()
+        openOslo()
+        openExplore("Week in a story")
+        val name = tableButtons()[0].fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+        button(name).performScrollTo().performClick()
+        assertReaderOn("the marked row", described("${name.removePrefix("Show ").substringBefore(" in ")}. Day (12pm)"))
+        button("Back to Week in a story").assertIsDisplayed().performClick()
+        assertReaderOn("the story's button", button(name))
+        openExplore("Which city was it?")
+        play()
+        assertReaderOn("the card", card())
+        answer("Oslo").performScrollTo().performClick()
+        assertReaderOn("the answer", result())
+        button("Next").performScrollTo().performClick()
+        assertReaderOn("the next card", card())
     }
 
     // --- Every screen ---

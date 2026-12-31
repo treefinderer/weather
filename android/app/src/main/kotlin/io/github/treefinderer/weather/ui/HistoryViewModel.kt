@@ -3,28 +3,41 @@ package io.github.treefinderer.weather.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.treefinderer.weather.calc.Activity
 import io.github.treefinderer.weather.calc.Chart
+import io.github.treefinderer.weather.calc.CityGame
 import io.github.treefinderer.weather.calc.Comparison
 import io.github.treefinderer.weather.calc.DateRange
+import io.github.treefinderer.weather.calc.Explore
+import io.github.treefinderer.weather.calc.GameCity
+import io.github.treefinderer.weather.calc.GameRequest
+import io.github.treefinderer.weather.calc.GameView
 import io.github.treefinderer.weather.calc.HistoryContent
 import io.github.treefinderer.weather.calc.HistoryInput
+import io.github.treefinderer.weather.calc.PickedDay
 import io.github.treefinderer.weather.calc.RangeCheck
+import io.github.treefinderer.weather.calc.Section
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.calc.checkRange
 import io.github.treefinderer.weather.calc.comparableCities
 import io.github.treefinderer.weather.calc.comparison
 import io.github.treefinderer.weather.calc.endingOn
+import io.github.treefinderer.weather.calc.explore
 import io.github.treefinderer.weather.calc.historyContent
+import io.github.treefinderer.weather.calc.shortName
 import io.github.treefinderer.weather.calc.todayIn
 import io.github.treefinderer.weather.data.Loaded
+import io.github.treefinderer.weather.data.gameReadings
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Period
+import io.github.treefinderer.weather.model.Reading
 import io.github.treefinderer.weather.model.SourceChoice
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalDate
 
@@ -73,7 +87,14 @@ data class HistoryUi(
     val wayBack: WayBack? = null,
     /** All the days with a large gap show, not only the newest. */
     val allGapDays: Boolean = false,
+    /** Set while [content] has a table. */
+    val explore: Explore? = null,
+    /** The marked row was asked for from another city's History, so the screen has to go to it. */
+    val goToMarked: Boolean = false,
 ) {
+    /** Every section on the page, in order. */
+    val sections: List<Section> get() = content?.everySection.orEmpty() + explore?.sections.orEmpty()
+
     val periodLabel: String get() = if (form != null) CUSTOM_RANGE else period.label
     val comparisonMessage: String? get() = comparisonEnded ?: comparison?.message
     val comparisonFailed: Boolean get() = comparisonEnded != null || comparison?.failed == true
@@ -90,6 +111,7 @@ class HistoryViewModel(
     private val app: AppViewModel,
     private val cityId: Long,
     private val saved: SavedStateHandle,
+    random: () -> Double = Math::random,
 ) : ViewModel() {
     /** The user opened or closed a row of this period. */
     private var rowsTouched = false
@@ -126,6 +148,17 @@ class HistoryViewModel(
 
     /** The latest refresh couldn't read all of the second city again. */
     private var otherLost = false
+
+    /** The story's week, counted back from the newest, and the picked good day. */
+    private var week = 0
+    private var goodDay: LocalDate? = null
+
+    /** It belongs to this History, and so to one session. */
+    private val game = CityGame(app.memory, random)
+    private var gameJob: Job? = null
+
+    /** A date to show once its row is here. */
+    private var target: LocalDate? = saved.get<String>(DATE)?.let(LocalDate::parse)
 
     init {
         // A newer list can change the unit or no longer have this city.
@@ -166,8 +199,9 @@ class HistoryViewModel(
         otherJob?.cancel()
         rows = null
         other = Part.Loading
+        endGame()
         clearMark()
-        _ui.update { it.copy(comparison = null, status = status, refreshing = false, refreshFailed = false, content = null) }
+        _ui.update { it.copy(comparison = null, status = status, refreshing = false, refreshFailed = false, content = null, explore = null) }
     }
 
     fun setPeriod(period: Period) {
@@ -206,6 +240,10 @@ class HistoryViewModel(
         saved[TO] = custom?.to?.toString()
         saved[PAGE] = 0
         rows = null
+        forgetTarget()
+        endGame()
+        week = 0
+        goodDay = null
         rowsTouched = false
         range = null
         otherJob?.cancel()
@@ -303,6 +341,106 @@ class HistoryViewModel(
 
     private fun clearMark() = _ui.update { it.copy(marked = null, wayBack = null) }
 
+    /** The row that another city's History asked for, as soon as the page has it. */
+    private fun showTarget() {
+        val date = target ?: return
+        forgetTarget()
+        showDay(SectionId.GAME, date, 0f)
+        endWayBack()
+        if (_ui.value.marked != date) return
+        viewModelScope.launch {
+            // What is still arriving above the table would push the row away.
+            withTimeoutOrNull(1_000) { while (rows?.rows?.weather?.isLoading == true) delay(50) }
+            _ui.update { it.copy(goToMarked = it.marked == date) }
+        }
+    }
+
+    private fun forgetTarget() {
+        target = null
+        saved[DATE] = null
+    }
+
+    /** The screen went to the marked row. */
+    fun wentToMarked() = _ui.update { it.copy(goToMarked = false) }
+
+    fun showWeek(week: Int) {
+        this.week = week
+        redrawExplore()
+    }
+
+    fun setActivity(activity: Activity) {
+        app.memory.activity = activity
+        redrawExplore()
+    }
+
+    fun pickGoodDay(day: PickedDay?) {
+        goodDay = day?.date ?: return
+        // A drag along the strip says the same day many times.
+        if (goodDay != _ui.value.explore?.picked?.date) redrawExplore()
+    }
+
+    fun play() {
+        if (rows == null) return
+        val request = game.play() ?: return
+        redrawExplore()
+        gameJob?.cancel()
+        gameJob = viewModelScope.launch {
+            try {
+                val readings = app.repository.gameReadings(request) { already(it, request) }
+                if (readings == null) app.sessionEnded() else game.loaded(request, readings)
+            } finally {
+                // Nothing when the readings came. Otherwise the game would wait for ever.
+                game.abandon(request)
+                redrawExplore()
+            }
+        }
+    }
+
+    fun answer(cityId: Long) {
+        game.answer(cityId)
+        redrawExplore()
+    }
+
+    fun nextCard() {
+        game.next()
+        redrawExplore()
+    }
+
+    private fun endGame() {
+        gameJob?.cancel()
+        game.reset()
+    }
+
+    /** Readings the page has, or is getting for the comparison. Null when the game has to ask for them. */
+    private suspend fun already(id: Long, request: GameRequest): Part<List<Reading>>? {
+        if (id == cityId) return rows?.takeIf { it.range == request.range }?.let { Part.Ready(it.rows.readings) }
+        if (id != otherId || range != request.range) return null
+        val waited = other is Part.Loading
+        if (waited) ui.first { it.comparisonId != id || it.comparison?.rows !is Part.Loading }
+        if (id != otherId || range != request.range) return null
+        return when (val now = other) {
+            is Part.Ready -> Part.Ready(now.value.readings)
+            // One that failed before Play is tried again.
+            is Part.Failed -> now.takeIf { waited }
+            is Part.Loading, is Part.NotOffered -> null
+        }
+    }
+
+    /** Works out the story, the good days and the game again. */
+    private fun redrawExplore() {
+        val cities = app.cities.value.list?.cities?.map { it.city }.orEmpty()
+        val main = cities.find { it.id == cityId }
+        val rows = rows
+        if (rows == null || main == null || _ui.value.content?.table.isNullOrEmpty()) return _ui.update { it.copy(explore = null) }
+        val view = GameView(cityId, rows.range, _ui.value.source, cities.map { GameCity(it.id, shortName(it, cities)) })
+        game.show(view)
+        val explore = explore(input(rows), shortName(main, cities), week, app.memory.activity, goodDay, game.state, view)
+        week = explore.story?.week ?: 0
+        _ui.update { it.copy(explore = explore) }
+    }
+
+    private fun input(rows: Rows) = _ui.value.let { HistoryInput(rows.rows, it.source, unit, rows.range, today(), it.city?.lat, it.comparison) }
+
     fun showAllGapDays() = _ui.update { it.copy(allGapDays = true) }
 
     fun toggleDate(date: LocalDate) {
@@ -323,6 +461,8 @@ class HistoryViewModel(
     /** The screen came back. */
     fun shown() {
         val status = _ui.value.status
+        // Another city's History can have changed the activity and the score.
+        redrawExplore()
         if ((status == HistoryStatus.READY || status == HistoryStatus.FAILED) && app.isStale(loadedAt)) load(refresh = true)
     }
 
@@ -358,12 +498,15 @@ class HistoryViewModel(
                         val wasEmpty = _ui.value.content?.table.isNullOrEmpty()
                         val weather = reply.value.weather
                         partFailed = before != null && weather.lost(before)
+                        // Another day's period starts from its newest week.
+                        if (rows?.range != range) week = 0
                         rows = Rows(reply.value.copy(weather = weather.keeping(before?.within(range))), range)
                         // On a refresh the progress line runs until the last part is here.
                         _ui.update { it.copy(status = HistoryStatus.READY) }
                         redraw()
                         // The first rows can be air rows that arrive after an empty list of readings.
                         if (wasEmpty && !rowsTouched) openNewest()
+                        if (_ui.value.content?.table?.isNotEmpty() == true) showTarget()
                     }
                     is Loaded.SessionEnded -> app.sessionEnded()
                     is Loaded.Gone -> end(HistoryStatus.GONE)
@@ -391,7 +534,7 @@ class HistoryViewModel(
         _ui.update { it.copy(comparison = comparison) }
         val rows = rows ?: return
         _ui.update { ui ->
-            val content = historyContent(HistoryInput(rows.rows, ui.source, unit, rows.range, today(), ui.city?.lat, comparison))
+            val content = historyContent(input(rows))
             val charts = content.everySection.associate { it.id to it.chart }
             val page = ui.page.coerceAtMost(content.pages - 1)
             val stillMarked = ui.marked != null && content.pageOf(ui.marked) == page
@@ -403,6 +546,7 @@ class HistoryViewModel(
                 chartDates = ui.chartDates.filter { (id, date) -> date == null || charts[id]?.dates?.contains(date) == true },
             )
         }
+        redrawExplore()
     }
 
     /** The newest date on the page starts open. */
@@ -431,17 +575,21 @@ class HistoryViewModel(
         )
     }
 
+    private val Weather.isLoading: Boolean get() = listOf(air, sea, precipitation, sunshine).any { it is Part.Loading }
+
     /** Whether a part that [before] had couldn't be read again. */
     private fun Weather.lost(before: Weather): Boolean = listOf(
         air to before.air, sea to before.sea, precipitation to before.precipitation, sunshine to before.sunshine,
     ).any { (new, old) -> new is Part.Failed && old is Part.Ready }
 
-    private companion object {
+    companion object {
+        /** The names of what is saved. History opens with the first five, when a route sets them. */
         const val PERIOD = "period"
         const val SOURCE = "source"
-        const val PAGE = "page"
         const val FROM = "from"
         const val TO = "to"
-        const val COMPARE = "compare"
+        const val DATE = "date"
+        private const val PAGE = "page"
+        private const val COMPARE = "compare"
     }
 }

@@ -3,10 +3,12 @@ package io.github.treefinderer.weather.ui
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -62,13 +65,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import io.github.treefinderer.weather.R
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 private const val DEMO_FAILED = "The demo isn't available right now. Please try again later."
 
 /** The website's front page at phone size. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WelcomeScreen(
     ui: SignInUi,
@@ -81,46 +85,48 @@ fun WelcomeScreen(
     val page = MaterialTheme.colorScheme.background
     val card = MaterialTheme.colorScheme.surface
     TopBar(BarActions(onSignIn = onSignIn, signInEnabled = !ui.busy))
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-        Band(card) { fit ->
-            Title(WelcomeContent.TITLE, WxTheme.heroTitle)
-            Paragraph(WelcomeContent.TEXT, Modifier.padding(top = 12.dp, bottom = 24.dp).widthIn(max = 640.dp))
-            FilledAction("Get started", onGetStarted, enabled = !ui.busy)
-            Small("Opens the website.", Modifier.padding(top = 4.dp, bottom = 16.dp))
-            OutlinedAction(if (ui.openingDemo) "Loading the demo…" else "Explore a demo account", onDemo, enabled = !ui.busy)
-            if (ui.demoFailed) ErrorText(DEMO_FAILED, Modifier.padding(top = 8.dp))
-            Spacer(Modifier.height(if (fit == Fit.WIDE) 40.dp else 32.dp))
-            Picture(WelcomeContent.HERO)
-        }
-        WelcomeContent.FEATURES.forEachIndexed { i, feature ->
-            Band(if (i % 2 == 0) page else card) { fit ->
-                if (fit == Fit.WIDE) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val picture = @Composable { Box(Modifier.weight(1f)) { FeaturePicture(feature) } }
-                        if (i % 2 == 0) picture()
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { FeatureText(feature, onLink) }
-                        if (i % 2 == 1) picture()
+    CompositionLocalProvider(LocalBringIntoViewSpec provides focusAbove(0)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Band(card) { fit ->
+                Title(WelcomeContent.TITLE, WxTheme.heroTitle)
+                Paragraph(WelcomeContent.TEXT, Modifier.padding(top = 12.dp, bottom = 24.dp).widthIn(max = 640.dp))
+                FilledAction("Get started", onGetStarted, enabled = !ui.busy)
+                Small("Opens the website.", Modifier.padding(top = 4.dp, bottom = 16.dp))
+                OutlinedAction(if (ui.openingDemo) "Loading the demo…" else "Explore a demo account", onDemo, enabled = !ui.busy)
+                if (ui.demoFailed) ErrorText(DEMO_FAILED, Modifier.padding(top = 8.dp))
+                Spacer(Modifier.height(if (fit == Fit.WIDE) 40.dp else 32.dp))
+                Picture(WelcomeContent.HERO)
+            }
+            WelcomeContent.FEATURES.forEachIndexed { i, feature ->
+                Band(if (i % 2 == 0) page else card) { fit ->
+                    if (fit == Fit.WIDE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val picture = @Composable { Box(Modifier.weight(1f)) { FeaturePicture(feature) } }
+                            if (i % 2 == 0) picture()
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { FeatureText(feature, onLink) }
+                            if (i % 2 == 1) picture()
+                        }
+                    } else {
+                        FeaturePicture(feature)
+                        Spacer(Modifier.height(20.dp))
+                        FeatureText(feature, onLink)
                     }
-                } else {
-                    FeaturePicture(feature)
-                    Spacer(Modifier.height(20.dp))
-                    FeatureText(feature, onLink)
                 }
             }
-        }
-        Band(page) {
-            Title(WelcomeContent.STEPS_TITLE, WxTheme.bandTitle)
-            WelcomeContent.STEPS.forEachIndexed { i, step -> StepItem(i + 1, step) }
-        }
-        Band(card, last = true) {
-            Image(painterResource(R.drawable.ic_logo), null, Modifier.size(64.dp))
-            Spacer(Modifier.height(16.dp))
-            Title(WelcomeContent.CLOSING_TITLE, WxTheme.bandTitle)
-            Paragraph(WelcomeContent.CLOSING_TEXT, Modifier.padding(top = 8.dp, bottom = 24.dp))
-            FilledAction("Get started", onGetStarted, enabled = !ui.busy)
-            FlowRow(Modifier.padding(top = 8.dp), Arrangement.Center) {
-                TextAction("Sign in", onSignIn, enabled = !ui.busy)
-                TextAction("About", onAbout, enabled = !ui.busy)
+            Band(page) {
+                Title(WelcomeContent.STEPS_TITLE, WxTheme.bandTitle)
+                WelcomeContent.STEPS.forEachIndexed { i, step -> StepItem(i + 1, step) }
+            }
+            Band(card, last = true) {
+                Image(painterResource(R.drawable.ic_logo), null, Modifier.size(64.dp))
+                Spacer(Modifier.height(16.dp))
+                Title(WelcomeContent.CLOSING_TITLE, WxTheme.bandTitle)
+                Paragraph(WelcomeContent.CLOSING_TEXT, Modifier.padding(top = 8.dp, bottom = 24.dp))
+                FilledAction("Get started", onGetStarted, enabled = !ui.busy)
+                FlowRow(Modifier.padding(top = 8.dp), Arrangement.Center) {
+                    TextAction("Sign in", onSignIn, enabled = !ui.busy)
+                    TextAction("About", onAbout, enabled = !ui.busy)
+                }
             }
         }
     }

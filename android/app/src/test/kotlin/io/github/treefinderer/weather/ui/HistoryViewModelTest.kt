@@ -2,8 +2,10 @@ package io.github.treefinderer.weather.ui
 
 import androidx.lifecycle.SavedStateHandle
 import io.github.treefinderer.weather.FakeBackend
+import io.github.treefinderer.weather.FakeMemory
 import io.github.treefinderer.weather.FakeSections
 import io.github.treefinderer.weather.Samples
+import io.github.treefinderer.weather.calc.Activity
 import io.github.treefinderer.weather.calc.DateRange
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Loaded
@@ -36,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,6 +52,7 @@ class HistoryViewModelTest {
     private val today = LocalDate.of(2026, 12, 29)
     private val backend = FakeBackend().apply { hasSession = true }
     private val sections = FakeSections()
+    private val memory = FakeMemory()
     private val requests get() = backend.account.historyRequests
 
     @Before
@@ -59,7 +63,7 @@ class HistoryViewModelTest {
 
     private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher, testBody = body)
 
-    private fun TestScope.app() = AppViewModel(backend, SavedStateHandle(), sections) { now }.also { advanceUntilIdle() }
+    private fun TestScope.app() = AppViewModel(backend, SavedStateHandle(), sections, memory) { now }.also { advanceUntilIdle() }
 
     private fun TestScope.history(app: AppViewModel = app(), saved: SavedStateHandle = SavedStateHandle()) =
         HistoryViewModel(app, Samples.oslo.id, saved).also { advanceUntilIdle() }
@@ -178,7 +182,7 @@ class HistoryViewModelTest {
     fun `after a restart it waits for the list and restores the period, source and page`() = test {
         val saved = SavedStateHandle(mapOf("period" to "QUARTER", "source" to "OPEN_METEO", "page" to 2))
         backend.account.onCities = { delay(1_000); Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
-        val app = AppViewModel(backend, SavedStateHandle(), sections) { now }
+        val app = AppViewModel(backend, SavedStateHandle(), sections, memory) { now }
         testScheduler.advanceTimeBy(100)
         val history = history(app, saved)
         val ui = history.ui.value
@@ -577,7 +581,7 @@ class HistoryViewModelTest {
         val kept = SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) })
         backend.account.onCities = { delay(1_000); Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
         requests.clear()
-        val app = AppViewModel(backend, SavedStateHandle(), sections) { now }
+        val app = AppViewModel(backend, SavedStateHandle(), sections, memory) { now }
         testScheduler.advanceTimeBy(100)
         val ui = history(app, kept).ui.value
         assertEquals(DateRange(today.minusDays(70), today), ui.custom)
@@ -695,5 +699,199 @@ class HistoryViewModelTest {
         advanceUntilIdle()
         assertEquals(week, history.ui.value.chartDates[SectionId.AVERAGES])
         assertEquals(far, history.ui.value.chartDates[SectionId.AGREEMENT])
+    }
+
+    // --- Explore (spec 0029, phase 3) ---
+
+    private val explore get() = { history: HistoryViewModel -> history.ui.value.explore!! }
+
+    /** Always deals the first card left, which is this city's newest day. */
+    private fun TestScope.dealing(app: AppViewModel = app(), saved: SavedStateHandle = SavedStateHandle()) =
+        HistoryViewModel(app, Samples.oslo.id, saved, random = { 0.0 }).also { advanceUntilIdle() }
+
+    private fun HistoryViewModel.canPlay() = explore(this).game.run { showPlay && playEnabled }
+
+    @Test
+    fun `Explore follows the other sections, and is gone without readings`() = test {
+        val history = history()
+        assertEquals(listOf(SectionId.STORY, SectionId.GOOD_DAYS, SectionId.GAME), history.ui.value.sections.takeLast(3).map { it.id })
+        backend.account.onHistory = { Loaded.Success(emptyList()) }
+        backend.account.onWeather = { flowOf(Weather(Part.NotOffered, Part.NotOffered, Part.NotOffered, Part.NotOffered)) }
+        history.setPeriod(Period.WEEK)
+        advanceUntilIdle()
+        assertNull(history.ui.value.explore)
+        assertTrue(history.ui.value.sections.isEmpty())
+    }
+
+    @Test
+    fun `the story's week stays with a new source and starts again with a new period`() = test {
+        val history = history()
+        history.showWeek(2)
+        assertEquals(2, explore(history).story!!.week)
+        history.setSource(SourceChoice.MET_NORWAY)
+        assertEquals(2, explore(history).story!!.week)
+        history.setPeriod(Period.QUARTER)
+        advanceUntilIdle()
+        assertEquals(0, explore(history).story!!.week)
+        history.showWeek(99)
+        val last = explore(history).story!!
+        assertFalse(last.hasPrevious)
+        history.showWeek(last.week - 1)
+        assertEquals(last.week - 1, explore(history).story!!.week)
+    }
+
+    @Test
+    fun `the activity is remembered and shared, and a picked day can be shown`() = test {
+        val mild = listOf(20L, 5L, 2L).map(today::minusDays)
+        backend.account.onHistory = { Loaded.Success(Samples.mild(Samples.readings(it.from, it.to), mild.toSet())) }
+        val app = app()
+        val history = history(app)
+        val other = HistoryViewModel(app, Samples.lisbon.id, SavedStateHandle()).also { advanceUntilIdle() }
+        history.setActivity(Activity.STARS)
+        assertEquals(Activity.STARS, memory.activity)
+        assertEquals(Activity.STARS, explore(history).goodDays.activity)
+        other.shown()
+        assertEquals(Activity.STARS, explore(other).goodDays.activity)
+        assertEquals(Activity.STARS, explore(history()).goodDays.activity)
+        history.setActivity(Activity.RUN)
+        val days = explore(history).goodDays
+        assertEquals(mild, days.good.map { it.date })
+        val first = days.pick(mild.first())!!
+        history.pickGoodDay(first)
+        assertEquals(first.date, explore(history).picked!!.date)
+        val drawn = explore(history)
+        history.pickGoodDay(first)
+        assertSame("nothing is worked out again", drawn, explore(history))
+        history.showDay(SectionId.GOOD_DAYS, first.date, 0f)
+        assertEquals(WayBack(SectionId.GOOD_DAYS, first.date, 0f), history.ui.value.wayBack)
+    }
+
+    @Test
+    fun `a game uses the readings on the page and asks only for the others`() = test {
+        val history = dealing()
+        requests.clear()
+        history.play()
+        assertFalse(history.canPlay())
+        advanceUntilIdle()
+        assertEquals(listOf(lisbon), requests.map { it.cityId })
+        assertEquals("Dec 29 · Day (12pm)", explore(history).game.reading!!.time)
+        history.answer(Samples.oslo.id)
+        assertEquals("Right, it was Oslo.", explore(history).game.result)
+        assertEquals("Streak 1 · Best 1", explore(history).score)
+        assertEquals(1, memory.score!!.best)
+        repeat(10) {
+            history.nextCard()
+            history.answer(Samples.oslo.id)
+        }
+        assertEquals("Round over: 10 of 10 right.", explore(history).game.result)
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals("a refresh keeps the round", "Play again", explore(history).game.next)
+    }
+
+    @Test
+    fun `a game waits for the comparison that is still loading`() = test {
+        val history = dealing()
+        backend.account.onHistory = { delay(1_000); Loaded.Success(Samples.readings(it.from, it.to)) }
+        requests.clear()
+        history.setComparison(lisbon)
+        history.play()
+        testScheduler.advanceTimeBy(500)
+        assertFalse(history.canPlay())
+        advanceUntilIdle()
+        assertEquals("one request serves both", listOf(lisbon), requests.map { it.cityId })
+        assertNotNull(explore(history).game.reading)
+    }
+
+    @Test
+    fun `cities with the same name are told apart everywhere in Explore`() = test {
+        val twin = Samples.lisbon.copy(name = "Oslo")
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.map { if (it.city.id == lisbon) it.copy(city = twin) else it })) }
+        val history = dealing()
+        history.play()
+        advanceUntilIdle()
+        val names = explore(history).game.answers.map { it.city.name }
+        assertEquals(2, names.toSet().size)
+        assertTrue(names.toString(), names.all { it.startsWith("Oslo") && it != "Oslo" })
+        assertTrue(explore(history).story!!.story.text, names.first() in explore(history).story!!.story.text)
+        assertTrue((explore(history).goodDays.sentence ?: names.first()).contains(names.first()))
+    }
+
+    @Test
+    fun `a new period while the game loads never leaves it loading`() = test {
+        val history = dealing()
+        backend.account.onHistory = { if (it.cityId == lisbon) delay(60_000); Loaded.Success(Samples.readings(it.from, it.to)) }
+        history.play()
+        testScheduler.advanceTimeBy(100)
+        assertFalse(history.canPlay())
+        history.setPeriod(Period.WEEK)
+        testScheduler.advanceTimeBy(100)
+        assertTrue(history.canPlay())
+        advanceUntilIdle()
+        assertTrue("the late reply doesn't deal", history.canPlay())
+        backend.account.onHistory = { Loaded.Success(Samples.readings(it.from, it.to)) }
+        history.play()
+        advanceUntilIdle()
+        assertNotNull(explore(history).game.reading)
+    }
+
+    @Test
+    fun `a session that ends while the game loads signs out and leaves no game`() = test {
+        val app = app()
+        val history = dealing(app)
+        backend.account.onHistory = { Loaded.SessionEnded }
+        history.play()
+        advanceUntilIdle()
+        assertFalse(app.session.value is Session.Open)
+        assertNull(history.ui.value.explore)
+        history.play()
+        assertNull(history.ui.value.explore)
+    }
+
+    /** The demo has the same city ids as its owner's account. */
+    @Test
+    fun `a round doesn't outlive signing out, or entering or leaving the demo`() = test {
+        val app = app()
+        fun playing(): HistoryViewModel = dealing(app).also {
+            it.play()
+            advanceUntilIdle()
+            assertNotNull(explore(it).game.reading)
+        }
+        fun assertGone(old: HistoryViewModel) {
+            advanceUntilIdle()
+            old.shown()
+            old.nextCard()
+            assertNull(old.ui.value.explore)
+        }
+        val account = playing()
+        app.signOut()
+        assertGone(account)
+        app.openDemo()
+        advanceUntilIdle()
+        val fresh = dealing(app)
+        assertTrue("the demo starts before Play", fresh.canPlay())
+        assertGone(account)
+        val demo = playing()
+        app.exitDemo()
+        assertGone(demo)
+    }
+
+    @Test
+    fun `an answer in another city opens on its day, with the same period and source`() = test {
+        val app = app()
+        val date = today.minusDays(40)
+        val saved = SavedStateHandle(mapOf("period" to "QUARTER", "source" to "MET_NORWAY", "date" to date.toString()))
+        val history = HistoryViewModel(app, lisbon, saved)
+        advanceUntilIdle()
+        val ui = history.ui.value
+        assertEquals(listOf(Period.QUARTER, SourceChoice.MET_NORWAY, null), listOf(ui.period, ui.source, ui.comparisonId))
+        assertEquals(date, ui.marked)
+        assertTrue(date in ui.openDates && ui.goToMarked)
+        assertNull("Back leaves", ui.wayBack)
+        assertNull("only once", saved.get<String>("date"))
+        history.wentToMarked()
+        history.refresh()
+        advanceUntilIdle()
+        assertFalse(history.ui.value.goToMarked)
     }
 }

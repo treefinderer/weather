@@ -131,3 +131,30 @@ After phase 1's check. Install the new APK over the old one.
 - Tapping a day under "Days over 3°C" (or 5.4°F) opens that row, and "Back to …" returns.
 - Turning the phone keeps the range and the comparison.
 - With TalkBack, the new controls can be used.
+
+## Phase 3: story, good days and the game
+
+**Result: PASS**, and the owner's phone check is confirmed.
+
+- Date: 2026-12-30. App code tested: `eb8f0fe` (the later `f40c06f` changes only `CLAUDE.md`). Emulators, Android 17 and 8.0; live demo, fakes and mocks only.
+- `tests/run.sh`: `RESULT: PASS 4367/4367`. Unit 165/165, lint 0 errors and 6 warnings, connected 55/55 on each Android version.
+- APK sha256 `0dbdf4197a8df2eb46256a7c820b305fbeadf84faab11021c3ebe663655304af`; installs over phase 2's final build without uninstalling on both.
+- Criterion 7, live demo (Gold Coast, 90 days, MET Norway) beside the website: the three weekly stories and the "not enough readings" week match; good days match date for date (washing line 7, starry night 12, run 0). A full 10-card round ends in "Round over: 4 of 10 right"; activity and best score are still there after a force stop.
+- Game: a double tap on an answer and on Next counts once. The round survives Refresh, app switch, rotation and a change of compared city; a new source deals again; a new period goes back to Play. Offline, Play says why and works once back online. Another city's table opened twice, then system Back, returns to the round each time and then to the cities. Leaving the demo drops the round and keeps the best score.
+- Good days: tap and drag on the strip pick the nearest good day; a vertical swipe from the strip scrolls the page; Left, Right, Home, End and Enter work on the arrows. With no good day there are no arrows; with no readings, only the message.
+- Story and the 365-day strip lay out correctly in landscape.
+- Android 8.0: keyboard reaches story, activities, arrows, game and Welcome with nothing focused under the navigation bar; Back from another city's table returns focus to its button; the three sections are readable at 2x text.
+- Phase 2 again: TalkBack jump from Source agreement (6 gap days, land, "Back to Source agreement", Back), Jump to with TalkBack, and the place is kept after About, rotation and app switch.
+- No new tests added: no gap found that the suites should cover.
+- No new phase 3 defects. Low, cosmetic, known: the game row is spoken "Which city was it?. Guess ...".
+- Low, not phase 3: on Android 8.0 the Welcome page has one Tab stop with no visible focus (the whole window) between "About" and the top "Sign in".
+- Not verified: TalkBack on the three new sections (the developer's pass), a 365-day strip with good days in it, a real phone.
+
+### Owner's phone check, phase 3: confirmed 2026-12-31
+
+The owner checked the build that has phases 3 and 4 together, answered "Both work, merge", and did not report on each item separately.
+
+1. Demo, any city: read "Week in a story" and step back a week; "Show ... in the table" opens that day.
+2. Good days: drag along the squares while the page scrolls; pick an activity.
+3. Play a whole round; open a city's table from a card and press Back.
+4. Close the app fully and open it: activity and best score are the same.

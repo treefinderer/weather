@@ -73,6 +73,9 @@ object Format {
     /** "Oct 24", in English whatever the phone's language. */
     fun day(date: LocalDate): String = dayFormat.format(date)
 
+    /** "Oct 24", or "Oct 24, 2026" [withYear], which lists over two calendar years need. */
+    fun day(date: LocalDate, withYear: Boolean): String = if (withYear) fullDay(date) else day(date)
+
     /** "Oct 24, 2026". */
     fun fullDay(date: LocalDate): String = fullDayFormat.format(date)
 

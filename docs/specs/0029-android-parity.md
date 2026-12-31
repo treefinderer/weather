@@ -148,6 +148,8 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 - **Phone:** the chosen activity, streak and best score are stored on the phone only. The website keeps its own in the browser, so the two scores don't match. A round survives rotation, but not closing the app.
 - **Good days strip:** 365 days can't each be a 48dp target. The brief decides how to reach a good day by touch and TalkBack.
 - **Demo:** all three work, as on the website.
+- **Sign-out:** the activity, streak and best score stay, and every account and the demo share them, as in the website's browser storage.
+- **Differences from the website:** a period or city opened again asks for the other cities' readings on the next Play, because the app keeps no earlier periods. A session that has ended returns to Sign in, instead of leaving cities out. Until phase 5 the Good days strip has no dates that only have a satellite picture.
 
 ## Phase 4: cities and account (large, first writes)
 

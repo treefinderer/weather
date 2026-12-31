@@ -68,12 +68,22 @@ sealed interface Place {
     /** The table row that a button opened. */
     data object MarkedRow : Place
 
-    /** The button of a day with a large gap. */
-    data class GapDay(val date: LocalDate) : Place
+    /** A button in [section] that shows [date] in the table. */
+    data class DayButton(val section: SectionId, val date: LocalDate) : Place
+
+    /** That button in Good days, whichever day is picked. */
+    data object GoodDayButton : Place
+
+    /** The game's card, and what it says after an answer or instead of a card. */
+    data object GameCard : Place
+    data object GameResult : Place
 
     companion object {
         /** Where Jump to goes, down the page. */
         val ALL = listOf(Period) + SectionId.entries.map(::OfSection) + Readings
+
+        /** The button in [section] that shows [date], or that did. */
+        fun dayButton(section: SectionId, date: LocalDate): Place = if (section == SectionId.GOOD_DAYS) GoodDayButton else DayButton(section, date)
     }
 }
 
@@ -101,6 +111,9 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
 
     /** How far [place] is under the bar now. */
     fun above(place: Place): Float = scrollFor(place, 0f)?.let { (it - scroll.value).toFloat() } ?: gap
+
+    /** How far the page is scrolled. */
+    val scrolled: Int get() = scroll.value
 
     /** [above], or as near to it as keeps all of [place] on the screen, which can have been turned since. */
     private fun onScreen(place: Place, above: Float): Float =
@@ -141,13 +154,21 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
     /**
      * Scrolls [place] to [above] under the bar, then focuses it, for the eye and for the reader. In one step with a reader:
      * TalkBack answers a moving page with a scroll of its own, which would end this one before anything has focus.
+     * Where [place] is gone, it goes to [orElse].
      */
-    suspend fun goTo(place: Place, above: Float = gap) {
+    suspend fun goTo(place: Place, above: Float = gap, orElse: Place? = null) {
         settle()
+        if (orElse != null && coordinates[place]?.isAttached != true) return goTo(orElse)
         scroll.animateScrollTo(scrollFor(place, onScreen(place, above)) ?: return, if (animated && !view.context.hasScreenReader) tween(250) else snap())
         // What opened or was drawn on the way can have moved it.
         scrollFor(place, onScreen(place, above))?.let { scroll.scrollTo(it) }
         focusNow(place)
+    }
+
+    /** Focuses [place], which was just added or changed, and scrolls only as far as it takes to have it on the screen. */
+    suspend fun follow(place: Place) {
+        settle()
+        goTo(place, above(place).coerceAtLeast(gap))
     }
 
     /** Focuses [place], which was just added, where it is. */
