@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.util.SparseArray
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.compose.runtime.State
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,8 +15,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -26,9 +27,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -353,8 +354,24 @@ class AccountAppTest {
         assertEquals("•".repeat(10), field("Password").typed())
         compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick()
         assertEquals("Abcdefghi1", field("Password").typed())
+        // Recent apps would keep a picture of it.
+        assertTrue("the screen is private", isPrivate())
+        compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick()
+        compose.onAllNodes(hasContentDescription("Hide password"))[0].performScrollTo().performClick()
+        assertTrue("the other one still shows", isPrivate())
         described("Hide password").performClick()
         assertEquals("•".repeat(10), field("Password").typed())
+        assertFalse(isPrivate())
+        compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick()
+        described("Back").performClick()
+        compose.waitForIdle()
+        assertFalse("only that screen", isPrivate())
+    }
+
+    private fun isPrivate(): Boolean {
+        var on = false
+        activity.onActivity { on = it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
+        return on
     }
 
     @Test

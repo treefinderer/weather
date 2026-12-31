@@ -1,5 +1,7 @@
 package io.github.treefinderer.weather.ui
 
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -175,23 +178,38 @@ private fun NewPasswords(
     label: String, confirmLabel: String, password: String, onPassword: (String) -> Unit, confirm: String, onConfirm: (String) -> Unit,
     locked: Boolean, focus: FocusManager, onDone: () -> Unit,
 ) {
-    PasswordField(label, password, onPassword, locked, HINT, ImeAction.Next, next(focus))
+    // They start hidden, also after a rotation.
+    var shown by remember { mutableStateOf(emptySet<String>()) }
+    fun onShow(name: String) { shown = if (name in shown) shown - name else shown + name }
+    if (shown.isNotEmpty()) PrivateScreen()
+    PasswordField(label, password, onPassword, label in shown, { onShow(label) }, locked, HINT, ImeAction.Next, next(focus))
     // At a large text size the raised label takes two lines.
     Spacer(Modifier.height(with(LocalDensity.current) { 12.sp.toDp() }))
-    PasswordField(confirmLabel, confirm, onConfirm, locked, null, ImeAction.Done, KeyboardActions(onDone = { onDone() }))
+    PasswordField(confirmLabel, confirm, onConfirm, confirmLabel in shown, { onShow(confirmLabel) }, locked, null, ImeAction.Done, KeyboardActions(onDone = { onDone() }))
 }
 
-/** A new password, which can be shown. It starts hidden, also after a rotation. */
+/** While this is on the screen, Android keeps it out of recent apps, screenshots and recordings. */
 @Composable
-private fun PasswordField(label: String, value: String, onChange: (String) -> Unit, locked: Boolean, hint: String?, action: ImeAction, actions: KeyboardActions) {
-    var shown by remember { mutableStateOf(false) }
+private fun PrivateScreen() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+}
+
+/** A new password, which can be shown. */
+@Composable
+private fun PasswordField(
+    label: String, value: String, onChange: (String) -> Unit, shown: Boolean, onShow: () -> Unit, locked: Boolean, hint: String?, action: ImeAction, actions: KeyboardActions,
+) {
     Field(
         label, value, onChange, type = ContentType.NewPassword, locked = locked, hint = hint,
         keyboard = passwordKeyboard(action), actions = actions,
         transformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         trailing = {
             val icon = if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility
-            BarIcon(icon, if (shown) "Hide password" else "Show password", { shown = !shown })
+            BarIcon(icon, if (shown) "Hide password" else "Show password", onShow)
         },
     )
 }
