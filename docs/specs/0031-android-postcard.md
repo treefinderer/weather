@@ -22,7 +22,7 @@ In the app's History, the user turns the day shown under Satellite pictures into
 - Everything 0030 leaves out, except the Android app itself.
 - A new library, font file or permission, and any change to the website, `supabase/` or the workflows.
 - Any request other than loading the picture as the app already does.
-- Writing straight to the phone's gallery (see the open question).
+- Writing straight to the phone's gallery (see the owner decision).
 
 ## Behaviour
 
@@ -107,8 +107,6 @@ In the app's History, the user turns the day shown under Satellite pictures into
 11. **Access:** on Android 17, 12 and 8.0, a postcard is made, saved and shared in the demo. Everything works by keyboard and TalkBack, and at 320dp with 200% font nothing is cut off. Back returns to the same place in History.
 12. **Owner's phone check, before the merge:** the owner makes a postcard, saves it, finds it, shares it to one app, and finds it matches the website's apart from the font. The result is recorded in `docs/qa/0031-android-postcard.md`.
 
-## Open question for the owner
+## Owner decision
 
-**Where should "Save image" put the postcard?**
-- **A, recommended:** Android's file screen, where you choose the folder each time. It is the same on every Android version.
-- **B:** straight into the gallery on Android 10 and later, with one tap and no permission, and the file screen only on Android 8 and 9. It is quicker, but gives two ways to build and test.
+**Where "Save image" puts the postcard (owner, 2026-12-31):** Android's file screen, on every version. The user chooses the folder each time. Saving straight into the gallery was the alternative and is out.
