@@ -33,6 +33,7 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -246,6 +247,25 @@ class WeatherAppTest {
         assertEquals(6, compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image)).fetchSemanticsNodes().size)
         (listOf(WelcomeContent.TITLE, WelcomeContent.STEPS_TITLE, WelcomeContent.CLOSING_TITLE) + WelcomeContent.FEATURES.map { it.title })
             .forEach { compose.onNode(hasText(it) and isHeading()).assertExists() }
+    }
+
+    @Test
+    fun onAPhoneEachWelcomePictureIsUnderItsText() {
+        start(signedIn = false)
+        val tops = compose.onNode(hasScrollAction()).fetchSemanticsNode().let { page ->
+            fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
+            // In the order a screen reader goes through them.
+            all(page).flatMap { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { text -> text.text } }
+        }
+        val shown = WelcomeContent.FEATURES.filter { it.shot != null }
+        assertEquals(5, shown.size)
+        shown.forEach { feature ->
+            val order = listOf(feature.eyebrow, feature.title, feature.text, feature.shot!!.alt)
+            assertEquals(order, tops.filter { it in order })
+            val picture = compose.onNodeWithContentDescription(feature.shot.alt).getUnclippedBoundsInRoot()
+            val words = compose.onNode(hasText(feature.text)).getUnclippedBoundsInRoot()
+            assertTrue(feature.title, picture.top >= words.bottom + 20.dp)
+        }
     }
 
     @Test

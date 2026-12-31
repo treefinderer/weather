@@ -292,7 +292,7 @@ The website's front page at phone width, in native parts. One vertical scroll.
 
 - **Top bar:** logo and "Weather Insights" left, text button "Sign in" right, always visible. In Stacked, the wordmark hides as in 0013.
 - **Hero,** on `surface`, centred: "Weather, remembered." (40 / 44sp, 700, may wrap), the website's sentence (`bodyLarge`, muted), filled "Get started" with "Opens the website." under it (`bodySmall`, muted), outlined "Explore a demo account", then the hero picture. A demo error shows under its button.
-- **Feature sections,** alternating `background` and `surface` bands, 40dp above and below: picture, 20dp, eyebrow (`labelLarge`, `primary`), title (26 / 32sp, 700), text (`bodyLarge`, muted), credit links where the website has them, badge. All centred, as on the website.
+- **Feature sections,** alternating `background` and `surface` bands, 40dp above and below: eyebrow (`labelLarge`, `primary`), title (26 / 32sp, 700), text (`bodyLarge`, muted), credit links where the website has them, badge, 20dp, picture. On narrow screens both the app and the website put the text above the picture (owner, 2026-12-31). All centred, as on the website.
 - **Pictures:** full content width at their own shape (hero 15:8, others 4:3), 18dp corners, 1dp `outlineVariant` edge in dark. They keep their colours in dark mode. TalkBack reads the website's alt text; the webcam drawing is silent.
 - **Badge:** "On the website for now", `bodySmall` 500, `onSurface` on `surfaceVariant`, fully round. The Email section shows this one badge until phase 6, then the website's.
 - **How it works** has the website's three numbered steps, one under another. **Closing:** logo, title, text, filled "Get started", text buttons "Sign in" and "About".

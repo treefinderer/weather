@@ -125,7 +125,7 @@ Spec 0019 changes only the emails.
 
 Owner, 2026-12-30: "i don't like the front page of app. it only shows login window. Make it look similar to web app with the screenshots"
 
-- **The app opens on Welcome when signed out,** not on Sign in. Wording, order and pictures are those of `screen-landing` in `index.html`: hero, the six feature sections, "How it works" and the closing section.
+- **The app opens on Welcome when signed out,** not on Sign in. Wording, order and pictures are those of `screen-landing` in `index.html`: hero, the six feature sections, "How it works" and the closing section. On narrow screens both the app and the website put each section's text above its picture (owner, 2026-12-31).
 - **Pictures** are the website's own files, `assets/shots/` and `assets/feature-webcam.svg`, packed into the app by the build from that folder, so there is one copy in the repo. They load without a connection. The website files don't change. The exception is the webcam drawing: Android can't draw SVG, so `res/drawable/feature_webcam.xml` is a converted copy, and a unit test fails when the SVG changes until the copy is reviewed.
 - **Honest about what the app has:** a section whose feature isn't in the app yet carries the badge "On the website for now". Each phase removes its badges: phase 4 Your cities, phase 5 From above and Live view, phase 6 Email.
 - **Buttons:** "Get started" opens the website until phase 4, with "Opens the website." under it. "Explore a demo account" opens the demo. "Sign in" opens the Sign in screen, which keeps its form and loses the demo button.
