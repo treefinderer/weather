@@ -72,3 +72,52 @@ Versions one and phase 1 are checked together. Install the new APK over the old 
 - [ ] Still signed in after force-closing the app.
 - [ ] Each screen is usable with TalkBack.
 - [ ] Sign out works.
+
+## Phase 2: ranges and comparing
+
+**Result: FAIL.** One TalkBack defect: a large-gap day on another table page can leave TalkBack on the wrong row (spec, "Jump to a date"). Everything else checked passes.
+
+- Date: 2026-12-30. Commit tested: `d2fd367`, plus the UI test committed with this section.
+- Devices: emulators, Android 17 (1080x2400) and Android 8.0. Live demo, fakes and mocks only; no account, nothing made up sent to the live project.
+- `tests/run.sh`: `RESULT: PASS 4242/4242` (17s, within its budget).
+- `testDebugUnitTest lintDebug assembleDebug --rerun-tasks`: BUILD SUCCESSFUL, unit 133/133, lint 0 errors and 6 warnings.
+- `connectedDebugAndroidTest`: 43/43 on each, and 44/44 on each with the added test (criterion 6 in demo mode, in °F). A first Android 8.0 run ran 0 tests because an older install was in the way, and Gradle still said BUILD SUCCESSFUL: check the counts.
+- APK sha256: `5cd3ebcacc5de44de2cac56575375762c0792dcffe318dc3ffa14a53ed379403` (debug). Installs over phase 1's final build without uninstalling on both.
+
+### Checked
+
+- **Criterion 6, live demo beside the website** (Dallas compared with Gold Coast, Nov 1 to Dec 28): tiles, Difference, row key numbers, source agreement and its 9 days, daylight, and the Dec 28 and Nov 3 table rows match. Nov 3 opens and is marked on page 2; "Back to Source agreement" returns to the same place. The app's demo has no unit switch, so °F was checked with fake data ("Lisbon 5.1°F warmer").
+- **UV and pollen while comparing:** both cities' UV lines, legend and chart sentence.
+- **Rotation** with a custom range and comparison: both stay, and portrait shows the same place again.
+- **Ending a comparison** ("None"): Difference and the second city go; TalkBack stays on "Compare with".
+- **Offline while comparing:** Refresh keeps the data with the message and Try again; choosing another city says "Couldn't load Kyiv's readings." (the Difference tile reads "No shared readings in this period", as the website does); Refresh recovers once online.
+- **TalkBack, Android 17:** the Difference tile and compared charts speak both cities; "Show all 12" leaves focus on the day that took its place; after OK in the date picker focus returns to the date field; "Back to Source agreement" returns focus to the day's button.
+- **Keyboard, Android 8.0:** custom range (picker too), Apply, Compare with, a gap day, the marked row and "Back to" all work. TalkBack is not installed on that emulator.
+- **Phase 1 again:** Welcome read in the same 49 steps; Jump to lands on Air quality, Period and source and Daily readings; History keeps its place after About and rotation.
+
+### Defects
+
+1. **Medium. TalkBack lands on the wrong row.** With the table on page 1, activating a large-gap day that is near the end of page 2 (so it can't scroll to the top) turns the page, opens and marks the row, but TalkBack focus goes to the first visible row. 5 of 5 tries (Nov 3, four times, and Nov 1: "Nov 9" was read instead). With the table already on page 2, or a row that can reach the top (Nov 13), it lands correctly. The UI test passes because it runs without TalkBack.
+   Steps: Android 17, TalkBack on, demo, Dallas, Custom range from Nov 1, open Source agreement, double-tap "Nov 3, 3.8°C".
+2. **Low. "Back to …" is last in TalkBack's order.** From the marked row it takes a swipe through the rest of the page (14 from Nov 3, about 27 Tab presses on a 28-day page). Touching the button at the bottom of the screen, or system Back, is quick.
+3. **Low, as in phase 1.** Android 8.0 with a keyboard: a focused gap button at the bottom of the screen sits behind the navigation bar, also after "Back to Source agreement".
+
+Cosmetic: large-gap diamonds on neighbouring dates overlap and look like a row of arrowheads.
+
+### Not verified
+
+- TalkBack on Android 8.0; Android 9 to 16; Android 17 with three-button navigation; a physical phone or keyboard.
+- Signed in with a real account, including comparing its cities.
+- "Show all" and °F against real data (the demo has at most 10 large-gap days).
+- Pollen while comparing (no counts in December).
+
+## Owner's phone check, phase 2: PENDING
+
+After phase 1's check. Install the new APK over the old one.
+
+- [ ] It updates without uninstalling, and you are still signed in.
+- [ ] A custom range shows the same numbers as the website.
+- [ ] Comparing two of your cities shows the same Difference as the website.
+- [ ] Tapping a day under "Days over 3°C" (or 5.4°F) opens that row, and "Back to …" returns.
+- [ ] Turning the phone keeps the range and the comparison.
+- [ ] With TalkBack, the new controls can be used.

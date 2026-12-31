@@ -916,6 +916,34 @@ class WeatherAppTest {
         text("Daily readings").assertExists()
     }
 
+    /** Spec 0029, criterion 6, as a demo visitor meets it, with the account in °F. */
+    @Test
+    fun theDemoRunsACustomRangeAComparisonAndALargeGapDay() {
+        withGapsAndWarmLisbon()
+        backend.demo.onHistory = backend.account.onHistory
+        backend.demo.onCities = { Loaded.Success(CityList(TemperatureUnit.F, Samples.cities)) }
+        start(signedIn = false)
+        button("Explore a demo account").performScrollTo().performClick()
+        openOslo()
+        choosePeriod("Custom range")
+        compose.onNodeWithContentDescription("From, Nov 30, 2026").performScrollTo().performClick()
+        pickDate(LocalDate.of(2026, 10, 1))
+        button("Apply").performScrollTo().performClick()
+        text("Days 1–31 of 90").assertExists()
+        compare("Lisbon, Portugal")
+        described("Difference, Lisbon 5.1°F warmer").performScrollTo().assertIsDisplayed()
+        row("Source agreement").performScrollTo().performClick()
+        button("Show all 12").performScrollTo().performClick()
+        compose.onNode(hasContentDescription("${Format.day(far)}, 9.0°F") and hasClickAction()).performScrollTo().performClick()
+        compose.waitForIdle()
+        text("Days 32–62 of 90").assertExists()
+        assertEquals("Expanded", tableRow(far).assertIsDisplayed().assertIsFocused().state())
+        button("Back to Source agreement").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription("${Format.day(far)}, 9.0°F") and hasClickAction()).assertIsDisplayed().assertIsFocused()
+        assertTrue(backend.account.historyRequests.isEmpty())
+    }
+
     @Test
     fun oneCityHasNothingToCompareWith() {
         backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.take(1))) }
