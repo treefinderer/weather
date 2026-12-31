@@ -7121,6 +7121,82 @@
       await settle();
       return { requests: sbCalls("auth.resend").length, message: says("signin-msg") };
     });
+
+    // Phase 5 of spec 0029: the card's picture, the viewer's steps, and the webcam.
+    const P5 = FIX.phase5;
+    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const loaded = () => wait(60);   // what the page draws, and each picture's load or error event
+    const serve = async server => {
+      const gone = P5.cities.flatMap(c => c.unsigned), broken = P5.cities.flatMap(c => c.broken);
+      const newest = c => c.pictures[c.pictures.length - 1];
+      await load("C", []);
+      sb.replies["user_cities.select"] = { data: P5.cities.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: Object.assign(rowOf(c), c.webcam) })), error: null };
+      const city = chain => P5.cities.find(c => c.id === ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id")[1]);
+      sb.replies["cities.select"] = chain => ({ data: rowOf(city(chain)), error: null });
+      const within = field => chain => pages(city(chain)[field].filter(r => r.local_date >= ops(chain, "gte")[0][1] && r.local_date <= ops(chain, "lte")[0][1]))(chain);
+      sb.replies["readings.select"] = within("readings");
+      sb.replies["air_quality.select"] = within("air");
+      ["sea_temperature", "daily_precip", "daily_sunshine"].forEach(table => { sb.replies[table + ".select"] = { data: [], error: null }; });
+      sb.replies["latest_pictures.select"] = server === "no list" ? replyOf("offline")
+        : { data: P5.cities.filter(newest).map(c => Object.assign({ city_id: c.id }, newest(c))), error: null };
+      sb.replies["city_pictures.select"] = server === "no list" ? replyOf("offline") : within("pictures");
+      sb.replies["storage.createSignedUrls"] = paths => (server === "no urls" ? replyOf("offline") : { data: paths.map(path =>
+        gone.includes(path) ? { path, signedUrl: null, error: "not found" } : { path, signedUrl: (broken.includes(path) ? "data:image/jpeg;base64,AAAA" : PIXEL) + "#" + path, error: null }), error: null });
+      await loadPage(1280);
+      await loaded();
+      chart.made = [];
+    };
+    const frameOf = root => {
+      const img = root.querySelector("img.pic-img:not([hidden])"), mark = root.querySelector(".pic-marker:not([hidden])");
+      const percent = side => Number(parseFloat(mark.style[side]).toFixed(3));
+      return { picture: img ? img.src.split("#")[1] : "", alt: img ? img.alt : "", message: text(root, ".pic-empty-text"), marker: mark ? [percent("left"), percent("top")] : null };
+    };
+    const pictureCard = c => {
+      const li = doc.querySelector('button[data-history="' + c.id + '"]').closest(".city-card"), caption = li.querySelector(".pic-caption"), cam = li.querySelector(".webcam");
+      const button = cam && cam.querySelector("button");
+      return Object.assign({ city: c.id }, frameOf(li), { caption: caption.hidden ? "" : caption.textContent,
+        webcam: !cam ? null : { none: text(cam, ".webcam-none"), button: button ? button.textContent : "", spoken: button ? button.getAttribute("aria-label") : "",
+          credit: text(cam, ".webcam-credit"), links: [...cam.querySelectorAll("a")].map(a => [a.textContent, a.getAttribute("href")]) } });
+    };
+    const viewerStep = () => {
+      const temp = liveCharts().find(x => x.canvas.id === "history-temp-chart"), sets = temp.config.data.datasets;
+      // The selected point is the one that is drawn larger.
+      const point = sets.flatMap((d, n) => temp.config.data.labels.map((x, i) => [n, i])).find(([n, i]) => sets[n].pointRadius({ type: "data", datasetIndex: n, dataIndex: i }) === 6);
+      const cell = doc.querySelector("#history-table td.is-pick");
+      return Object.assign({ label: says("history-pic-label") }, frameOf($("history-pic-frame")), { caption: says("history-pic-caption"), point,
+        cells: [cell.closest("tr").dataset.date, cell.dataset.slot], older: !$("history-pic-older").disabled, newer: !$("history-pic-newer").disabled });
+    };
+    const viewerOf = async want => {
+      await open(want.city, want.period, want.source);
+      await loaded();
+      const dates = $("history-content").hidden ? [] : [...doc.querySelectorAll("#history-table tbody tr")].map(tr => tr.dataset.date);
+      const start = says("history-pic-label"), list = [];
+      if (dates.length) {
+        while (!$("history-pic-older").disabled) {
+          $("history-pic-older").click();
+          // A picture that doesn't load says so in the frame, also after it has left it.
+          await loaded();
+        }
+        for (;;) {
+          await loaded();
+          list.push(viewerStep());
+          if ($("history-pic-newer").disabled) break;
+          $("history-pic-newer").click();
+        }
+      }
+      return { dates, opens: list.findIndex(x => x.label === start), steps: list };
+    };
+    for (const server of P5.cards.map(x => x.server)) {
+      await serve(server);
+      same("cards with pictures, " + server, P5.cities.map(pictureCard), P5.cards.find(x => x.server === server).cities);
+      for (const want of P5.histories.filter(x => x.server === server)) {
+        const got = await viewerOf(want), name = ["viewer", want.city, want.period, want.source, server].join(" ") + ": ";
+        eq(name + "dates", got.dates.join(), want.dates.join());
+        eq(name + "opens on", got.opens, want.opens);
+        eq(name + "steps", got.steps.length, want.steps.length);
+        got.steps.forEach((step, i) => matches(name + "step " + (i + 1), step, want.steps[i]));
+      }
+    }
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],

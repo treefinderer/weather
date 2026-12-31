@@ -105,7 +105,8 @@ class CalculationTest {
         assertEquals(List(4) { NONE to null }, shown.tiles.map { it.value to it.caption })
         assertTrue(shown.sections.isEmpty())
         assertTrue("air rows can still come", shown.waiting)
-        assertFalse(content(week, emptyList(), Weather(air = Part.Failed)).waiting)
+        assertTrue("and so can pictures", content(week, emptyList(), Weather(air = Part.Failed)).waiting)
+        assertFalse(content(week, emptyList(), Weather(air = Part.Failed, pictures = Part.Failed)).waiting)
     }
 
     @Test
@@ -168,8 +169,8 @@ class CalculationTest {
     @Test
     fun `sections come in the brief's order`() {
         val shown = content(week, weather = Samples.weather(week.from, week.to))
-        // Averages, for longer periods, source agreement and Explore are apart from the others.
-        val apart = setOf(SectionId.AVERAGES, SectionId.AGREEMENT, SectionId.STORY, SectionId.GOOD_DAYS, SectionId.GAME)
+        // The picture viewer, averages, for longer periods, source agreement and Explore are apart from the others.
+        val apart = setOf(SectionId.PICTURES, SectionId.AVERAGES, SectionId.AGREEMENT, SectionId.STORY, SectionId.GOOD_DAYS, SectionId.GAME)
         assertEquals(SectionId.entries - apart, shown.sections.map { it.id })
         assertEquals(SectionId.entries.sortedBy { it.group }, SectionId.entries.toList())
     }

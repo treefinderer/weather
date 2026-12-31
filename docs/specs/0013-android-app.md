@@ -74,7 +74,7 @@ The owner can open a native Android app, sign in or explore the demo, and see th
 - A late reply for an earlier city, period or source is ignored.
 
 ### Freshness, credits and access
-- Cities and History each have a Refresh action. Returning to the app after more than an hour also reloads. A failed refresh keeps the data on screen and shows the error.
+- Cities and History each have a Refresh action. Returning to the app after more than an hour (50 minutes since phase 5 of 0029) also reloads. A failed refresh keeps the data on screen and shows the error.
 - **Credits** (About, reachable from Sign in, Your cities and History): "Weather data from Open-Meteo and MET Norway. Weather Insights records past readings; it doesn't forecast.", with links to both services and to CC BY 4.0, and the note "Average is calculated by this app." Later slices add their own credits.
 - Light and dark follow the system. At 320dp width, in landscape and at 200% font size, nothing is clipped and no screen scrolls sideways. Touch targets are at least 48dp.
 - TalkBack names every control, announces errors, and reads the chart as the website's summary sentence. A hardware keyboard reaches every control. Screens and typed email survive rotation; the password is never stored or logged.

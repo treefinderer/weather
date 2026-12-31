@@ -2,6 +2,7 @@ package io.github.treefinderer.weather.data
 
 import android.content.Context
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.SessionManager
@@ -20,6 +21,9 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.request.SelectRequestBuilder
+import io.github.jan.supabase.storage.Storage
+import io.github.jan.supabase.storage.resumable.MemoryResumableCache
+import io.github.jan.supabase.storage.storage
 import io.github.treefinderer.weather.calc.AccountText
 import io.github.treefinderer.weather.calc.CityText
 import io.github.treefinderer.weather.calc.emailProblem
@@ -31,6 +35,8 @@ import io.github.treefinderer.weather.model.CityWithLatest
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
+import io.github.treefinderer.weather.model.Picture
+import io.github.treefinderer.weather.model.Pictures
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
 import io.ktor.client.engine.HttpClientEngine
@@ -54,9 +60,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.time.Instant
 import java.time.LocalDate
@@ -73,6 +82,13 @@ private const val AIR_COLUMNS = "local_date, slot, european_aqi, pm2_5_ugm3, uv_
 private const val SEA_COLUMNS = "local_date, slot, sea_surface_temperature_c"
 private const val PRECIPITATION_COLUMNS = "local_date, precip_mm, snow_cm"
 private const val SUNSHINE_COLUMNS = "local_date, sunshine_s"
+private const val PICTURE_COLUMNS = "local_date, slot, layer, bbox, storage_path"
+private const val CITY_COLUMNS = "id, name, admin1, country, lat, lon, timezone"
+private const val WEBCAM_COLUMNS = "webcam_id, webcam_title, webcam_page_url, webcam_player_url, webcam_status"
+
+/** The private bucket with the pictures' files, and how many seconds the address of one works. */
+private const val PICTURE_BUCKET = "city-pictures"
+private const val PICTURE_SECONDS = 3600
 
 /** PostgREST's and Postgres's codes for a table that isn't there. */
 private val MISSING_TABLE = setOf("PGRST205", "42P01")
@@ -91,8 +107,11 @@ private val SESSION_JSON = Json { ignoreUnknownKeys = true }
 /** A session this close to its end is refreshed before it is used. */
 private const val REFRESH_SECONDS_BEFORE_END = 60L
 
-fun createBackend(context: Context): Backend =
-    SupabaseBackend(OkHttp.create(), SessionStore.inPreferences(context.applicationContext), writeEngine = writeEngine())
+fun createBackend(context: Context): Backend {
+    val engine = OkHttp.create()
+    val pictures = CachedPictures(context.applicationContext, engine)
+    return SupabaseBackend(engine, SessionStore.inPreferences(context.applicationContext), writeEngine = writeEngine(), pictures = pictures)
+}
 
 /**
  * supabase-kt with its background session handling turned off. Left on, it reads and refreshes the session by itself,
@@ -106,6 +125,7 @@ internal class SupabaseBackend(
     background: CoroutineDispatcher = Dispatchers.Default,
     /** One that never sends again by itself. No default, so that nothing takes [engine] for it unnoticed. */
     writeEngine: HttpClientEngine,
+    override val pictures: PictureStore,
 ) : Backend {
     /** Set from the moment of signing out until it is done: a session that arrives in between isn't stored. */
     @Volatile
@@ -147,6 +167,8 @@ internal class SupabaseBackend(
             enableLifecycleCallbacks = false
         }
         install(Postgrest) { maxRetries = 0 }
+        // It only signs addresses. The setting is for uploads, whose own store would be a file on the phone.
+        install(Storage) { resumable { cache = MemoryResumableCache() } }
     }
     private val auth = client.auth
     private val sessionLock = Mutex()
@@ -552,6 +574,49 @@ internal class SupabaseBackend(
             read("latest_air_quality", AIR_COLUMNS) { rows -> card.copy(weather = card.weather.copy(air = Latest(rows.firstOrNull()?.toAir()))) }
             read("latest_sea_temperature", SEA_COLUMNS) { rows -> card.copy(weather = card.weather.copy(sea = Latest(rows.firstOrNull()?.toSea()))) }
             read("latest_sunshine", SUNSHINE_COLUMNS) { rows -> card.copy(weather = card.weather.copy(sunshine = Latest(rows.firstOrNull()?.toSunshine()))) }
+            launch {
+                val pictures = latestPictures { filter { eq("city_id", city.id) } } ?: return@launch send(Loaded.SessionEnded)
+                lock.withLock {
+                    card = card.copy(weather = card.weather.copy(picture = pictures(city.id)))
+                    send(Loaded.Success(card))
+                }
+            }
+        }
+
+        /** Each city's newest picture, or null when the session has ended. When the list or its addresses fail, every city's has. */
+        private suspend fun latestPictures(query: SelectRequestBuilder.() -> Unit = {}): ((cityId: Long) -> Part<Picture?>)? {
+            val rows = when (val reply = authorized { select("latest_pictures", "city_id, $PICTURE_COLUMNS", query) }) {
+                is Loaded.Success -> reply.value.mapNotNull { row -> row.long("city_id")?.let { id -> row.toPicture()?.let { id to it } } }
+                is Loaded.SessionEnded -> return null
+                is Loaded.Failed, is Loaded.Gone -> return { Part.Failed }
+            }
+            val signed = signed(rows.map { it.second }) ?: return null
+            if (signed.failed) return { Part.Failed }
+            val byCity = rows.map { it.first }.zip(signed.rows).toMap()
+            return { Part.Ready(byCity[it]) }
+        }
+
+        /** [rows] in their order, with addresses that work for an hour, all asked for at once. Null when the session has ended. */
+        private suspend fun signed(rows: List<Picture>): Pictures? {
+            if (rows.isEmpty()) return Pictures(rows)
+            return when (val reply = authorized { addresses(rows.map { it.path }) }) {
+                is Loaded.Success -> Pictures(rows.map { it.copy(address = reply.value[it.path]) })
+                is Loaded.SessionEnded -> null
+                is Loaded.Failed, is Loaded.Gone -> Pictures(rows, failed = true)
+            }
+        }
+
+        /** Not storage-kt's own call, which fails for every file when one of them is missing. */
+        @OptIn(SupabaseInternal::class)
+        private suspend fun addresses(paths: List<String>): Map<String?, String> {
+            val body = buildJsonObject {
+                put("expiresIn", PICTURE_SECONDS)
+                putJsonArray("paths") { paths.forEach(::add) }
+            }
+            val files = parseJson(client.storage.api.postJson("object/sign/$PICTURE_BUCKET", body).bodyAsText()) as JsonArray
+            return files.objects().mapNotNull { file ->
+                file.text("signedURL")?.takeIf { it.startsWith("/object/sign/") }?.let { file.text("path") to "${SupabaseConfig.URL}/storage/v1$it" }
+            }.toMap()
         }
 
         private suspend fun select(table: String, columns: String, query: SelectRequestBuilder.() -> Unit = {}) =
@@ -580,18 +645,32 @@ internal class SupabaseBackend(
             read("latest_air_quality", AIR_COLUMNS) { card, row -> card.weather.copy(air = Latest(row?.toAir())) }
             read("latest_sea_temperature", SEA_COLUMNS) { card, row -> card.weather.copy(sea = Latest(row?.toSea())) }
             read("latest_sunshine", SUNSHINE_COLUMNS) { card, row -> card.weather.copy(sunshine = Latest(row?.toSunshine())) }
+            launch {
+                val pictures = latestPictures() ?: return@launch send(Loaded.SessionEnded)
+                lock.withLock {
+                    list = list.copy(cities = list.cities.map { it.copy(weather = it.weather.copy(picture = pictures(it.city.id))) })
+                    send(Loaded.Success(list))
+                }
+            }
+        }
+
+        /** The cities in the order they were added. Without the webcams when the server can't give those. */
+        private suspend fun followed(userId: String): List<JsonObject> {
+            suspend fun rows(columns: String) = select("user_cities", "city_id, added_at, cities($columns)") {
+                filter { eq("user_id", userId) }
+                order("added_at", Order.ASCENDING)
+            }
+            return try {
+                rows("$CITY_COLUMNS, $WEBCAM_COLUMNS")
+            } catch (e: PostgrestRestException) {
+                if (e.statusCode == 401) throw e
+                rows(CITY_COLUMNS)
+            }
         }
 
         private suspend fun loadCities(): Loaded<CityList> = coroutineScope {
             val unit = async { savedUnit() }
-            val followed = async {
-                authorized { userId ->
-                    select("user_cities", "city_id, added_at, cities(id, name, admin1, country, lat, lon, timezone)") {
-                        filter { eq("user_id", userId) }
-                        order("added_at", Order.ASCENDING)
-                    }
-                }
-            }
+            val followed = async { authorized { userId -> followed(userId) } }
             val latest = async { authorized { select("latest_readings", "city_id, $READING_COLUMNS") } }
             val cityRows = followed.await()
             val readingRows = latest.await()
@@ -618,13 +697,13 @@ internal class SupabaseBackend(
                 .map { rows -> if (rows.firstOrNull()?.text("unit") == "F") TemperatureUnit.F else TemperatureUnit.C }
 
         /** The optional reads start after the readings, for the same reason as in [cities]. */
-        override fun history(cityId: Long, from: LocalDate, to: LocalDate): Flow<Loaded<HistoryRows>> = channelFlow {
+        override fun history(cityId: Long, from: LocalDate, to: LocalDate, pictures: Boolean): Flow<Loaded<HistoryRows>> = channelFlow {
             val period = CityPeriod(cityId, from, to)
             val readings = when (val reply = period.rows("readings", READING_COLUMNS, "source", "slot")) {
                 is Loaded.Success -> reply.value.mapNotNull { it.toReading() }
                 is Loaded.Failed, is Loaded.SessionEnded, is Loaded.Gone -> return@channelFlow send(reply)
             }
-            var weather = Weather()
+            var weather = Weather(pictures = if (pictures) Part.Loading else Part.NotOffered)
             send(Loaded.Success(HistoryRows(readings, weather)))
             val lock = Mutex()
             fun <T> read(table: String, columns: String, vararg thenBy: String, map: (List<JsonObject>) -> T, place: (Part<T>) -> Weather) = launch {
@@ -643,6 +722,17 @@ internal class SupabaseBackend(
             read("sea_temperature", SEA_COLUMNS, "slot", map = { rows -> rows.mapNotNull { it.toSea() } }) { weather.copy(sea = it) }
             read("daily_precip", PRECIPITATION_COLUMNS, map = { rows -> rows.mapNotNull { it.toPrecipitation() } }) { weather.copy(precipitation = it) }
             read("daily_sunshine", SUNSHINE_COLUMNS, map = { rows -> rows.mapNotNull { it.toSunshine() } }) { weather.copy(sunshine = it) }
+            if (pictures) launch {
+                val rows = when (val reply = period.rows("city_pictures", PICTURE_COLUMNS, "slot")) {
+                    is Loaded.Success -> Part.Ready(signed(reply.value.mapNotNull { it.toPicture() }) ?: return@launch send(Loaded.SessionEnded))
+                    is Loaded.SessionEnded -> return@launch send(reply)
+                    is Loaded.Failed, is Loaded.Gone -> Part.Failed
+                }
+                lock.withLock {
+                    weather = weather.copy(pictures = rows)
+                    send(Loaded.Success(HistoryRows(readings, weather)))
+                }
+            }
         }
 
         private inner class CityPeriod(val cityId: Long, val from: LocalDate, val to: LocalDate) {

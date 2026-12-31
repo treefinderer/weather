@@ -1,5 +1,7 @@
 package io.github.treefinderer.weather.ui
 
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +45,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -51,6 +55,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import io.github.treefinderer.weather.R
 import io.github.treefinderer.weather.calc.AccountText
 
@@ -175,23 +182,48 @@ private fun NewPasswords(
     label: String, confirmLabel: String, password: String, onPassword: (String) -> Unit, confirm: String, onConfirm: (String) -> Unit,
     locked: Boolean, focus: FocusManager, onDone: () -> Unit,
 ) {
-    PasswordField(label, password, onPassword, locked, HINT, ImeAction.Next, next(focus))
+    // They start hidden, also after a rotation.
+    var shown by remember { mutableStateOf(emptySet<String>()) }
+    fun onShow(name: String) { shown = if (name in shown) shown - name else shown + name }
+    // Recent apps show the screen itself, not a picture of it, when they open over it. So a password is hidden as soon as
+    // the window isn't the one in use. The keyboard doesn't take that away, and what was typed stays.
+    val isResumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val inUse = LocalWindowInfo.current.isWindowFocused && isResumed
+    // Until the window is in use again it stays private: the hidden password may not be drawn yet.
+    var stayPrivate by remember { mutableStateOf(false) }
+    LaunchedEffect(inUse) {
+        stayPrivate = !inUse && shown.isNotEmpty()
+        if (!inUse) shown = emptySet()
+    }
+    if (shown.isNotEmpty() || stayPrivate) PrivateScreen()
+    PasswordField(label, password, onPassword, inUse && label in shown, { onShow(label) }, locked, HINT, ImeAction.Next, next(focus))
     // At a large text size the raised label takes two lines.
     Spacer(Modifier.height(with(LocalDensity.current) { 12.sp.toDp() }))
-    PasswordField(confirmLabel, confirm, onConfirm, locked, null, ImeAction.Done, KeyboardActions(onDone = { onDone() }))
+    PasswordField(confirmLabel, confirm, onConfirm, inUse && confirmLabel in shown, { onShow(confirmLabel) }, locked, null, ImeAction.Done, KeyboardActions(onDone = { onDone() }))
 }
 
-/** A new password, which can be shown. It starts hidden, also after a rotation. */
+/** While this is on the screen, Android keeps it out of recent apps, screenshots and recordings. */
 @Composable
-private fun PasswordField(label: String, value: String, onChange: (String) -> Unit, locked: Boolean, hint: String?, action: ImeAction, actions: KeyboardActions) {
-    var shown by remember { mutableStateOf(false) }
+private fun PrivateScreen() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+}
+
+/** A new password, which can be shown. */
+@Composable
+private fun PasswordField(
+    label: String, value: String, onChange: (String) -> Unit, shown: Boolean, onShow: () -> Unit, locked: Boolean, hint: String?, action: ImeAction, actions: KeyboardActions,
+) {
     Field(
         label, value, onChange, type = ContentType.NewPassword, locked = locked, hint = hint,
         keyboard = passwordKeyboard(action), actions = actions,
         transformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         trailing = {
             val icon = if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility
-            BarIcon(icon, if (shown) "Hide password" else "Show password", { shown = !shown })
+            BarIcon(icon, if (shown) "Hide password" else "Show password", onShow)
         },
     )
 }

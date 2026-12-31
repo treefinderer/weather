@@ -14,28 +14,35 @@ import io.github.treefinderer.weather.calc.GameRequest
 import io.github.treefinderer.weather.calc.GameView
 import io.github.treefinderer.weather.calc.HistoryContent
 import io.github.treefinderer.weather.calc.HistoryInput
+import io.github.treefinderer.weather.calc.Moment
 import io.github.treefinderer.weather.calc.PickedDay
 import io.github.treefinderer.weather.calc.RangeCheck
 import io.github.treefinderer.weather.calc.Section
 import io.github.treefinderer.weather.calc.SectionId
+import io.github.treefinderer.weather.calc.Viewer
 import io.github.treefinderer.weather.calc.checkRange
 import io.github.treefinderer.weather.calc.comparableCities
 import io.github.treefinderer.weather.calc.comparison
+import io.github.treefinderer.weather.calc.defaultStep
 import io.github.treefinderer.weather.calc.endingOn
 import io.github.treefinderer.weather.calc.explore
 import io.github.treefinderer.weather.calc.historyContent
 import io.github.treefinderer.weather.calc.shortName
 import io.github.treefinderer.weather.calc.todayIn
+import io.github.treefinderer.weather.calc.viewer
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.data.gameReadings
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Period
+import io.github.treefinderer.weather.model.Pictures
 import io.github.treefinderer.weather.model.Reading
 import io.github.treefinderer.weather.model.SourceChoice
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
+import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -46,16 +53,22 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
-import java.time.LocalDate
 
 enum class HistoryStatus { LOADING, READY, FAILED, GONE }
 
 /** The custom range as its form has it, before Apply. [problem] says why the last Apply did nothing. */
 data class RangeForm(val from: LocalDate? = null, val to: LocalDate? = null, val problem: String? = null)
 
-/** Where a control in [section] that opened [date]'s table row was: [above] is how far it was under the bar, in pixels. */
-data class WayBack(val section: SectionId, val date: LocalDate, val above: Float)
+/**
+ * Where a control was that led away from it: in [section], opening [date]'s table row, or without one in that row itself,
+ * showing its picture. [above] is how far it was under the bar, in pixels.
+ */
+data class WayBack(val section: SectionId?, val date: LocalDate, val above: Float) {
+    val title: String get() = section?.title ?: "Daily readings"
+}
+
+/** Where the viewer's step was last chosen. Only that place says the new one aloud. */
+enum class StepFrom { CHART, VIEWER, ELSEWHERE }
 
 data class HistoryUi(
     val city: City? = null,
@@ -83,6 +96,9 @@ data class HistoryUi(
     val comparisonEnded: String? = null,
     /** The date whose table row is marked. */
     val marked: LocalDate? = null,
+    /** The picture viewer on its step, which the temperature chart and the table show too. Null when there is no step. */
+    val viewer: Viewer? = null,
+    val stepFrom: StepFrom = StepFrom.ELSEWHERE,
     /** Set while "Back to ..." shows. */
     val wayBack: WayBack? = null,
     /** All the days with a large gap show, not only the newest. */
@@ -93,7 +109,10 @@ data class HistoryUi(
     val goToMarked: Boolean = false,
 ) {
     /** Every section on the page, in order. */
-    val sections: List<Section> get() = content?.everySection.orEmpty() + explore?.sections.orEmpty()
+    val sections: List<Section>
+        get() = content?.everySection.orEmpty().flatMap { if (it.id == SectionId.TEMPERATURE) listOfNotNull(it, pictures) else listOf(it) } + explore?.sections.orEmpty()
+
+    private val pictures: Section? get() = viewer?.let { Section(SectionId.PICTURES, captions = listOf(it.step.label)) }
 
     val periodLabel: String get() = if (form != null) CUSTOM_RANGE else period.label
     val comparisonMessage: String? get() = comparisonEnded ?: comparison?.message
@@ -138,6 +157,8 @@ class HistoryViewModel(
     private var listed: List<City>? = null
     private var loadJob: Job? = null
     private var loadedAt: Instant = Instant.MIN
+    /** When the addresses of the pictures on show were given. */
+    private var signedAt = Instant.MIN
 
     /** The dates of the latest load, for both cities. */
     private var range: DateRange? = null
@@ -157,6 +178,10 @@ class HistoryViewModel(
     /** It belongs to this History, and so to one session. */
     private val game = CityGame(app.memory, random)
     private var gameJob: Job? = null
+
+    /** The viewer's step, and whether the user chose it. Until then it follows what is loaded. */
+    private var step: Moment? = null
+    private var stepChosen = false
 
     /** A date to show once its row is here. */
     private var target: LocalDate? = saved.get<String>(DATE)?.let(LocalDate::parse)
@@ -208,7 +233,7 @@ class HistoryViewModel(
         other = Part.Loading
         endGame()
         clearMark()
-        _ui.update { it.copy(comparison = null, status = status, refreshing = false, refreshFailed = false, content = null, explore = null) }
+        _ui.update { it.copy(comparison = null, status = status, refreshing = false, refreshFailed = false, content = null, explore = null, viewer = null) }
     }
 
     fun setPeriod(period: Period) {
@@ -252,6 +277,7 @@ class HistoryViewModel(
         week = 0
         goodDay = null
         rowsTouched = false
+        stepChosen = false
         range = null
         otherJob?.cancel()
         other = Part.Loading
@@ -345,6 +371,39 @@ class HistoryViewModel(
 
     /** "Back to ..." was used, or another jump took its place. The row stays marked. */
     fun endWayBack() = _ui.update { it.copy(wayBack = null) }
+
+    /** Selects [step] in the viewer, the temperature chart and the table. */
+    fun selectStep(step: Moment, from: StepFrom) {
+        if (step !in _ui.value.content?.steps.orEmpty()) return
+        this.step = step
+        stepChosen = true
+        _ui.update { it.copy(stepFrom = from).withViewer() }
+        // The pictures' addresses have ended or soon will.
+        if (_ui.value.status == HistoryStatus.READY && !_ui.value.refreshing && app.isStale(loadedAt)) load(refresh = true)
+    }
+
+    /** The viewer's step on [date], by day or by night as now when it can be. */
+    private fun selectDate(date: LocalDate, among: (Moment) -> Boolean = { true }) {
+        val steps = _ui.value.content?.steps.orEmpty().filter { it.date == date && among(it) }
+        selectStep(steps.find { it.slot == step?.slot } ?: steps.firstOrNull() ?: return, StepFrom.ELSEWHERE)
+    }
+
+    /** Opens the viewer on [date]'s picture, from a button in its table row. */
+    fun showPicture(date: LocalDate, above: Float) {
+        val pictures = (rows?.rows?.weather?.pictures as? Part.Ready)?.value?.rows.orEmpty()
+        selectDate(date) { step -> pictures.any { it.date == step.date && it.slot == step.slot } }
+        setSectionOpen(SectionId.PICTURES, true)
+        _ui.update { it.copy(wayBack = WayBack(null, date, above)) }
+    }
+
+    /** With the viewer on its step: the chosen one while there is one, or the website's default. */
+    private fun HistoryUi.withViewer(): HistoryUi {
+        val steps = content?.steps.orEmpty()
+        val pictures = rows?.rows?.weather?.pictures ?: Part.Loading
+        val now = step?.takeIf { stepChosen && it in steps } ?: defaultStep(steps, pictures).also { stepChosen = false }
+        step = now
+        return copy(viewer = now?.let { viewer(steps, it, pictures, today()) })
+    }
 
     private fun clearMark() = _ui.update { it.copy(marked = null, wayBack = null) }
 
@@ -450,8 +509,10 @@ class HistoryViewModel(
 
     fun showAllGapDays() = _ui.update { it.copy(allGapDays = true) }
 
+    /** Opening a row also selects its date. */
     fun toggleDate(date: LocalDate) {
         rowsTouched = true
+        if (date !in _ui.value.openDates) selectDate(date)
         _ui.update { it.copy(openDates = if (date in it.openDates) it.openDates - date else it.openDates + date) }
     }
 
@@ -471,7 +532,11 @@ class HistoryViewModel(
         // Another city's History can have changed the activity and the score.
         redrawExplore()
         if ((status == HistoryStatus.READY || status == HistoryStatus.FAILED) && app.isStale(loadedAt)) load(refresh = true)
+        // The last load failed, and left pictures whose addresses have ended.
+        else if (status == HistoryStatus.READY && !_ui.value.refreshing && hasAddresses() && app.isStale(signedAt)) load(refresh = true)
     }
+
+    private fun hasAddresses() = (rows?.rows?.weather?.pictures as? Part.Ready)?.value?.rows.orEmpty().any { it.address != null }
 
     /**
      * Loads the period's rows, and on a refresh the city list with its unit too. A new load cancels the one before it,
@@ -495,7 +560,7 @@ class HistoryViewModel(
             val before = rows?.rows?.weather
             var loaded = false
             var partFailed = false
-            app.repository.history(cityId, range.from, range.to).collect { reply ->
+            app.repository.history(cityId, range.from, range.to, pictures = true).collect { reply ->
                 // Cancelling doesn't stop a reply that has already arrived.
                 ensureActive()
                 loadedAt = app.now()
@@ -505,6 +570,7 @@ class HistoryViewModel(
                         val wasEmpty = _ui.value.content?.table.isNullOrEmpty()
                         val weather = reply.value.weather
                         partFailed = before != null && weather.lost(before)
+                        if (weather.pictures is Part.Ready && !weather.pictures.failed) signedAt = app.now()
                         // Another day's period starts from its newest week.
                         if (rows?.range != range) week = 0
                         rows = Rows(reply.value.copy(weather = weather.keeping(before?.within(range))), range)
@@ -545,13 +611,14 @@ class HistoryViewModel(
             val charts = content.everySection.associate { it.id to it.chart }
             val page = ui.page.coerceAtMost(content.pages - 1)
             val stillMarked = ui.marked != null && content.pageOf(ui.marked) == page
+            val wayBack = ui.wayBack?.takeIf { if (it.section == null) content.pageOf(it.date) == page else stillMarked }
             ui.copy(
                 content = content,
                 page = page,
                 marked = if (stillMarked) ui.marked else null,
-                wayBack = if (stillMarked) ui.wayBack else null,
+                wayBack = wayBack,
                 chartDates = ui.chartDates.filter { (id, date) -> date == null || charts[id]?.dates?.contains(date) == true },
-            )
+            ).withViewer()
         }
         redrawExplore()
     }
@@ -567,7 +634,10 @@ class HistoryViewModel(
     /** A refresh keeps the parts it had until newer ones arrive, and when those fail. */
     private fun Weather.keeping(before: Weather?): Weather = if (before == null) this else Weather(
         air.orEarlier(before.air), sea.orEarlier(before.sea), precipitation.orEarlier(before.precipitation), sunshine.orEarlier(before.sunshine),
+        (if (pictures.failed) Part.Failed else pictures).orEarlier(before.pictures).let { if (it is Part.Failed) pictures else it },
     )
+
+    private val Part<Pictures>.failed get() = this is Part.Failed || this is Part.Ready && value.failed
 
     private fun <T> Part<T>.only(inRange: (T) -> T): Part<T> = if (this is Part.Ready) Part.Ready(inRange(value)) else this
 
@@ -579,15 +649,16 @@ class HistoryViewModel(
             sea.only { kept -> kept.filter { it.date in dates } },
             precipitation.only { kept -> kept.filter { it.date in dates } },
             sunshine.only { kept -> kept.filter { it.date in dates } },
+            pictures.only { kept -> kept.copy(rows = kept.rows.filter { it.date in dates }) },
         )
     }
 
-    private val Weather.isLoading: Boolean get() = listOf(air, sea, precipitation, sunshine).any { it is Part.Loading }
+    private val Weather.isLoading: Boolean get() = listOf(air, sea, precipitation, sunshine, pictures).any { it is Part.Loading }
 
     /** Whether a part that [before] had couldn't be read again. */
     private fun Weather.lost(before: Weather): Boolean = listOf(
         air to before.air, sea to before.sea, precipitation to before.precipitation, sunshine to before.sunshine,
-    ).any { (new, old) -> new is Part.Failed && old is Part.Ready }
+    ).any { (new, old) -> new is Part.Failed && old is Part.Ready } || pictures.failed && before.pictures is Part.Ready
 
     companion object {
         /** The names of what is saved. History opens with the first five, when a route sets them. */

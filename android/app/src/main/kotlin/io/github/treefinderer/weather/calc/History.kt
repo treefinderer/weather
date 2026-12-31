@@ -42,13 +42,14 @@ const val AQI = "AQI"
 /** "32 Fair" with its [band], and "8.4 µg/m³". */
 data class AirCells(val aqi: String, val pm25: String, val band: AqiBand?)
 
-data class TableRow(val date: LocalDate, val label: String, val day: Cells, val night: Cells) {
-    val isEmpty: Boolean get() = day.isEmpty && night.isEmpty
+data class TableRow(val date: LocalDate, val label: String, val day: Cells, val night: Cells, val hasPicture: Boolean = false) {
+    val isEmpty: Boolean get() = day.isEmpty && night.isEmpty && !hasPicture
 }
 
 /**
  * Everything History shows for one period and source. [table] is newest first, and empty when nothing was recorded.
- * [waiting] means it is empty so far, but air rows can still come. [difference] is the fifth tile while comparing.
+ * [waiting] means it is empty so far, but air rows or pictures can still come. [steps] are the picture viewer's, oldest
+ * first. [difference] is the fifth tile while comparing.
  * [averages] is only for periods over 31 days.
  */
 data class HistoryContent(
@@ -59,6 +60,7 @@ data class HistoryContent(
     val difference: Difference? = null,
     val averages: Section? = null,
     val agreement: SourceAgreement? = null,
+    val steps: List<Moment> = emptyList(),
 ) {
     /** Every section in its order on the page: [averages] and [agreement] follow the temperature. */
     val everySection: List<Section> =
@@ -99,9 +101,13 @@ internal class Grouped(rows: HistoryRows, private val source: SourceChoice) {
     private val byKey = rows.readings.associateBy { Triple(it.date, it.slot, it.provider) }
     private val airRows = (rows.weather.air as? Part.Ready)?.value?.rows.orEmpty()
     private val airByKey = airRows.associateBy { it.date to it.slot }
+    private val pictures = (rows.weather.pictures as? Part.Ready)?.value?.rows.orEmpty()
 
-    /** Every date from the newest to the oldest with a row, including empty ones between. Air rows count too. */
-    val dates: List<LocalDate> = (rows.readings.map { it.date } + airRows.map { it.date }).let { all ->
+    /** The dates with a picture, by day or night. */
+    val pictured: Set<LocalDate> = pictures.map { it.date }.toSet()
+
+    /** Every date from the newest to the oldest with a row, including empty ones between. Air rows and pictures count too. */
+    val dates: List<LocalDate> = (rows.readings.map { it.date } + airRows.map { it.date } + pictured).let { all ->
         val oldest = all.minOrNull() ?: return@let emptyList()
         generateSequence(all.max()) { it.minusDays(1) }.takeWhile { it >= oldest }.toList()
     }
@@ -121,6 +127,10 @@ internal class Grouped(rows: HistoryRows, private val source: SourceChoice) {
         val only = source.provider
         return if (only != null) of(only) else of(Provider.OPEN_METEO) ?: of(Provider.MET_NORWAY)
     }
+
+    /** Every day and night with a reading from any source or a picture, oldest first. A date's night comes before its day. */
+    val steps: List<Moment> = (rows.readings.map { Moment(it.date, it.slot) } + pictures.map { Moment(it.date, it.slot) }).distinct()
+        .sortedWith(compareBy({ it.date }, { it.slot == Slot.DAY }))
 
     fun air(date: LocalDate, slot: Slot, field: (AirReading) -> Double?): Double? = airByKey[date to slot]?.let(field)
 }
@@ -173,12 +183,13 @@ fun historyContent(input: HistoryInput): HistoryContent {
     val sections = Sections(input, group, other)
     return HistoryContent(
         tiles = tiles,
-        table = dates.map { TableRow(it, Format.day(it), cells(it, Slot.DAY), cells(it, Slot.NIGHT)) },
+        table = dates.map { TableRow(it, Format.day(it), cells(it, Slot.DAY), cells(it, Slot.NIGHT), it in group.pictured) },
         // The website shows none of this either while no date has a row.
         sections = if (dates.isEmpty()) emptyList() else sections.all(tiles),
-        waiting = dates.isEmpty() && input.rows.weather.air is Part.Loading,
+        waiting = dates.isEmpty() && input.rows.weather.run { air is Part.Loading || pictures is Part.Loading },
         difference = if (dates.isEmpty() || comparison == null) null else difference(group, other, comparison.name, unit),
         averages = if (dates.isEmpty()) null else sections.averages(),
         agreement = if (dates.isEmpty()) null else sourceAgreement(input, dates),
+        steps = group.steps,
     )
 }

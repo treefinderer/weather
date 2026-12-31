@@ -112,13 +112,15 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
     fun goBack() {
         if (back == null) return
         actions.endWayBack()
-        actions.setSectionOpen(back.section, true)
-        scope.launch { places.goTo(Place.dayButton(back.section, back.date), back.above, orElse = Place.OfSection(back.section)) }
+        val section = back.section
+        if (section == null) return scope.launch { places.goTo(Place.PictureButton(back.date), back.above, orElse = Place.Readings) }.let {}
+        actions.setSectionOpen(section, true)
+        scope.launch { places.goTo(Place.dayButton(section, back.date), back.above, orElse = Place.OfSection(section)) }
     }
     BackHandler(enabled = back != null, onBack = ::goBack)
-    // Pinned, it is the last stop of a screen reader. So there it goes under its row's date, as the next stop.
+    // Pinned, it is the last stop of a screen reader. So there it goes under its row's date or the picture, as a next stop.
     val inRow = rememberScreenReader()
-    val wayBack: (@Composable () -> Unit)? = if (back == null) null else ({ OutlinedAction("Back to ${back.section.title}", ::goBack, pinned = !inRow) })
+    val wayBack: (@Composable () -> Unit)? = if (back == null) null else ({ OutlinedAction("Back to ${back.title}", ::goBack, pinned = !inRow) })
     Page(bar.copy(onJump = if (loaded != null) ({ choosing = true }) else null), scroll, pinned = wayBack.takeIf { !inRow }) { fit ->
         Spacer(Modifier.onGloballyPositioned { places.top = it })
         Spacer(Modifier.height(16.dp))
@@ -181,9 +183,14 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
                         onOtherCity(city, date)
                     },
                 )
-                Sections(content, ui, actions, fit, places, days)
+                Sections(content, ui, actions, fit, places, days, wayBack.takeIf { inRow && back?.section == null })
                 Spacer(Modifier.height(20.dp))
-                Readings(content, ui, actions, fit, places, wayBack.takeIf { inRow })
+                val onPicture = { date: LocalDate ->
+                    actions.showPicture(date, places.above(Place.PictureButton(date)))
+                    scope.launch { places.goTo(Place.OfSection(SectionId.PICTURES)) }
+                    Unit
+                }
+                Readings(content, ui, actions, fit, places, onPicture, wayBack.takeIf { inRow && back?.section != null })
             }
         }
     }
@@ -365,7 +372,7 @@ internal fun rowDescription(row: TableRow) =
     "${row.label}. ${Slot.DAY.label} ${spoken(row.day.temperature)}. ${Slot.NIGHT.label} ${spoken(row.night.temperature)}"
 
 @Composable
-private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, wayBack: (@Composable () -> Unit)?) {
+private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, onPicture: (LocalDate) -> Unit, wayBack: (@Composable () -> Unit)?) {
     val scope = rememberCoroutineScope()
     // A new page starts at its heading, for the eye and for the reader.
     fun turnTo(page: Int) {
@@ -376,7 +383,7 @@ private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryVie
     WxCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 12.dp)) {
             CardTitle("Daily readings", Modifier.padding(horizontal = 12.dp).place(places, Place.Readings).focusable())
-            ReadingsTable(content.page(ui.page), ui.openDates, ui.marked, actions::toggleDate, stacked = fit == Fit.STACKED, places, wayBack)
+            ReadingsTable(content.page(ui.page), ui.openDates, ui.marked, ui.viewer?.step?.date, actions::toggleDate, onPicture, stacked = fit == Fit.STACKED, places, wayBack)
         }
     }
     Text(

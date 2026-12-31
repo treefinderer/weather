@@ -76,7 +76,6 @@ object WelcomeContent {
                     "satellite picture of the area and Older and Newer buttons",
             ),
             credit = listOf("Imagery: ", Link("NASA GIBS / EOSDIS", "https://www.earthdata.nasa.gov/gibs")),
-            badge = WEBSITE_ONLY,
         ),
         Feature(
             "Live view", "See it as it is, right now.",
@@ -87,7 +86,6 @@ object WelcomeContent {
                 "Webcams provided by ", Link("windy.com", "https://www.windy.com/"),
                 " - ", Link("add new webcam", "https://www.windy.com/webcams/add"),
             ),
-            badge = WEBSITE_ONLY,
         ),
         Feature(
             "Email", "Digests and alerts, on your schedule.",

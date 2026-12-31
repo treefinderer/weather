@@ -189,3 +189,106 @@ Do these in order. Stop if anything looks wrong.
 4. Sign out and sign in again.
 5. Optional: "Forgot password?" sends the reset email; its link opens the website.
 6. Optional and last: change the password. Other browsers are signed out; sign in there with the new one.
+
+## Phase 5: pictures and webcam
+
+**Result: PASS** on the final build (round 2, at the end of this section). Round 1 failed.
+
+### Round 1: FAIL
+
+One Medium defect (a tap couldn't pick a night point while comparing) and two Low items.
+
+- Date: 2026-12-31. App commit: `3a640f8` (8c03948, on top of it, changes only `CLAUDE.md`).
+- APK tested: `weather-insights-stage5.apk`, sha256 `44a7e2c55d1da25c92628c1e26e0d2b63f18ce8f5bd08d8e1774047bef837f1e`. A build of `3a640f8` has the same contents (all 185 entries; only the signature differs).
+- `tests/run.sh`: `RESULT: PASS 4567/4567`.
+- `testDebugUnitTest lintDebug assembleDebug`: 243 unit tests, 0 failures, 0 skipped; lint 0 errors, 8 warnings.
+- Connected tests:
+
+| Device | WebView | Result |
+|---|---|---|
+| Android 17 | 145 | 99/99, 0 skipped. The new night-tap test, run afterwards, fails |
+| Android 12 (API 31) | 91.0.4472.114 | 99/99, 0 skipped, so the player tests run. Run before the night-tap test was added |
+| Android 8.0 (API 26) | none | 100 run: 94 passed, 5 player tests skipped, 1 failed (night tap) |
+
+Tests added to `WeatherAppTest.kt`:
+
+- `aPageThatPostsItselfAwayHasFailed` now also checks that `history.pushState` and a `#hash` change keep the player playing (passes on Android 12 and 17).
+- `aNightPointIsPickedWhileComparing` **fails on this commit, on purpose**: it reproduces the defect below.
+
+#### Defects (round 1)
+
+**Medium: while comparing, night points can't be picked by touch** (criterion 10; design section 8, "a tap picks the nearest point, day or night").
+
+1. Explore the demo, open Houston's History and compare with Dallas.
+2. Tap any point in the "Night (12am)" plot.
+3. A Day step is selected (tapping Night Dec 31 selects Day Dec 30).
+
+Older, Newer and the keyboard still reach nights, and the ring then shows in the night plot. Cause: `pointAt` in `ui/WeatherChart.kt` searches only `places.first()`, the Day plot.
+
+**Low: a shown password can be read in recent apps on Android 12 and 17** when Recents is opened straight from the password screen: the live tile shows it. Opened from the home screen, the tile is blank. Android 8.0 is blank both ways. `FLAG_SECURE` is set, and screenshots work again after leaving the screen. Seen on sign-up.
+
+**Note:** after "Exit demo" the satellite pictures are deleted, but the WebView's own HTTP cache still holds files of the Windy player.
+
+#### Checked (round 1)
+
+- Criteria 1-3: only the INTERNET permission; the only key is the anon key; against `origin/main`, only `android/`, `docs/`, `tests/` and `CLAUDE.md` differ.
+- Criterion 10, live demo: default step, caption, spoken description and end states match the live website (Houston and Gold Coast, several periods). Older/Newer, table row, "Show picture" and its way back, and single-city chart taps keep chart, table and picture together. Source, unit and compared city keep the step; a new period returns to the default. A quick city switch showed only the new city's picture. A date with only a picture isn't in the demo: UI test only.
+- Picture cache: empty after sign-out (made-up session, offline) and after leaving the demo, read from the app's files. A demo process killed and reopened had no pictures.
+- Criterion 11: no windy.com traffic before "Live view" (captured on Android 17). Real cameras played on Android 12; the player also loaded on Android 17. The player's fullscreen button does nothing. One player at a time; it stayed open through Home, rotation and a visit to the browser. The windy.com link opens the browser. Kyiv shows "No webcam nearby". Android 8.0 shows "Picture unavailable" and keeps the links. Hide, card collapse, sign-out and failed pages: UI tests.
+- Offline: a picture not yet cached shows "Picture unavailable" and loads after stepping away and back once online, as on the website. An offline Refresh keeps picture and data. Rotating the viewer keeps the step. Old signed addresses, refresh and late replies: unit tests with fakes.
+- TalkBack, Android 17: picture description, caption, Older/Newer announcements, focus at the ends, the selected row, "Show picture" and back, "Live view" and the player all read correctly.
+- Screenshots in light, dark, and 320dp at 200% font, including the selected row in the 200% table: no clipping or sideways scroll seen.
+- Installs over the phase 4 APK and opens on Android 8.0, 12 and 17.
+- Phases 1-4: covered by the suites above and by browsing the demo.
+
+**One slip while testing:** on Android 8.0, the first install-over-phase-4 run held the made-up session while the emulator was still online (turning Wi-Fi off had been refused). The app ended on the Welcome page, so it had probably sent the made-up token to the live project and had it rejected. No real credential was involved. The app data was cleared and the run repeated offline, confirmed by ping.
+
+#### Not verified (round 1)
+
+- Signed-in pictures from the live project (signing, Storage rules).
+- A real phone. TalkBack on Android 8.0 and 12, and its wording for an open live view's button.
+- Android 9-11 and 13-16.
+- By hand: going offline in the middle of a picture load, Refresh during a load, and whether the player pauses in the background.
+
+### Round 2: PASS
+
+- Date: 2026-12-31. Commit: `46aefdb`.
+- APK: `weather-insights-stage5.apk`, sha256 `f3929de304f9e97d92cdc4c32715d29b95b3961f1d6f40e4bbad53115964e174`. A build of `46aefdb` has the same contents (185 entries).
+- Run again here: `tests/run.sh` `RESULT: PASS 4567/4567`; unit tests 244, 0 failures, 0 skipped.
+- Connected tests, run by the developer and not repeated: 103/103 on Android 17 and 12; on Android 8.0, 97 passed and 6 skipped.
+
+Round 1 defects:
+
+| Defect | Now |
+|---|---|
+| Medium: night points while comparing | Fixed |
+| Low: shown password in recent apps | Fixed on Android 17 and 12 |
+| Note: the player's files stay | Fixed. On Android 17, three index files keep the player's address until the next start, as the spec now says |
+
+Checked by hand:
+
+- Night points, Houston with Dallas (Android 17): taps in both plots, on the "Night (12am)" label, either side of the gap between plots and at the edges. Readout, ring, section header, picture and table row agree. The same without comparing. The wind and air quality charts pick the right date.
+- Shown password (Android 17 and 12, offline, made-up values), both fields on Create account and Change password: hidden in recent apps opened by button and by gesture, and after Home, another app and the notification shade. The keyboard doesn't hide it, what was typed stays, and screenshots work again. Opened from the home screen, the tile is blank.
+- Player's files: Android 12 has none naming Windy right after leaving the demo. Android 17 has the three index files, gone after a restart. A kill with the player open is cleared at the next start. Live view plays after a restart and, on Android 12, again in the same process after the files were cleared; pictures load on a second visit. Sign-out (made-up session, offline, planted files) empties the WebView folders and the picture cache.
+- Live view in the background (Android 17): the player's timers and clock stop, and resume on return.
+- Offline in the middle of a picture load: "Picture unavailable"; it loads after stepping away and back once online.
+- Refresh during a load, on a throttled link: the step stays. A load that times out shows "Picture unavailable" with or without Refresh, and an online Refresh brings the picture back.
+- Installs over the phase 4 APK on Android 17 and 12. Rotation keeps the viewer's step and an open live view. No crash.
+
+Not verified:
+
+- Signed-in pictures on the live project, including sign-out after using the player: offline, sign-out could only be tried with planted files.
+- A real phone. The password and file fixes on Android 8.0 by hand (developer's suite only). Android 9-11 and 13-16.
+- TalkBack on the final build.
+
+### Owner's phone check, phase 5: confirmed 2026-12-31
+
+The owner checked the final build, answered "It works, merge it", and did not report on each item separately.
+
+1. Install the APK over the one on the phone and sign in.
+2. Open a city card's details: the satellite picture shows.
+3. Open History and compare two cities. Tap a point in the Night plot: the ring, the picture and the table row show that night.
+4. Older, Newer, a table row and "Show picture" keep the same date.
+5. Tap "Live view": the camera plays. Switch to another app and back, then "Hide live view".
+6. Optional: under Change password, show a new password with the eye and open recent apps: it shows as dots. Leave without saving.
+7. Sign out: the Welcome page shows. Sign in again: the pictures load and "Live view" plays.

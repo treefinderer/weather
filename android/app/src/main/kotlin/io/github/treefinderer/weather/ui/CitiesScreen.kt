@@ -74,6 +74,7 @@ import io.github.treefinderer.weather.calc.CityText
 import io.github.treefinderer.weather.calc.Headline
 import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.cardExtras
+import io.github.treefinderer.weather.calc.cardPicture
 import io.github.treefinderer.weather.calc.headline
 import io.github.treefinderer.weather.calc.todayIn
 import io.github.treefinderer.weather.model.City
@@ -93,8 +94,12 @@ fun CitiesScreen(
     demo: DemoControls?,
     /** Null in the demo, where nothing can be added or removed. */
     edit: CityEdits?,
+    live: LiveViewModel,
     onRefresh: () -> Unit,
+    /** A card's details were opened. */
+    onDetails: () -> Unit,
     onCity: (Long) -> Unit,
+    onLink: (String) -> Unit,
 ) {
     val scroll = rememberScrollState()
     val view = LocalView.current
@@ -146,7 +151,7 @@ fun CitiesScreen(
                     key(it.city.id) {
                         val id = TaskId.Remove(it.city.id)
                         val removing = edit?.let { edit -> Removing(edit.tasks[id], edit.message(id), { edit.onCheck(id) }) { asking = it.city.id } }
-                        CityCard(it, list.unit, todayIn(it.city.timezone, now()), fit == Fit.STACKED, removing, Modifier.place(places, Place.CityCard(it.city.id))) { onCity(it.city.id) }
+                        CityCard(it, list.unit, todayIn(it.city.timezone, now()), fit == Fit.STACKED, live, removing, onDetails, onLink, Modifier.place(places, Place.CityCard(it.city.id))) { onCity(it.city.id) }
                     }
                 }
             }
@@ -239,7 +244,10 @@ private fun RemoveContent(city: String, removing: Removing) {
 
 /** Two buttons: the card itself, which is one spoken item, and Show details under it. */
 @Composable
-private fun CityCard(item: CityWithLatest, unit: TemperatureUnit, today: LocalDate, stacked: Boolean, removing: Removing?, modifier: Modifier, onClick: () -> Unit) {
+private fun CityCard(
+    item: CityWithLatest, unit: TemperatureUnit, today: LocalDate, stacked: Boolean, live: LiveViewModel, removing: Removing?,
+    onDetails: () -> Unit, onLink: (String) -> Unit, modifier: Modifier, onClick: () -> Unit,
+) {
     val shape = MaterialTheme.shapes.large
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val latest = headline(item.latest, unit)
@@ -271,15 +279,19 @@ private fun CityCard(item: CityWithLatest, unit: TemperatureUnit, today: LocalDa
                 }
                 Extras(extras)
             }
-            if (extras.hasDetails || removing != null) {
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) {
-                    Column {
-                        if (extras.hasDetails) CardDetails(extras, stacked)
-                        if (removing != null) RemoveButton(item.city.name, removing)
-                    }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) {
+                Column {
+                    if (extras.hasDetails) CardDetails(extras, stacked)
+                    val picture = cardPicture(item.weather.picture)
+                    CityPicture(picture.picture, picture.message, item.city, Modifier.align(Alignment.CenterHorizontally).padding(16.dp))
+                    item.city.webcam?.let { WebcamBlock(it, item.city.id, live, onLink) }
+                    if (removing != null) RemoveButton(item.city.name, removing)
                 }
-                DetailsButton(isOpen, item.city.name) { isOpen = !isOpen }
+            }
+            DetailsButton(isOpen, item.city.name) {
+                isOpen = !isOpen
+                if (isOpen) onDetails()
             }
         }
     }

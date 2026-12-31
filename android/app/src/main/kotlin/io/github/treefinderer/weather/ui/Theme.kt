@@ -66,6 +66,8 @@ data class WxColors(
     val chartGap: Color,
     /** Behind a marked row. */
     val softFill: Color,
+    /** Behind the table row whose picture shows. */
+    val pickFill: Color,
     val ok: Color,
     /** A thin edge that keeps a pale swatch visible. */
     val swatchRing: Color,
@@ -78,7 +80,7 @@ private val LightWx = WxColors(
     dark = false, topBar = Color(0xFFFFFFFF), chartDay = Color(0xFFC2410C), chartNight = Color(0xFF3B5BDB),
     chartGrid = Color(0xFFE5E5EA), chartText = Color(0xFF6E6E73), segTrack = Color(0xFFE8E8ED),
     chartDaylight = Color(0xFFA16207), chartSunshine = Color(0xFF4D7C0F), birch = Color(0xFF7D2181), ok = Color(0xFF1E7A3A),
-    chartCompare = Color(0xFF0F766E), chartGap = Color(0xFFA21CAF), softFill = Color(0xFFF5F5F7),
+    chartCompare = Color(0xFF0F766E), chartGap = Color(0xFFA21CAF), softFill = Color(0xFFF5F5F7), pickFill = Color(0xFFEEF4FD),
     swatchRing = Color.Black.copy(alpha = 0.3f),
     bands = listOf(Color(0xFF0E8FA0), Color(0xFF2F9A5C), Color(0xFFA88600), Color(0xFFD83A3A), Color(0xFF960032), Color(0xFF7D2181)),
 )
@@ -86,7 +88,7 @@ private val DarkWx = WxColors(
     dark = true, topBar = Color(0xFF161617), chartDay = Color(0xFFFFA94D), chartNight = Color(0xFF91A7FF),
     chartGrid = Color(0xFF38383A), chartText = Color(0xFFA1A1A6), segTrack = Color(0xFF1C1C1E),
     chartDaylight = Color(0xFFFCD34D), chartSunshine = Color(0xFF84CC16), birch = Color(0xFFB87FD6), ok = Color(0xFF30D158),
-    chartCompare = Color(0xFF2DD4BF), chartGap = Color(0xFFE879F9), softFill = Color(0xFF2C2C2E),
+    chartCompare = Color(0xFF2DD4BF), chartGap = Color(0xFFE879F9), softFill = Color(0xFF2C2C2E), pickFill = Color(0xFF14304D),
     swatchRing = Color.White.copy(alpha = 0.4f),
     bands = listOf(Color(0xFF50D8E6), Color(0xFF5CC98A), Color(0xFFE8C547), Color(0xFFFF5C5C), Color(0xFFE0457A), Color(0xFFB87FD6)),
 )

@@ -27,6 +27,7 @@ enum class SectionId(val title: String, val group: SectionGroup) {
     AIR("Air quality", SectionGroup.SUN_AND_AIR),
     UV_POLLEN("UV and pollen", SectionGroup.SUN_AND_AIR),
     TEMPERATURE("Day and night temperature", SectionGroup.TEMPERATURE),
+    PICTURES("Satellite pictures", SectionGroup.TEMPERATURE),
     AVERAGES("Averages", SectionGroup.TEMPERATURE),
     AGREEMENT("Source agreement", SectionGroup.TEMPERATURE),
     PRECIPITATION("Rain and snow", SectionGroup.RAIN_WIND_SEA),

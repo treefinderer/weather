@@ -5,11 +5,13 @@ import io.github.treefinderer.weather.model.AirReading
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.DailyPrecipitation
 import io.github.treefinderer.weather.model.DailySunshine
+import io.github.treefinderer.weather.model.Picture
 import io.github.treefinderer.weather.model.Place
 import io.github.treefinderer.weather.model.Provider
 import io.github.treefinderer.weather.model.Reading
 import io.github.treefinderer.weather.model.SeaReading
 import io.github.treefinderer.weather.model.Slot
+import io.github.treefinderer.weather.model.Webcam
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -41,7 +43,26 @@ internal fun JsonObject.toCity(): City? {
         country = text("country"),
         timezone = text("timezone"),
         lat = number("lat"),
+        lon = number("lon"),
+        webcam = webcam(),
     )
+}
+
+private fun JsonObject.address(key: String): String? = text(key)?.takeIf { it.startsWith("https://", ignoreCase = true) }
+
+/** As `block` in the website's webcam.js: a camera counts only with both addresses. */
+private fun JsonObject.webcam(): Webcam? = when (text("webcam_status")) {
+    "none" -> Webcam.None
+    "found" -> address("webcam_page_url")?.let { page -> address("webcam_player_url")?.let { Webcam.Found(text("webcam_title") ?: "Webcam", page, it) } }
+    else -> null
+}
+
+/** A row of the pictures' table, or null when it can't be used. [path] is for the demo, whose rows leave it out but have a "url". */
+internal fun JsonObject.toPicture(path: (LocalDate, Slot) -> String? = { _, _ -> text("storage_path") }): Picture? {
+    val slot = slot() ?: return null
+    val date = date() ?: return null
+    val box = (this["bbox"] as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.takeIf(Double::isFinite) }
+    return Picture(slot, date, text("layer").orEmpty(), box?.filterNotNull()?.takeIf { box.size == 4 && it.size == 4 }, path(date, slot) ?: return null, address("url"))
 }
 
 /**

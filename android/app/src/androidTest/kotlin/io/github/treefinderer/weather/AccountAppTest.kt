@@ -3,8 +3,10 @@ package io.github.treefinderer.weather
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.util.SparseArray
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.compose.runtime.State
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,8 +16,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -26,9 +28,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -214,7 +216,7 @@ class AccountAppTest {
         compose.waitForIdle()
         text("Added Paris.").assertIsDisplayed()
         // The page's last button can still be seen whole.
-        val last = button("CC BY 4.0").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        val last = button("Source code on GitHub").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
         assertTrue(last.boundsInRoot.bottom <= text("Added Paris.").fetchSemanticsNode().boundsInRoot.top)
         assertEquals(last.size.height.toFloat(), last.boundsInRoot.height, 1f)
         described("Close").performClick()
@@ -353,8 +355,49 @@ class AccountAppTest {
         assertEquals("•".repeat(10), field("Password").typed())
         compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick()
         assertEquals("Abcdefghi1", field("Password").typed())
+        // Recent apps would keep a picture of it.
+        assertTrue("the screen is private", isPrivate())
+        compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick()
+        compose.onAllNodes(hasContentDescription("Hide password"))[0].performScrollTo().performClick()
+        assertTrue("the other one still shows", isPrivate())
         described("Hide password").performClick()
         assertEquals("•".repeat(10), field("Password").typed())
+        assertFalse(isPrivate())
+        compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick()
+        described("Back").performClick()
+        compose.waitForIdle()
+        assertFalse("only that screen", isPrivate())
+    }
+
+    /** Recent apps show the screen itself when they open over it. The notification shade takes the window's focus as they do. */
+    @Test
+    fun shownPasswordsAreHiddenWhenAnotherWindowIsInUse() {
+        fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+        startAtSignUp()
+        field("Password").performTextInput("Abcdefghi1")
+        field("Confirm password").performTextInput("Abcdefghi2")
+        repeat(2) { compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick() }
+        assertEquals("Abcdefghi1" to "Abcdefghi2", field("Password").typed() to field("Confirm password").typed())
+        try {
+            shell("cmd statusbar expand-notifications")
+            compose.waitUntil(5_000) { field("Password").typed() == "•".repeat(10) }
+            assertEquals("•".repeat(10), field("Confirm password").typed())
+            assertTrue("still private", isPrivate())
+        } finally {
+            shell("cmd statusbar collapse")
+        }
+        compose.waitUntil(5_000) { !isPrivate() }
+        // It stays hidden, and nothing that was typed is lost.
+        assertEquals("•".repeat(10), field("Password").typed())
+        repeat(2) { compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick() }
+        assertEquals("Abcdefghi1" to "Abcdefghi2", field("Password").typed() to field("Confirm password").typed())
+        assertTrue(isPrivate())
+    }
+
+    private fun isPrivate(): Boolean {
+        var on = false
+        activity.onActivity { on = it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
+        return on
     }
 
     @Test

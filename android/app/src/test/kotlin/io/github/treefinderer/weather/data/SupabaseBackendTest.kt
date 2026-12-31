@@ -1,5 +1,6 @@
 package io.github.treefinderer.weather.data
 
+import io.github.treefinderer.weather.FakePictures
 import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.AirReading
 import io.github.treefinderer.weather.model.CardWeather
@@ -7,15 +8,23 @@ import io.github.treefinderer.weather.model.DailyPrecipitation
 import io.github.treefinderer.weather.model.DailySunshine
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
+import io.github.treefinderer.weather.model.Picture
+import io.github.treefinderer.weather.model.Pictures
 import io.github.treefinderer.weather.model.Provider
 import io.github.treefinderer.weather.model.SeaReading
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
+import io.github.treefinderer.weather.model.Webcam
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.OutgoingContent
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -26,15 +35,15 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
-import java.time.Instant
-import java.time.LocalDate
 
 /** supabase-kt as this app sets it up, against mocked HTTP: sign-in, session and queries (criteria 5, 6 and 7). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -46,7 +55,7 @@ class SupabaseBackendTest {
         private val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val server = MockServer(dispatcher)
         val store = MemoryStore(stored)
-        val backend = SupabaseBackend(server.engine, store.sessions, Instant::now, dispatcher, server.engine)
+        val backend = SupabaseBackend(server.engine, store.sessions, Instant::now, dispatcher, server.engine, FakePictures())
     }
 
     private fun live() = storedSession(Instant.now().plusSeconds(3000))
@@ -146,7 +155,7 @@ class SupabaseBackendTest {
         world.backend.account.cities().last()
         assertEquals(1, world.server.requests.count { it.isRefresh })
         val tokens = world.server.requests.filter { it.isRead }.map { it.headers[HttpHeaders.Authorization] }
-        assertEquals("the list's three reads and the cards' three", List(6) { "Bearer access-2" }, tokens)
+        assertEquals("the list's three reads and the cards' four", List(7) { "Bearer access-2" }, tokens)
     }
 
     @Test
@@ -325,7 +334,7 @@ class SupabaseBackendTest {
 
         val byTable = world.server.requests.associateBy { it.url.encodedPath }
         assertEquals(
-            setOf("profiles", "user_cities", "latest_readings", "latest_air_quality", "latest_sea_temperature", "latest_sunshine").map { "/rest/v1/$it" }.toSet(),
+            setOf("profiles", "user_cities", "latest_readings", "latest_air_quality", "latest_sea_temperature", "latest_sunshine", "latest_pictures").map { "/rest/v1/$it" }.toSet(),
             byTable.keys,
         )
         assertEquals("city_id,$AIR", byTable.getValue("/rest/v1/latest_air_quality").url.parameters["select"])
@@ -336,7 +345,7 @@ class SupabaseBackendTest {
             assertEquals("eq.$USER", it["id"])
         }
         byTable.getValue("/rest/v1/user_cities").url.parameters.let {
-            assertEquals("city_id,added_at,cities(id,name,admin1,country,lat,lon,timezone)", it["select"])
+            assertEquals("city_id,added_at,cities(id,name,admin1,country,lat,lon,timezone,webcam_id,webcam_title,webcam_page_url,webcam_player_url,webcam_status)", it["select"])
             assertEquals("eq.$USER", it["user_id"])
             assertTrue(it["order"]!!.startsWith("added_at.asc"))
         }
@@ -413,7 +422,7 @@ class SupabaseBackendTest {
         testScheduler.advanceTimeBy(999)
         assertEquals(listOf("readings"), world.server.requests.map { it.table })
         val steps = replies.await().map { (it as Loaded.Success).value.weather }
-        assertEquals("the readings first, then each part", Weather(), steps.first())
+        assertEquals("the readings first, then each part", Weather(pictures = Part.NotOffered), steps.first())
         assertEquals(5, steps.size)
         assertEquals(
             Weather(
@@ -421,6 +430,7 @@ class SupabaseBackendTest {
                 Part.Ready(listOf(SeaReading(Slot.NIGHT, to, null))),
                 Part.Ready(listOf(DailyPrecipitation(to.minusDays(1), 1.5, 0.0))),
                 Part.Ready(listOf(DailySunshine(to.minusDays(1), 120.0))),
+                Part.NotOffered,
             ),
             steps.last(),
         )
@@ -499,8 +509,8 @@ class SupabaseBackendTest {
             }
         }
         val list = (world.backend.account.cities().last() as Loaded.Success).value.cities.map { it.weather }
-        assertEquals(CardWeather(null, Latest(null), Latest(null)), list[0])
-        assertEquals(CardWeather(null, Latest(SeaReading(Slot.DAY, to, 16.2)), Latest(null)), list[1])
+        assertEquals(CardWeather(null, Latest(null), Latest(null), Part.Ready(null)), list[0])
+        assertEquals(CardWeather(null, Latest(SeaReading(Slot.DAY, to, 16.2)), Latest(null), Part.Ready(null)), list[1])
     }
 
     @Test
@@ -516,6 +526,167 @@ class SupabaseBackendTest {
         assertEquals(2, world.server.requests.count { it.isRefresh })
     }
 
+    // --- Pictures and webcams (spec 0029, phase 5) ---
+
+    private fun row(city: Int, date: String, slot: String) =
+        """{"city_id":$city,"local_date":"$date","slot":"$slot","layer":"VIIRS_TrueColor","bbox":[58,8,61,13],"storage_path":"$city/$date/$slot.jpg"}"""
+
+    /** Storage's reply for each path that was asked for, except the ones it doesn't have. */
+    private fun MockRequestHandleScope.signed(request: HttpRequestData, vararg gone: String): HttpResponseData = json(
+        request.signing().first.joinToString(",", "[", "]") {
+            if (it in gone) """{"error":"Either the object does not exist or you do not have access to it","path":"$it","signedURL":null}"""
+            else """{"error":null,"path":"$it","signedURL":"/object/sign/city-pictures/$it?token=t"}"""
+        },
+    )
+
+    private fun HttpRequestData.signing(): Pair<List<String>, String?> =
+        (parseJson(String((body as OutgoingContent.ByteArrayContent).bytes())) as JsonObject).let { body -> (body["paths"] as JsonArray).map { it.jsonPrimitive.content } to body.text("expiresIn") }
+
+    private fun address(path: String) = "${SupabaseConfig.URL}/storage/v1/object/sign/city-pictures/$path?token=t"
+
+    private val followed = """[{"city_id":2,"cities":{"id":2,"name":"Oslo"}},{"city_id":1,"cities":{"id":1,"name":"Lisbon"}},{"city_id":3,"cities":{"id":3,"name":"Paris"}}]"""
+
+    @Test
+    fun `the cards' pictures get their addresses in one request`() = runTest {
+        val world = World(this, live())
+        world.backend.restoreSession()
+        world.server.respondTo = {
+            when (it.table) {
+                "user_cities" -> json(followed)
+                "latest_pictures" -> json("[${row(1, "2026-12-28", "day")},${row(2, "2026-12-28", "night")}]")
+                "city-pictures" -> signed(it, "1/2026-12-28/day.jpg")
+                else -> json("[]")
+            }
+        }
+        val cards = (world.backend.account.cities().last() as Loaded.Success).value.cities.map { it.weather.picture }
+        val oslo = Picture(Slot.NIGHT, to.minusDays(1), "VIIRS_TrueColor", listOf(58.0, 8.0, 61.0, 13.0), "2/2026-12-28/night.jpg", address("2/2026-12-28/night.jpg"))
+        assertEquals("one without a file, and one without a row", listOf(oslo, "1/2026-12-28/day.jpg" to null, null), cards.map { (it as Part.Ready).value }.let { (a, b, c) -> listOf(a, b!!.path to b.address, c) })
+        val sign = world.server.requests.single { it.table == "city-pictures" }
+        assertEquals(HttpMethod.Post to "/storage/v1/object/sign/city-pictures", sign.method to sign.url.encodedPath)
+        assertEquals(listOf("1/2026-12-28/day.jpg", "2/2026-12-28/night.jpg") to "3600", sign.signing())
+        assertEquals("Bearer access-1", sign.headers[HttpHeaders.Authorization])
+        assertEquals("city_id,$PICTURE", world.server.requests.single { it.table == "latest_pictures" }.url.parameters["select"])
+    }
+
+    @Test
+    fun `when the pictures' list or addresses fail, every card says so and the rest stays`() = runTest {
+        for (broken in listOf("latest_pictures", "city-pictures")) {
+            val failures = listOf<suspend MockRequestHandleScope.() -> HttpResponseData>({ json("{}", 500) }, { json("not json") }, { throw IOException("offline") }, { awaitCancellation() })
+            failures.forEach { failure ->
+                val world = World(this, live())
+                world.backend.restoreSession()
+                world.server.respondTo = {
+                    when (it.table) {
+                        broken -> failure()
+                        "user_cities" -> json(followed)
+                        "latest_pictures" -> json("[${row(1, "2026-12-28", "day")}]")
+                        else -> json("[]")
+                    }
+                }
+                val cards = (world.backend.account.cities().last() as Loaded.Success).value.cities.map { it.weather }
+                assertEquals(broken, List(3) { Part.Failed }, cards.map { it.picture })
+                assertEquals(List(3) { Latest(null) }, cards.map { it.air })
+            }
+        }
+    }
+
+    @Test
+    fun `a period's pictures come only when asked for`() = runTest {
+        val world = World(this, live())
+        world.backend.restoreSession()
+        world.server.respondTo = {
+            when (it.table) {
+                "city_pictures" -> json("[${row(7, "2026-12-28", "day")},${row(7, "2026-12-27", "night")}]")
+                "city-pictures" -> signed(it)
+                else -> json("[]")
+            }
+        }
+        suspend fun pictures(asked: Boolean) = world.backend.account.history(7, from, to, pictures = asked).toList().map { (it as Loaded.Success).value.weather.pictures }
+        assertEquals(setOf<Part<Pictures>>(Part.NotOffered), pictures(asked = false).toSet())
+        assertFalse(world.server.requests.any { "pictures" in it.table })
+
+        val steps = pictures(asked = true)
+        assertEquals(Part.Loading, steps.first())
+        val loaded = (steps.last() as Part.Ready).value
+        assertEquals(listOf(address("7/2026-12-28/day.jpg"), address("7/2026-12-27/night.jpg")), loaded.rows.map { it.address })
+        assertFalse(loaded.failed)
+        world.server.requests.single { it.table == "city_pictures" }.url.parameters.let {
+            assertEquals(PICTURE, it["select"])
+            assertEquals("eq.7", it["city_id"])
+            assertEquals(listOf("gte.2025-12-30", "lte.2026-12-29"), it.getAll("local_date"))
+            assertEquals("local_date.desc,slot.asc", it["order"]?.replace(".nullslast", ""))
+        }
+        assertEquals("one request for all of them", 1, world.server.requests.count { it.table == "city-pictures" })
+    }
+
+    @Test
+    fun `pictures without addresses are still listed, and a failed list isn't an empty one`() = runTest {
+        val world = World(this, live())
+        world.backend.restoreSession()
+        suspend fun pictures() = (world.backend.account.history(7, from, to, pictures = true).last() as Loaded.Success).value.weather.pictures
+        world.server.respondTo = { if (it.table == "city_pictures") json("[${row(7, "2026-12-28", "day")}]") else if (it.table == "city-pictures") json("{}", 400) else json("[]") }
+        val unsigned = (pictures() as Part.Ready).value
+        assertTrue(unsigned.failed)
+        assertEquals(listOf("7/2026-12-28/day.jpg" to null), unsigned.rows.map { it.path to it.address })
+        world.server.respondTo = { if (it.table == "city_pictures") json("{}", 500) else json("[]") }
+        assertEquals(Part.Failed, pictures())
+        world.server.requests.clear()
+        world.server.respondTo = { json("[]") }
+        assertEquals(Part.Ready(Pictures(emptyList())), pictures())
+        assertFalse("nothing to ask addresses for", world.server.requests.any { it.table == "city-pictures" })
+    }
+
+    @Test
+    fun `a session that ends while addresses are asked for is said to have ended`() = runTest {
+        val world = World(this, live())
+        world.backend.restoreSession()
+        world.server.respondTo = {
+            when {
+                it.isRefresh -> json("""{"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token"}""", 400)
+                it.table == "city_pictures" -> json("[${row(7, "2026-12-28", "day")}]")
+                it.table == "city-pictures" -> json("{}", 401)
+                else -> json("[]")
+            }
+        }
+        assertTrue(Loaded.SessionEnded in world.backend.account.history(7, from, to, pictures = true).toList())
+    }
+
+    @Test
+    fun `cities load without their webcams when the server can't give those`() = runTest {
+        val world = World(this, live())
+        world.backend.restoreSession()
+        world.server.respondTo = {
+            when {
+                it.table != "user_cities" -> json("[]")
+                "webcam" in it.url.parameters["select"]!! -> json("""{"code":"42703","message":"column cities_1.webcam_id does not exist"}""", 400)
+                else -> json(followed)
+            }
+        }
+        val list = (world.backend.account.cities().last() as Loaded.Success).value.cities
+        assertEquals(listOf("Oslo", "Lisbon", "Paris"), list.map { it.city.name })
+        assertTrue(list.all { it.city.webcam == null })
+        assertEquals(listOf(true, false), world.server.requests.filter { it.table == "user_cities" }.map { "webcam" in it.url.parameters["select"]!! })
+
+        world.server.requests.clear()
+        world.server.respondTo = { throw IOException("offline") }
+        assertEquals(Loaded.Failed, world.backend.account.cities().last())
+        assertEquals("a lost connection isn't tried twice", 1, world.server.requests.count { it.table == "user_cities" })
+    }
+
+    @Test
+    fun `a webcam needs a status and both https addresses`() {
+        fun city(fields: String) = (parseJson("""{"id":1,"name":"Oslo"$fields}""") as JsonObject).toCity()!!.webcam
+        val page = "https://example.com/page"
+        fun found(title: String, page: String, player: String) = city(""","webcam_status":"found","webcam_title":$title,"webcam_page_url":"$page","webcam_player_url":"$player"""")
+        assertEquals(Webcam.Found("Harbour", page, "https://example.com/player"), found("\"Harbour\"", page, "https://example.com/player"))
+        assertEquals("Webcam", (found("null", page, "https://example.com/player") as Webcam.Found).name)
+        assertNull(found("\"Harbour\"", page, "http://example.com/player"))
+        assertNull(found("\"Harbour\"", "javascript:alert(1)", "https://example.com/player"))
+        assertEquals(Webcam.None, city(""","webcam_status":"none""""))
+        assertNull(city(""","webcam_status":null"""))
+        assertNull(city(""))
+    }
+
     private val HttpRequestData.table get() = url.encodedPath.substringAfterLast('/')
 
     private fun assertOnlyReads(world: World) = world.server.requests.forEach {
@@ -527,6 +698,7 @@ class SupabaseBackendTest {
         const val AIR = "local_date,slot,european_aqi,pm2_5_ugm3,uv_index,alder_pollen,birch_pollen,grass_pollen"
         const val SEA = "local_date,slot,sea_surface_temperature_c"
         const val SUNSHINE = "local_date,sunshine_s"
+        const val PICTURE = "local_date,slot,layer,bbox,storage_path"
         const val COLUMNS = "source,slot,local_date,temperature_c,feels_like_c,humidity_pct,wind_speed_ms,precipitation_mm,weather_code"
     }
 }
