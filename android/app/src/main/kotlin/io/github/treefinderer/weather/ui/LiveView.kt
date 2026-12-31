@@ -55,6 +55,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.treefinderer.weather.calc.PictureText
 import io.github.treefinderer.weather.calc.WebcamText
+import io.github.treefinderer.weather.data.PlayerFiles
 import io.github.treefinderer.weather.model.Webcam
 
 /** The city whose live view is open. Only one is at a time. It survives turning the phone, and nothing else. */
@@ -129,10 +130,12 @@ private fun Player(webcam: Webcam.Found, onLink: (String) -> Unit) = Box(
     // A failed one is destroyed at once.
     if (view != null && state != PlayerState.FAILED) {
         DisposableEffect(view) {
+            PlayerFiles.opened()
             onDispose {
                 // The timers are shared with the next one.
                 view.resumeTimers()
                 view.destroy()
+                PlayerFiles.closed()
             }
         }
         LifecycleStartEffect(view) {
@@ -154,6 +157,7 @@ private fun Player(webcam: Webcam.Found, onLink: (String) -> Unit) = Box(
 
 /** A WebView that shows [address] and no other page. Any other https link that is tapped goes to [onLink]. */
 internal fun playerView(context: Context, address: String, onLink: (String) -> Unit, onReady: () -> Unit, onFailed: () -> Unit): WebView = WebView(context).apply {
+    PlayerFiles.used()
     lockDown()
     // Left to itself, the page takes the box's height for 0.
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)

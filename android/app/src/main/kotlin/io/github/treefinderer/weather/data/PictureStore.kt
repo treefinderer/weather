@@ -55,6 +55,7 @@ internal class CachedPictures(private val context: Context, engine: HttpClientEn
         current = null
         disk = null
         root.deleteRecursively()
+        PlayerFiles.clear(context)
     }
 }
 
