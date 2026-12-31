@@ -7296,6 +7296,30 @@
       }
       return Object.assign({ sent: mock.requests.map(r => JSON.parse(r.body).messages.map(m => [m.role, m.content])) }, chatState());
     });
+
+    // Postcards (specs 0030 and 0031): from the readings and pictures to the card's text and its file's name.
+    const PC = FIX.postcard;
+    for (const unit of ["C", "F"]) {
+      await load(unit, PC.cities);
+      const city = chain => PC.cities.find(c => c.id === ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id")[1]);
+      const within = field => chain => pages(city(chain)[field].filter(r => r.local_date >= ops(chain, "gte")[0][1] && r.local_date <= ops(chain, "lte")[0][1]))(chain);
+      sb.replies["cities.select"] = chain => ({ data: rowOf(city(chain)), error: null });
+      sb.replies["readings.select"] = within("readings");
+      sb.replies["city_pictures.select"] = within("pictures");
+      ["air_quality", "sea_temperature", "daily_precip", "daily_sunshine"].forEach(table => { sb.replies[table + ".select"] = { data: [], error: null }; });
+      const gone = PC.cities.flatMap(c => c.unsigned);
+      sb.replies["storage.createSignedUrls"] = paths => ({ data: paths.map(path => ({ path, signedUrl: gone.includes(path) ? null : PIXEL + "#" + path, error: null })), error: null });
+      for (const want of PC.cards.filter(x => x.unit === unit)) {
+        await open(want.city, "7d", want.source);
+        await loaded();
+        doc.querySelector('#history-table tbody tr[data-date="' + want.date + '"] td[data-slot="' + want.slot + '"]').click();
+        const data = win.Wx.historyPostcard(), signed = !!(data.picture && data.picture.url);
+        const got = { picture: data.picture ? data.picture.row.storage_path : "", signed,
+          lines: win.Wx.postcard.lines(Object.assign({}, data, { line: want.line, drawn: signed })), file: win.Wx.postcard.fileName(data) };
+        got.title = data.city.name + ", " + got.lines[1];
+        matches(["postcard", want.city, want.date, want.slot, want.source, "°" + unit, JSON.stringify(want.line)].join(" "), got, want);
+      }
+    }
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
