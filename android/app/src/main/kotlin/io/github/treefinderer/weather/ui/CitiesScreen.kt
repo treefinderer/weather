@@ -153,14 +153,14 @@ fun CitiesScreen(
 }
 
 @Composable
-private fun NoCities(onSearch: (() -> Unit)?, button: Modifier) = Column(
+private fun NoCities(onSearch: (() -> Unit)?, modifier: Modifier) = Column(
     Modifier.fillMaxWidth().padding(vertical = 24.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     Image(painterResource(R.drawable.wx_partly_cloudy_day), null, Modifier.size(72.dp))
     StatusText(CityText.EMPTY)
-    if (onSearch != null) AddCityButton(onSearch, button)
+    if (onSearch != null) AddCityButton(onSearch, modifier)
 }
 
 /** What an account can do with its list. */
