@@ -61,6 +61,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
@@ -181,6 +183,25 @@ class WeatherAppTest {
     fun backOnWelcomeLeavesTheApp() {
         start(signedIn = false)
         activity.onActivity { assertFalse("nothing in the app catches Back", it.onBackPressedDispatcher.hasEnabledCallbacks()) }
+    }
+
+    @Test
+    fun theNavigationBarNeverHidesWhatTheKeyboardIsOnOnWelcome() {
+        start(signedIn = false)
+        var screen = 0
+        activity.onActivity {
+            val bars = ViewCompat.getRootWindowInsets(it.window.decorView)!!.getInsets(WindowInsetsCompat.Type.systemBars())
+            screen = it.window.decorView.height - bars.bottom
+        }
+        // Nothing has focus while it goes round to the top.
+        val stops = (1..12).mapNotNull {
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+            compose.waitForIdle()
+            compose.onAllNodes(isFocused()).fetchSemanticsNodes().singleOrNull()?.also { stop ->
+                assertTrue("Tab $it: ${stop.boundsInWindow} in $screen", stop.boundsInWindow.bottom <= screen)
+            }?.id
+        }
+        assertTrue("$stops", stops.toSet().size >= 9)
     }
 
     @Test
@@ -1151,6 +1172,8 @@ class WeatherAppTest {
         val next = compose.onNodeWithContentDescription("Next good day").assertIsNotEnabled()
         previous.performClick()
         picked(mild[2], 2, 3).assertExists()
+        // A button only takes focus once a key was used.
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
         previous.performSemanticsAction(SemanticsActions.RequestFocus)
         previous.performKeyInput { pressKey(Key.MoveHome) }
         compose.waitForIdle()
@@ -1182,7 +1205,8 @@ class WeatherAppTest {
         // A year of squares on a real canvas.
         choosePeriod("Last 12 months")
         button("Run").performScrollTo().performClick()
-        picked(mild[3], 4, 4).performScrollTo().assertIsDisplayed()
+        // It started last year, so its dates say theirs.
+        described("${Format.day(mild[3], true)}, good running day, 4 of 4").performScrollTo().assertIsDisplayed()
     }
 
     private fun result() = compose.onNode(hasText(", it was ", substring = true))
@@ -1192,8 +1216,11 @@ class WeatherAppTest {
     private fun play() {
         button("Play").performScrollTo().performClick()
         compose.waitForIdle()
-        text("Temperature").assertExists()
+        card().assertIsDisplayed()
     }
+
+    /** The game's reading, which speaks as one. */
+    private fun card() = described(". Temperature ")
 
     /** Criterion 7, with made-up data. */
     @Test
@@ -1291,7 +1318,6 @@ class WeatherAppTest {
         openOslo()
         openExplore("Which city was it?")
         play()
-        val card = described(". Temperature ")
         repeat(3) {
             // The last answer, with the header and the top of the card above the screen.
             answer("Lisbon").performScrollTo().performClick()
@@ -1299,13 +1325,13 @@ class WeatherAppTest {
             result().assertIsDisplayed().assertIsFocused()
             // As far down as Next can still be pressed.
             val next = button("Next").performScrollTo()
-            val room = next.getUnclippedBoundsInRoot().top - described("Jump to").getUnclippedBoundsInRoot().bottom - 8.dp
+            val room = next.getUnclippedBoundsInRoot().top - button("Jump to").getUnclippedBoundsInRoot().bottom - 8.dp
             val pixels = room.value * application.resources.displayMetrics.density
             compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, pixels) }
             row("Which city was it?").assertIsNotDisplayed()
             next.performClick()
             compose.waitForIdle()
-            card.assertIsDisplayed().assertIsFocused()
+            card().assertIsDisplayed().assertIsFocused()
         }
     }
 
@@ -1324,9 +1350,8 @@ class WeatherAppTest {
         val before = scrolled()
         reply.complete(Unit)
         compose.waitForIdle()
-        text("Temperature").assertExists()
+        card().assertExists().assertIsNotFocused()
         assertEquals(before, scrolled(), 0f)
-        described(". Temperature ").assertIsNotFocused()
     }
 
     @Test
@@ -1342,7 +1367,7 @@ class WeatherAppTest {
         button("Explore a demo account").performScrollTo().performClick()
         openOslo()
         button("Play").performScrollTo().assertIsDisplayed()
-        text("Temperature").assertDoesNotExist()
+        card().assertDoesNotExist()
     }
 
     @Test
@@ -1368,9 +1393,11 @@ class WeatherAppTest {
         assertReaderOn("the story's button", button(name))
         openExplore("Which city was it?")
         play()
-        assertReaderOn("the card", described(". Temperature "))
+        assertReaderOn("the card", card())
         answer("Oslo").performScrollTo().performClick()
         assertReaderOn("the answer", result())
+        button("Next").performScrollTo().performClick()
+        assertReaderOn("the next card", card())
     }
 
     // --- Every screen ---
