@@ -385,7 +385,9 @@ class WeatherAppTest {
         // From another time than the card's own.
         text("Sea: 8°C  Night (12am), Dec 29").assertExists()
         described("PM2.5").assertDoesNotExist()
-        described("Show details, Lisbon").assertDoesNotExist()
+        // Without readings there is only Remove.
+        described("Show details, Lisbon").performScrollTo().performClick()
+        described("Remove, Lisbon").assertExists()
         val details = described("details, Oslo").performScrollTo()
         assertEquals("Collapsed", details.state())
         details.performClick()

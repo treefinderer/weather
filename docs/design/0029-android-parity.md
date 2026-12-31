@@ -364,7 +364,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 - **Search screen:** Back arrow, the field with the keyboard up, results below. Each result is a 56dp row: name, then region and country in muted, wrapping. Right side: "Added" or "Adding…", in muted. While one is being added, no other can be chosen.
 - When the tenth city is added, the limit text takes the place of the field here too.
 - After adding: "Added Oslo." in `ok`, the field clears and you can add another. Back shows the new card. Errors show under the field with the website's messages. The number of suggestions is spoken politely.
-- **Remove:** a text button in `error` at the end of the card's details. It opens a dialog:
+- **Remove:** a text button in `error` at the end of the card's details. A card without readings has "Show details" for it too. It opens a dialog:
 
 ```
 | Remove Oslo?                     |
@@ -382,7 +382,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 - **Sign in** loses the "Opens the website…" paragraph and its line. "Please confirm your email first." is followed by an outlined "Resend confirmation email".
 - **Success** replaces the form with the message in `ok`. For the reset it is followed by "The link opens the website, where you choose a new password."
 
-**On another screen.** Leaving a screen doesn't stop what it sent. The outcome then shows in a card under whichever screen is open, which gets that much shorter, so nothing is covered, with a "Close" cross, and goes when that screen is left. An outcome that couldn't be checked also stays on its own screen.
+**On another screen.** Leaving a screen doesn't stop what it sent. The outcome then shows in a card under whichever screen is open, which gets that much shorter, so nothing is covered. It waits while the keyboard leaves too little room for both. It has a "Close" cross, and goes when that screen is left. An outcome that couldn't be checked also stays on its own screen.
 
 **Writing states, for phases 4 and 6**
 

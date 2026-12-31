@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
@@ -215,7 +217,14 @@ private fun RemoveDialog(name: String, onCancel: () -> Unit, onRemove: () -> Uni
 private class Removing(val task: Task?, val message: Message?, val onCheck: () -> Unit, val onAsk: () -> Unit)
 
 @Composable
-private fun RemoveButton(city: String, removing: Removing) = Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+private fun RemoveButton(city: String, removing: Removing) {
+    val inView = remember { BringIntoViewRequester() }
+    LaunchedEffect(removing.message) { if (removing.message != null) inView.bringIntoView() }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(inView).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { RemoveContent(city, removing) }
+}
+
+@Composable
+private fun RemoveContent(city: String, removing: Removing) {
     val busy = removing.task?.busy == true
     val label = if (busy) "Removing…" else "Remove"
     removing.message?.let { Outcome(it, removing.onCheck, Modifier.padding(vertical = 8.dp)) }
@@ -223,7 +232,7 @@ private fun RemoveButton(city: String, removing: Removing) = Column(Modifier.fil
     if (removing.task?.unresolved != true) {
         TextAction(
             label, { if (!busy) removing.onAsk() },
-            Modifier.semantics(mergeDescendants = true) { contentDescription = "$label, $city"; if (busy) disabled() }, color = MaterialTheme.colorScheme.error,
+            Modifier.semantics { if (busy) disabled() }, color = MaterialTheme.colorScheme.error, spoken = "$label, $city",
         )
     }
 }

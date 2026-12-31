@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -29,7 +30,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -213,8 +216,13 @@ private fun Screens(nav: NavHostController, start: String, tasks: AccountTasks, 
     val entry by nav.currentBackStackEntryAsState()
     val all by tasks.all.collectAsStateWithLifecycle()
     val screen = entry?.destination?.route
-    LaunchedEffect(screen, all) { if (screen != null) tasks.shownOn(screen) }
-    val notices = if (screen == null) emptyList() else {
+    // A notice waits while the keyboard leaves no room for it and what is being typed.
+    val density = LocalDensity.current
+    val keyboard = WindowInsets.ime.getBottom(density)
+    val left = with(density) { (LocalWindowInfo.current.containerSize.height - keyboard).toDp() } / density.fontScale
+    val wait = keyboard > 0 && left < 400.dp
+    LaunchedEffect(screen, all, wait) { if (screen != null && !wait) tasks.shownOn(screen) }
+    val notices = if (screen == null || wait) emptyList() else {
         all.keys.filter { screen !in it.screens }.mapNotNull { id -> all.messageOn(screen, id)?.let { id to it } }
     }
     // The screen gets shorter while a notice shows, so nothing on it is ever covered. The system's bar is then under the notice.
@@ -242,7 +250,7 @@ private fun NavGraphBuilder.accountScreens(app: AppViewModel, nav: NavHostContro
         val tasks by app.tasks.all.collectAsStateWithLifecycle()
         SearchScreen(
             search.text, ui, cities.list, tasks[TaskId.Add], tasks.messageOn(SEARCH_CITY, TaskId.Add),
-            search::type, search::submit, app::add, { app.tasks.check(TaskId.Add) }, nav::back,
+            { app.tasks.dismiss(TaskId.Add); search.type(it) }, search::submit, app::add, { app.tasks.check(TaskId.Add) }, nav::back,
         )
     }
     composable(SETTINGS) {

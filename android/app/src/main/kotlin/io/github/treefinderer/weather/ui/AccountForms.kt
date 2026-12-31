@@ -1,11 +1,14 @@
 package io.github.treefinderer.weather.ui
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -23,14 +26,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -38,6 +49,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import io.github.treefinderer.weather.R
 import io.github.treefinderer.weather.calc.AccountText
 
@@ -51,17 +64,17 @@ fun SignUpScreen(task: Task?, onSubmit: (email: String, password: String, confir
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
-    val submit = { onSubmit(email, password, confirm) }
     LaunchedEffect(task?.message) {
         if (task?.message?.tone != Tone.OK) return@LaunchedEffect
         password = ""
         confirm = ""
     }
-    Form("Create an account", task, "Create account", "Creating account…", submit, onBack, links = {
+    Form("Create an account", task, "Create account", "Creating account…", { onSubmit(email, password, confirm) }, onBack, links = {
         Text("Already have an account?", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextAction("Sign in", onSignIn)
-    }) { locked, focus ->
+    }) { locked, submit, focus ->
         EmailField(email, { email = it }, locked, ContentType.NewUsername + ContentType.EmailAddress, focus)
+        Spacer(Modifier.height(4.dp))
         NewPasswords("Password", "Confirm password", password, { password = it }, confirm, { confirm = it }, locked, focus, submit)
     }
 }
@@ -70,11 +83,10 @@ fun SignUpScreen(task: Task?, onSubmit: (email: String, password: String, confir
 @Composable
 fun ForgotScreen(typed: String, task: Task?, onSubmit: (email: String) -> Unit, onSignIn: () -> Unit, onBack: () -> Unit) {
     var email by rememberSaveable { mutableStateOf(typed) }
-    val submit = { onSubmit(email) }
     Form(
-        "Forgot password", task, "Send reset link", "Sending…", submit, onBack, afterwards = AccountText.RESET_LINK,
+        "Forgot password", task, "Send reset link", "Sending…", { onSubmit(email) }, onBack, afterwards = AccountText.RESET_LINK,
         links = { TextAction("Back to sign in", onSignIn) },
-    ) { locked, focus -> EmailField(email, { email = it }, locked, ContentType.Username + ContentType.EmailAddress, focus, submit) }
+    ) { locked, submit, focus -> EmailField(email, { email = it }, locked, ContentType.Username + ContentType.EmailAddress, focus, submit) }
 }
 
 @Composable
@@ -83,7 +95,7 @@ fun ChangePasswordScreen(task: Task?, onSubmit: (current: String, password: Stri
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     val currentFocus = remember { FocusRequester() }
-    val submit = { onSubmit(current, password, confirm) }
+    val mode = LocalInputModeManager.current
     val message = task?.message
     LaunchedEffect(message) {
         if (message?.tone == Tone.OK) {
@@ -93,13 +105,16 @@ fun ChangePasswordScreen(task: Task?, onSubmit: (current: String, password: Stri
         }
         if (message?.text != AccountText.WRONG_CURRENT) return@LaunchedEffect
         current = ""
-        currentFocus.requestFocus()
+        // On a touch screen the keyboard would cover the message.
+        if (mode.inputMode == InputMode.Keyboard) currentFocus.requestFocus()
     }
-    Form(CHANGE_PASSWORD, task, CHANGE_PASSWORD, "Changing password…", submit, onBack) { locked, focus ->
+    Form(CHANGE_PASSWORD, task, CHANGE_PASSWORD, "Changing password…", { onSubmit(current, password, confirm) }, onBack) { locked, submit, focus ->
         Field(
-            "Current password", current, { current = it }, Modifier.focusRequester(currentFocus), type = ContentType.Password, locked = locked,
+            "Current password", current, { current = it }, Modifier.focusRequester(currentFocus),
+            isError = message?.text == AccountText.WRONG_CURRENT && current.isEmpty(), type = ContentType.Password, locked = locked,
             keyboard = passwordKeyboard(ImeAction.Next), actions = next(focus), transformation = PasswordVisualTransformation(),
         )
+        Spacer(Modifier.height(4.dp))
         NewPasswords("New password", "Confirm new password", password, { password = it }, confirm, { confirm = it }, locked, focus, submit)
     }
 }
@@ -115,25 +130,31 @@ private fun Form(
     onBack: () -> Unit,
     afterwards: String? = null,
     links: (@Composable FlowRowScope.() -> Unit)? = null,
-    fields: @Composable ColumnScope.(locked: Boolean, focus: FocusManager) -> Unit,
+    fields: @Composable ColumnScope.(locked: Boolean, submit: () -> Unit, focus: FocusManager) -> Unit,
 ) {
     val busy = task?.busy == true
     val message = task?.message
     val inView = remember { BringIntoViewRequester() }
-    LaunchedEffect(message) { if (message != null) inView.bringIntoView() }
+    val done = remember { FocusRequester() }
+    val hide = hideKeyboard()
+    val submit = { hide(); onSubmit() }
+    LaunchedEffect(message) {
+        // The fields and the button are gone then.
+        if (message?.tone == Tone.OK) done.requestFocus() else if (message != null) inView.bringIntoView()
+    }
     Page(BarActions(onBack = onBack), rememberScrollState(), maxWidth = 480.dp) {
         Spacer(Modifier.height(16.dp))
         ScreenTitle(title)
         Spacer(Modifier.height(12.dp))
         val shown = Modifier.padding(top = 8.dp).bringIntoViewRequester(inView)
         if (message?.tone == Tone.OK) {
-            Outcome(message, {}, shown)
+            Outcome(message, {}, shown.focusRequester(done).focusable())
             if (afterwards != null) Text(afterwards, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
         } else {
-            fields(busy, LocalFocusManager.current)
+            fields(busy, submit, LocalFocusManager.current)
             if (message != null) Outcome(message, {}, shown)
             Spacer(Modifier.height(16.dp))
-            FilledAction(if (busy) busyAction else action, onSubmit, Modifier.fillMaxWidth(), busy = busy)
+            FilledAction(if (busy) busyAction else action, submit, Modifier.fillMaxWidth(), busy = busy)
         }
         if (links != null) FlowRow(Modifier.padding(top = 12.dp)) { links() }
     }
@@ -155,6 +176,8 @@ private fun NewPasswords(
     locked: Boolean, focus: FocusManager, onDone: () -> Unit,
 ) {
     PasswordField(label, password, onPassword, locked, HINT, ImeAction.Next, next(focus))
+    // At a large text size the raised label takes two lines.
+    Spacer(Modifier.height(with(LocalDensity.current) { 12.sp.toDp() }))
     PasswordField(confirmLabel, confirm, onConfirm, locked, null, ImeAction.Done, KeyboardActions(onDone = { onDone() }))
 }
 
@@ -191,6 +214,20 @@ internal fun Field(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val inView = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    // The keyboard can open over a field that already has the focus.
+    val covered = WindowInsets.ime.getBottom(LocalDensity.current)
+    var size by remember { mutableStateOf(Size.Zero) }
+    val line = with(LocalDensity.current) { 44.dp.toPx() }
+    LaunchedEffect(focused, covered) {
+        if (!focused || covered == 0) return@LaunchedEffect
+        // A short page can scroll only once it has made room for the keyboard.
+        repeat(2) { withFrameNanos {} }
+        inView.bringIntoView()
+        // On a turned phone not all of it can fit. Then its text matters more than its label.
+        inView.bringIntoView(Rect(0f, size.height - line, size.width, size.height))
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -208,6 +245,6 @@ internal fun Field(
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface, errorContainerColor = colors.surface,
         ),
-        modifier = modifier.fillMaxWidth().semantics { if (type != null) contentType = type },
+        modifier = modifier.fillMaxWidth().bringIntoViewRequester(inView).onSizeChanged { size = it.toSize() }.onFocusChanged { focused = it.isFocused }.semantics { if (type != null) contentType = type },
     )
 }

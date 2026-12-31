@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
 import android.util.SparseArray
+import android.view.KeyEvent
 import androidx.compose.runtime.State
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -14,10 +15,12 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -125,6 +128,7 @@ class AccountAppTest {
         text("Added Paris.").assertIsDisplayed()
         assertEquals("", field("Search for a city").assertIsFocused().typed())
         search()
+        text("Added Paris.").assertDoesNotExist()
         suggestion(paris, ", already added").assertIsNotEnabled()
         suggestion(texas).assertIsEnabled()
         described("Back").performClick()
@@ -222,6 +226,11 @@ class AccountAppTest {
         compose.waitForIdle()
     }
 
+    private fun confirm() {
+        compose.onNode(hasText("Remove") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForIdle()
+    }
+
     @Test
     fun removeAsksFirstAndThenGoesToTheNextCard() {
         val reply = CompletableDeferred<WriteResult>()
@@ -234,7 +243,7 @@ class AccountAppTest {
         text("Remove Oslo?").assertDoesNotExist()
         assertTrue(backend.account.writes.isEmpty())
         askToRemove("Oslo")
-        button("Remove").performClick()
+        confirm()
         described("Removing…, Oslo").assertIsDisplayed().assertIsNotEnabled()
         reply.complete(WriteResult.Success(CityText.removed("Oslo")))
         compose.waitForIdle()
@@ -245,7 +254,7 @@ class AccountAppTest {
 
         // After the last one only the button for a new one is left.
         askToRemove("Lisbon")
-        button("Remove").performClick()
+        confirm()
         text(CityText.EMPTY).assertIsDisplayed()
         button("Search for a city").assertIsFocused()
     }
@@ -255,12 +264,12 @@ class AccountAppTest {
         backend.account.onWrite = { WriteResult.Failed(CityText.REMOVE_FAILED) }
         start()
         askToRemove("Oslo")
-        button("Remove").performClick()
+        confirm()
         text(CityText.REMOVE_FAILED).performScrollTo().assertIsDisplayed()
         backend.account.onWrite = { WriteResult.Unknown(CityText.CHECKING) }
         backend.account.onCheck = { WriteResult.Unknown(CityText.CHECK_FAILED) }
         askToRemove("Oslo")
-        button("Remove").performClick()
+        confirm()
         text(CityText.CHECK_FAILED).performScrollTo().assertIsDisplayed()
         described("Remove, Oslo").assertDoesNotExist()
         backend.account.onCheck = { WriteResult.Success(CityText.removed("Oslo")) }
@@ -316,7 +325,7 @@ class AccountAppTest {
         reply.complete(WriteResult.Failed(AccountText.WRONG_CURRENT))
         compose.waitForIdle()
         text(AccountText.WRONG_CURRENT).assertExists()
-        assertEquals("", field("Current password").assertIsFocused().typed())
+        assertEquals("", field("Current password").typed())
         assertEquals(10, field("New password").typed().length)
         backend.onAccountWrite = { WriteResult.Unknown(AccountText.PASSWORD_MAY_HAVE_CHANGED) }
         button("Change password").performScrollTo().performClick()
@@ -425,6 +434,90 @@ class AccountAppTest {
         button("Resend confirmation email").performScrollTo().performClick()
         text(AccountText.RESENT).assertIsDisplayed()
         assertEquals(listOf("resend"), backend.accountWrites)
+    }
+
+    // --- With a keyboard, and turning during a write ---
+
+    private fun key(code: Int) {
+        instrumentation.sendKeyDownUpSync(code)
+        compose.waitForIdle()
+    }
+
+    /** Tab until [element] has the focus. */
+    private fun tabTo(element: SemanticsNodeInteraction) {
+        repeat(40) {
+            if (element.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true) return
+            key(KeyEvent.KEYCODE_TAB)
+        }
+        element.assertIsFocused()
+    }
+
+    @Test
+    fun theKeyboardKeepsItsPlaceWhileTheUnitIsSaved() {
+        val reply = CompletableDeferred<WriteResult>()
+        backend.account.onWrite = { reply.await() }
+        start()
+        more("Settings")
+        tabTo(button("°F"))
+        key(KeyEvent.KEYCODE_ENTER)
+        text("Saving…").assertIsDisplayed()
+        button("°F").assertIsFocused().assertIsSelected()
+        reply.complete(WriteResult.Success(AccountText.UNIT_SAVED))
+        compose.waitForIdle()
+        text("Saved").assertIsDisplayed()
+        button("°F").assertIsFocused()
+    }
+
+    @Test
+    fun aCityIsRemovedWithTheKeyboardAlone() {
+        start()
+        described("Show details, Oslo").performScrollTo().performClick()
+        tabTo(described("Remove, Oslo"))
+        key(KeyEvent.KEYCODE_ENTER)
+        button("Cancel").assertIsFocused()
+        key(KeyEvent.KEYCODE_ENTER)
+        text("Remove Oslo?").assertDoesNotExist()
+        assertTrue(backend.account.writes.isEmpty())
+        tabTo(described("Remove, Oslo"))
+        key(KeyEvent.KEYCODE_ENTER)
+        key(KeyEvent.KEYCODE_TAB)
+        key(KeyEvent.KEYCODE_ENTER)
+        assertEquals(listOf<Change>(Change.Remove(Samples.oslo)), backend.account.writes)
+        compose.onNode(hasText("Lisbon, Portugal") and hasClickAction()).assertIsFocused()
+    }
+
+    @Test
+    fun aCityIsAddedWithTheKeyboardAlone() {
+        val reply = CompletableDeferred<WriteResult>()
+        backend.account.onWrite = { reply.await() }
+        startSearching()
+        tabTo(suggestion(paris))
+        key(KeyEvent.KEYCODE_ENTER)
+        suggestion(paris, ", adding").assertIsFocused()
+        // Another press meanwhile sends nothing.
+        key(KeyEvent.KEYCODE_ENTER)
+        reply.complete(WriteResult.Failed(CityText.ADD_FAILED))
+        compose.waitForIdle()
+        suggestion(paris).assertIsFocused()
+        assertEquals(1, backend.account.writes.size)
+    }
+
+    @Test
+    fun turningThePhoneDuringAWriteLosesNothing() {
+        startAtSignUp()
+        val reply = CompletableDeferred<SignUpResult>()
+        backend.onSignUp = { reply.await() }
+        field("Email").performTextInput("test@example.com")
+        button("Create account").performScrollTo().performClick()
+        turn(landscape = true)
+        text("Creating account…").performScrollTo().assertIsNotEnabled().performClick()
+        reply.complete(SignUpResult.Done(WriteResult.Unknown(AccountText.ACCOUNT_MAY_EXIST)))
+        compose.waitForIdle()
+        text(AccountText.ACCOUNT_MAY_EXIST).assertIsDisplayed()
+        turn(landscape = false)
+        text(AccountText.ACCOUNT_MAY_EXIST).assertExists()
+        assertEquals("test@example.com", field("Email").typed())
+        assertEquals(listOf("sign up"), backend.accountWrites)
     }
 
     // --- Demo ---

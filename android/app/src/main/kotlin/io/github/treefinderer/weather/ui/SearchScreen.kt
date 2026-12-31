@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -93,7 +94,8 @@ fun SearchScreen(
     onAdd: (Place) -> Unit,
     onCheck: () -> Unit,
     onBack: () -> Unit,
-) = Page(BarActions(onBack = onBack, refreshing = ui.searching), rememberScrollState()) {
+) = Page(BarActions(onBack = onBack, refreshing = ui.searching), rememberScrollState()) { fit ->
+    val hide = hideKeyboard()
     val field = remember { FocusRequester() }
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -128,7 +130,10 @@ fun SearchScreen(
         Column {
             rows.forEachIndexed { i, row ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                PlaceRow(row, enabled = row.canAdd && adding?.unresolved != true) { onAdd(row.place) }
+                PlaceRow(row, enabled = row.canAdd && adding?.unresolved != true, stacked = fit == Fit.STACKED) {
+                    hide()
+                    onAdd(row.place)
+                }
             }
         }
     }
@@ -141,22 +146,25 @@ fun LimitText(modifier: Modifier = Modifier) =
     Text(CityText.LIMIT, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
 
 @Composable
-private fun PlaceRow(row: Suggestion, enabled: Boolean, onClick: () -> Unit) = Row(
+private fun PlaceRow(row: Suggestion, enabled: Boolean, stacked: Boolean, onClick: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier = Modifier
         .fillMaxWidth()
         .focusRing(RectangleShape, inside = true)
-        .clickable(enabled, role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = row.spoken }
+        // Not switched off, so that the pressed one keeps the focus while it is added.
+        .clickable(role = Role.Button) { if (enabled) onClick() }
+        .semantics { contentDescription = row.spoken; if (!enabled) disabled() }
         .heightIn(min = 56.dp)
         .padding(horizontal = 16.dp, vertical = 8.dp),
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val status: (@Composable (Modifier) -> Unit)? = if (row.status.label.isEmpty()) null else ({ modifier ->
+        Text(row.status.label, modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium, color = muted)
+    })
     Column(Modifier.weight(1f).clearAndSetSemantics {}) {
         Text(row.place.name, style = MaterialTheme.typography.titleMedium, color = if (enabled) MaterialTheme.colorScheme.onSurface else muted)
         if (row.place.region.isNotEmpty()) Text(row.place.region, style = MaterialTheme.typography.bodyMedium, color = muted)
+        if (stacked) status?.invoke(Modifier.padding(top = 2.dp))
     }
-    if (row.status.label.isNotEmpty()) {
-        Text(row.status.label, Modifier.padding(start = 12.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium, color = muted)
-    }
+    if (!stacked) status?.invoke(Modifier.padding(start = 12.dp))
 }

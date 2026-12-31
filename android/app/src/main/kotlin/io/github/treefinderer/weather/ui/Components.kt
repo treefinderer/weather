@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -83,6 +85,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -90,6 +93,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -171,11 +175,12 @@ internal const val DISABLED = 0.45f
 fun FilledAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Button(
-        onClick = onClick,
-        enabled = enabled && !busy,
+        // Not switched off while busy, which would take the focus away.
+        onClick = { if (!busy) onClick() },
+        enabled = enabled,
         colors = ButtonDefaults.buttonColors(colors.primaryContainer, colors.onPrimaryContainer, colors.primaryContainer, colors.onPrimaryContainer),
         contentPadding = ButtonPadding,
-        modifier = modifier.alpha(if (enabled) 1f else DISABLED).focusRing(CircleShape).heightIn(min = 48.dp),
+        modifier = modifier.semantics { if (busy) disabled() }.alpha(if (enabled) 1f else DISABLED).focusRing(CircleShape).heightIn(min = 48.dp),
     ) { ButtonText(text) }
 }
 
@@ -206,23 +211,28 @@ fun OutlinedAction(
             icon()
             Spacer(Modifier.width(8.dp))
         }
-        ButtonText(text, if (spoken == text) Modifier else Modifier.clearAndSetSemantics { contentDescription = spoken })
+        ButtonText(text, spoken)
     }
 }
 
 @Composable
-fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = MaterialTheme.colorScheme.primary) {
+fun TextAction(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = MaterialTheme.colorScheme.primary, spoken: String = text,
+) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
         colors = ButtonDefaults.textButtonColors(contentColor = color, disabledContentColor = color),
         contentPadding = ButtonPadding,
         modifier = modifier.alpha(if (enabled) 1f else DISABLED).focusRing(CircleShape).heightIn(min = 48.dp),
-    ) { ButtonText(text) }
+    ) { ButtonText(text, spoken = spoken) }
 }
 
 @Composable
-private fun ButtonText(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+private fun ButtonText(text: String, spoken: String = text) = Text(
+    text, if (spoken == text) Modifier else Modifier.clearAndSetSemantics { contentDescription = spoken },
+    style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+)
 
 /** A shadow in light, a hairline edge in dark. */
 @Composable
@@ -481,9 +491,24 @@ fun RefreshFailedCard(text: String, busy: Boolean, onTryAgain: () -> Unit) = WxC
     }
 }
 
-/** How one thing that was sent stands. [onCheck] is "Try again", which asks before anything is sent. */
+/** Puts the soft keyboard away, so that it doesn't cover what is about to be said. With a real one, the focus stays where it is. */
 @Composable
-fun Outcome(message: Message, onCheck: () -> Unit, modifier: Modifier = Modifier) = when (message.tone) {
+fun hideKeyboard(): () -> Unit {
+    val focus = LocalFocusManager.current
+    val mode = LocalInputModeManager.current
+    return { if (mode.inputMode == InputMode.Touch) focus.clearFocus() }
+}
+
+/** How one thing that was sent stands. A problem scrolls into view. [onCheck] is "Try again", which asks before anything is sent. */
+@Composable
+fun Outcome(message: Message, onCheck: () -> Unit, modifier: Modifier = Modifier) {
+    val inView = remember { BringIntoViewRequester() }
+    LaunchedEffect(message) { if (message.tone == Tone.ERROR || message.tone == Tone.CHECK_FAILED) inView.bringIntoView() }
+    OutcomeText(message, onCheck, modifier.bringIntoViewRequester(inView))
+}
+
+@Composable
+private fun OutcomeText(message: Message, onCheck: () -> Unit, modifier: Modifier) = when (message.tone) {
     Tone.OK -> Text(
         message.text, modifier.semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = WxTheme.colors.ok,
