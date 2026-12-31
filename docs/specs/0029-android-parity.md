@@ -159,7 +159,7 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 - **Account:** Supabase Auth sign-up, resend, reset request and change password, with `auth.js` rules and messages. Change password checks the current one by signing in, as the website does; a wrong one mustn't end the session.
 - **Email links** use `https://treefinderer.github.io/weather/` as their redirect, so they open the website. The auth library must use the implicit flow, not PKCE: a PKCE link can be completed only by the app that asked for it, so the website couldn't finish it.
 - **Changes to 0013:** the "Create account" and "Forgot password?" buttons and the empty city list now open app screens, and the "Opens the website" line goes. The reset message adds that the link opens the website.
-- **Safety:** passwords are never logged, stored or kept across rotation. While a password is shown with the eye, the screen is kept out of recent apps and screenshots.
+- **Safety:** passwords are never logged, stored or kept across rotation. While a password is shown with the eye, the screen is kept out of recent apps and screenshots, and the password is hidden again as soon as another window is in use (recent apps, the notification shade, a system dialog). What was typed stays.
 - **Demo:** only the °C/°F switch.
 - **How writes are sent:** by a small client of the app's own, not by supabase-kt, whose calls use whichever session is current when they are sent and can store one after sign-out. Its HTTP engine never sends a request again. The bodies are supabase-js's, without its two empty PKCE fields.
 - **Change password** keeps the session from the check of the current password, as the website does, because the server then ends every other session. The website is signed out in other browsers.
@@ -169,7 +169,7 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 
 - **Pictures:** read `latest_pictures` and `city_pictures` (`city_id, local_date, slot, layer, bbox, storage_path`), then ask Storage for one-hour signed URLs in the private `city-pictures` bucket, one batch per load. Sign again after 50 minutes. In the demo, use the `url` in the reply.
 - **Rules:** `Wx.pic` in `common.js`, `mediaFor` in `cities.js`, and `steps`, `defaultStep`, `renderPicture`, `select` in `history.js`. Choosing a point or a table row changes the picture, and the picture changes them, so from this phase the temperature chart always has a selected date. Dates with only a picture are now listed, which closes 0013's known difference.
-- **Phone:** pictures load only when near the screen. Any stored copy stays in the app's private cache, keyed by path rather than signed URL, and is deleted at sign-out.
+- **Phone:** pictures load only when near the screen. Any stored copy stays in the app's private cache, keyed by path rather than signed URL, and is deleted at sign-out. What the player left in the WebView's own cache, cookies and storage goes with it, at sign-out, at the end of a session and on leaving the demo.
 - **Webcam:** read `webcam_id, webcam_title, webcam_page_url, webcam_player_url, webcam_status` from `cities`. If that fails, load cities without them, as `cities.js` does. Rules and Windy credit: `webcam.js`. The app never calls Windy's API or the `webcams` function.
 - **WebView,** created only after "Live view" is tapped and destroyed on hide, on leaving the screen and at sign-out:
   - JavaScript on, because the player needs it, with no JavaScript bridge into the app.
