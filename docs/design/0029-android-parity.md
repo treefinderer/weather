@@ -345,7 +345,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 ```
 
 - **Strip:** one square per date, oldest first: 20dp with 4dp gaps up to 45 dates, 10dp with 2dp gaps above, so 365 days take about 190dp. Good is a filled `chartDay` square, not good a hollow 2dp `outline` square, no reading a 3dp `outline` dot. The website's first and last dates sit under it.
-- **Reaching a day:** the squares aren't buttons. A tap or sideways drag picks the **nearest good day**, which gets a 2dp `onSurface` ring. The two 48dp arrows, "Previous good day" and "Next good day", step through them, so any day can be reached exactly. The newest is picked at first.
+- **Reaching a day:** the squares aren't buttons. A tap or sideways drag picks the **nearest good day**, which gets a 2dp `onSurface` ring. The two 48dp arrows, "Previous good day" and "Next good day", step through them, so any day can be reached exactly. The newest is picked at first. Positions count from the oldest, as the strip runs, so the newest of 12 is "12 of 12". Halfway between two good days, a tap picks the newer.
 - **TalkBack** skips the strip, whose summary is the sentence, and uses the arrows. The date between them is a polite live region: "Dec 14, good running day, 3 of 12". Keyboard: Left, Right, Home and End work on either arrow.
 - No good days: no arrows and no button. Not enough readings: the website's message only.
 - The chosen activity is remembered. "How we count" opens the website's rules.
