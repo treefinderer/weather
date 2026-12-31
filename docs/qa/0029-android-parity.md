@@ -2,7 +2,7 @@
 
 ## Phase 1: all the weather data, and the Welcome page
 
-**Result: PASS (round 2).** Both TalkBack defects from round 1 are fixed and History keeps its place. Two low keyboard defects on Android 8.0 remain open. Criterion 4 (owner's phone check) is pending.
+**Result: PASS (round 2).** Both TalkBack defects from round 1 are fixed and History keeps its place. Two low keyboard defects on Android 8.0 remain open. Criterion 4: the owner confirmed on their phone on 2026-12-30.
 
 - Date: 2026-12-30. Commit tested: `f07b53a`. Round 1 (`deb7398`) failed.
 - Devices: emulators, Android 17 (1080x2400) and Android 8.0. Demo mode, fakes and mocks only; no real account.
@@ -18,7 +18,7 @@
 | 1 Build and parity rows | Pass | Runs above, web group "Android parity" and `ParityTest`. |
 | 2 UI tests and look | Pass | UI tests pass on both versions. Manual: light, dark, landscape, greyscale, 320dp at 200%. |
 | 3 Safe APK | Pass | Only `INTERNET`; one JWT, role `anon`; `sb_secret_` and `sb_publishable_` appear only as library prefixes; backup and cleartext off; minSdk 26. The diff from `origin/main` touches only `android/`, `docs/`, `tests/`, `CLAUDE.md`. |
-| 4 Owner's phone check | **Pending** | See the end. |
+| 4 Owner's phone check | Confirmed 2026-12-30 | See the end. |
 | 5 Same numbers in the demo | Pass | See below. A failed optional read is covered by unit and UI tests (mocked). |
 | Welcome routes | Pass | Back on Sign in and on Welcome, Sign in, demo and exit, About, both "Get started" website links. |
 
@@ -59,19 +59,21 @@ Known, optional: after a font-size or window-height change the place in History 
 - Real sign-in, a real account's data and unit.
 - The website's 200 and 404 checks after release.
 
-## Owner's phone check: PENDING
+## Owner's phone check: confirmed 2026-12-30
+
+The owner answered "It works, merge it" to the list below and did not report on each item separately.
 
 Versions one and phase 1 are checked together. Install the new APK over the old one.
 
-- [ ] It updates without uninstalling, and you are still signed in if you were.
-- [ ] Signed out, the app opens on the Welcome page with the website's pictures.
-- [ ] Sign in with your own account.
-- [ ] Same cities and unit as the website.
-- [ ] History shows daylight, sunshine and air quality, and the numbers match the website.
-- [ ] The other weather sections and the city cards match the website.
-- [ ] Still signed in after force-closing the app.
-- [ ] Each screen is usable with TalkBack.
-- [ ] Sign out works.
+- It updates without uninstalling, and you are still signed in if you were.
+- Signed out, the app opens on the Welcome page with the website's pictures.
+- Sign in with your own account.
+- Same cities and unit as the website.
+- History shows daylight, sunshine and air quality, and the numbers match the website.
+- The other weather sections and the city cards match the website.
+- Still signed in after force-closing the app.
+- Each screen is usable with TalkBack.
+- Sign out works.
 
 ## Phase 2: ranges and comparing
 
@@ -117,13 +119,15 @@ Versions one and phase 1 are checked together. Install the new APK over the old 
 - "Show all" and °F against real data (the demo has at most 10 large-gap days).
 - Pollen while comparing (no counts in December).
 
-## Owner's phone check, phase 2: PENDING
+## Owner's phone check, phase 2: confirmed 2026-12-30
+
+The owner answered "It works, merge it" to the list below and did not report on each item separately.
 
 After phase 1's check. Install the new APK over the old one.
 
-- [ ] It updates without uninstalling, and you are still signed in.
-- [ ] A custom range shows the same numbers as the website.
-- [ ] Comparing two of your cities shows the same Difference as the website.
-- [ ] Tapping a day under "Days over 3°C" (or 5.4°F) opens that row, and "Back to …" returns.
-- [ ] Turning the phone keeps the range and the comparison.
-- [ ] With TalkBack, the new controls can be used.
+- It updates without uninstalling, and you are still signed in.
+- A custom range shows the same numbers as the website.
+- Comparing two of your cities shows the same Difference as the website.
+- Tapping a day under "Days over 3°C" (or 5.4°F) opens that row, and "Back to …" returns.
+- Turning the phone keeps the range and the comparison.
+- With TalkBack, the new controls can be used.
