@@ -305,4 +305,43 @@ class AccountTasksTest {
         assertFalse(shows("about", false))
         assertTrue(shows("cities", true))
     }
+
+    @Test
+    fun `an add, a removal and the unit can be on their way together, and none undoes another`() = test {
+        val app = app()
+        val replies = mutableMapOf<TaskId, CompletableDeferred<WriteResult>>()
+        account.onWrite = { replies.getOrPut(it.task) { CompletableDeferred() }.await() }
+        app.add(bergen)
+        app.remove(Samples.oslo)
+        app.setUnit(TemperatureUnit.F)
+        advanceUntilIdle()
+        assertEquals(3, account.writes.size)
+        listOf(TaskId.SetUnit, remove, TaskId.Add).forEach {
+            replies.getValue(it).complete(WriteResult.Success("Done"))
+            advanceUntilIdle()
+        }
+        assertEquals(listOf("Lisbon", "Bergen"), app.names)
+        assertEquals(TemperatureUnit.F, app.cities.value.list!!.unit)
+        assertTrue(app.tasks.all.value.values.none { it.busy })
+    }
+
+    @Test
+    fun `a check that finds nothing changed frees the next try`() = test {
+        val app = app()
+        account.onWrite = { WriteResult.Unknown("lost") }
+        account.onCheck = { WriteResult.Unknown(CityText.CHECK_FAILED) }
+        app.remove(Samples.oslo)
+        advanceUntilIdle()
+        account.onCheck = { WriteResult.Failed(CityText.REMOVE_FAILED) }
+        app.tasks.check(remove)
+        advanceUntilIdle()
+        assertEquals(Message(CityText.REMOVE_FAILED, Tone.ERROR), app.message(remove))
+        assertEquals(listOf("Oslo", "Lisbon"), app.names)
+        assertEquals(1, account.writes.size)
+        account.onWrite = { WriteResult.Success(CityText.removed("Oslo")) }
+        app.remove(Samples.oslo)
+        advanceUntilIdle()
+        assertEquals(2, account.writes.size)
+        assertEquals(listOf("Lisbon"), app.names)
+    }
 }
