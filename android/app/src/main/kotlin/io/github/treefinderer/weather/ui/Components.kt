@@ -106,6 +106,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import io.github.treefinderer.weather.R
 import io.github.treefinderer.weather.calc.AqiBand
+import io.github.treefinderer.weather.calc.ChatText
 import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.model.TemperatureUnit
 
@@ -266,6 +267,7 @@ data class BarActions(
     val onJump: (() -> Unit)? = null,
     val onRefresh: (() -> Unit)? = null,
     val refreshing: Boolean = false,
+    val onChat: (() -> Unit)? = null,
     val onSettings: (() -> Unit)? = null,
     val onAbout: (() -> Unit)? = null,
     val leaveLabel: String = "",
@@ -340,7 +342,7 @@ private fun MoreMenu(actions: BarActions) = Box {
     var open by remember { mutableStateOf(false) }
     BarIcon(R.drawable.ic_more, "More options", { open = true })
     DropdownMenu(open, { open = false }) {
-        listOf("Settings" to actions.onSettings, "About" to actions.onAbout, actions.leaveLabel to actions.onLeave).forEach { (label, action) ->
+        listOf(ChatText.TITLE to actions.onChat, "Settings" to actions.onSettings, "About" to actions.onAbout, actions.leaveLabel to actions.onLeave).forEach { (label, action) ->
             if (action != null) DropdownMenuItem(
                 text = { Text(label, style = MaterialTheme.typography.bodyLarge) },
                 onClick = { open = false; action() },

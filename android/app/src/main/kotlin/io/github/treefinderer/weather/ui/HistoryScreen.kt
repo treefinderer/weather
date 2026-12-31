@@ -2,8 +2,6 @@ package io.github.treefinderer.weather.ui
 
 import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,12 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -45,8 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -191,34 +181,6 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
                     Unit
                 }
                 Readings(content, ui, actions, fit, places, onPicture, wayBack.takeIf { inRow && back?.section != null })
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Choice(label: String, value: String, options: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier) {
-    var open by remember { mutableStateOf(false) }
-    val surface = MaterialTheme.colorScheme.surface
-    ExposedDropdownMenuBox(open, { open = it }) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
-            shape = MaterialTheme.shapes.small,
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = surface, unfocusedContainerColor = surface),
-            modifier = modifier.fillMaxWidth().focusRing(MaterialTheme.shapes.small).menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-        )
-        ExposedDropdownMenu(open, { open = false }) {
-            options.forEach { (name, choose) ->
-                DropdownMenuItem(
-                    text = { Text(name, style = MaterialTheme.typography.bodyLarge) },
-                    onClick = { open = false; choose() },
-                    modifier = Modifier.focusRing(RectangleShape, inside = true),
-                )
             }
         }
     }

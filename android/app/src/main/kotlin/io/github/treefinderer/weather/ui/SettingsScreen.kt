@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -38,6 +40,7 @@ fun SettingsScreen(
     message: Message?,
     onUnit: (TemperatureUnit) -> Unit,
     onCheck: () -> Unit,
+    onEmail: () -> Unit,
     onPassword: () -> Unit,
     onBack: () -> Unit,
 ) = Page(BarActions(onBack = onBack), rememberScrollState()) {
@@ -60,20 +63,27 @@ fun SettingsScreen(
     }
     message?.let { Outcome(it, onCheck, Modifier.padding(top = 8.dp)) }
     WxCard(Modifier.fillMaxWidth().padding(top = 24.dp)) {
-        val shape = MaterialTheme.shapes.medium
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRing(shape, inside = true)
-                .clickable(role = Role.Button, onClick = onPassword)
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            Text(CHANGE_PASSWORD, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), muted)
+        Column {
+            OpenRow(EMAIL, onEmail)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            OpenRow(CHANGE_PASSWORD, onPassword)
         }
     }
+}
+
+/** A row that opens a screen of its own. */
+@Composable
+private fun OpenRow(text: String, onClick: () -> Unit) = Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier
+        .fillMaxWidth()
+        .focusRing(RectangleShape, inside = true)
+        .clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 56.dp)
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+) {
+    Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+    Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 const val CHANGE_PASSWORD = "Change password"

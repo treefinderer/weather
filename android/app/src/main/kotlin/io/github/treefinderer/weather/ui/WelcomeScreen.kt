@@ -107,9 +107,10 @@ fun WelcomeScreen(
                             if (i % 2 == 1) picture()
                         }
                     } else {
-                        FeaturePicture(feature)
-                        Spacer(Modifier.height(20.dp))
+                        // Text first: two pictures in a row, from the hero on, would leave a gap that looks like a mistake.
                         FeatureText(feature, onLink)
+                        Spacer(Modifier.height(20.dp))
+                        FeaturePicture(feature)
                     }
                 }
             }

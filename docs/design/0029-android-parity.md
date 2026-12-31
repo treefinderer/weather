@@ -292,7 +292,7 @@ The website's front page at phone width, in native parts. One vertical scroll.
 
 - **Top bar:** logo and "Weather Insights" left, text button "Sign in" right, always visible. In Stacked, the wordmark hides as in 0013.
 - **Hero,** on `surface`, centred: "Weather, remembered." (40 / 44sp, 700, may wrap), the website's sentence (`bodyLarge`, muted), filled "Get started" with "Opens the website." under it (`bodySmall`, muted), outlined "Explore a demo account", then the hero picture. A demo error shows under its button.
-- **Feature sections,** alternating `background` and `surface` bands, 40dp above and below: picture, 20dp, eyebrow (`labelLarge`, `primary`), title (26 / 32sp, 700), text (`bodyLarge`, muted), credit links where the website has them, badge. All centred, as on the website.
+- **Feature sections,** alternating `background` and `surface` bands, 40dp above and below: eyebrow (`labelLarge`, `primary`), title (26 / 32sp, 700), text (`bodyLarge`, muted), credit links where the website has them, badge, 20dp, picture. On narrow screens both the app and the website put the text above the picture (owner, 2026-12-31). All centred, as on the website.
 - **Pictures:** full content width at their own shape (hero 15:8, others 4:3), 18dp corners, 1dp `outlineVariant` edge in dark. They keep their colours in dark mode. TalkBack reads the website's alt text; the webcam drawing is silent.
 - **Badge:** "On the website for now", `bodySmall` 500, `onSurface` on `surfaceVariant`, fully round. The Email section shows this one badge until phase 6, then the website's.
 - **How it works** has the website's three numbered steps, one under another. **Closing:** logo, title, text, filled "Get started", text buttons "Sign in" and "About".
@@ -415,10 +415,11 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 - At 20 alerts, the website's limit message replaces "Add an alert".
 - Loading, failed, not available and no cities use the website's texts.
 
-**Chat** opens from the More menu, first item "Ask Weather Insights", and from a text button above "About" on Sign in. The website's floating button isn't used: on a phone it would cover table numbers and the "Back to" button.
+**Chat** opens from the More menu, first item "Ask Weather Insights", and from a text button at the end of Sign in. The website's floating button isn't used: on a phone it would cover table numbers and the "Back to" button.
 - It is a full screen, not a sheet, so the keyboard and TalkBack behave. Back arrow, title, messages, then the input pinned above the keyboard: field "Ask a question" and a filled "Send". Under them: questions left, "Answers are AI-generated and may be wrong.", and the Cloudflare and Llama credit.
 - Your bubbles are on the right, white on `primaryContainer` (4.70). Assistant bubbles are on the left on `softFill`. Notices add a 3dp `error` bar. At most 85% wide, 18dp corners. TalkBack says "You:" or "Assistant:" first. New replies are polite.
 - "Thinking…" while waiting. At the limit or when busy, the field and Send are disabled and the website's message says when to return. Leaving the screen keeps the conversation; signing in or out clears it.
+- With text over 130%, "Send" is an arrow button that TalkBack still calls "Send". When the keyboard leaves under 200dp, the top bar gives its room to the field, and in any cramped window the lines under the field move up under the title, so the newest message stays in sight.
 
 Neither appears in the demo.
 
@@ -470,4 +471,4 @@ Approving the brief approves these. Everything else is the website's text, somet
 - **Phase 3:** "Explore", "Show Dec 24 in the table", "Good running days" (and the other activities), "12 of 28", "3 of 12", "Previous good day", "Next good day".
 - **Phase 4:** "Remove Oslo?", "Its range alerts are deleted too. You can add the city again later.", "Cancel", "Removing…", "Signed in as", "Show password", "Hide password", "The link opens the website, where you choose a new password.", "The connection was lost. Checking whether that worked…", "Couldn't check whether that worked. Try again when you're online.", "Your account may already exist. Check your email before you try again.", "Your password may have changed. Try both the next time you sign in.", and, where the website leaves an empty field to the browser, "Enter your email address." and "Enter your current password." In About: "City search from Open-Meteo, using GeoNames data (CC BY 4.0)."
 - **Phase 5:** "Show picture".
-- **Phase 6:** "Leave without saving?", "Stay", "Leave", "Delete this alert?", "Deleting…".
+- **Phase 6:** "Leave without saving?", "Stay", "Leave", "Delete this alert?", "Deleting…", "Adding…", in the timezone list "Search timezones" and "No timezones found.", and under it "This device's timezone (GMT+05:00) can't be used here. Choose one from the list." and "Your saved timezone (Mars/Base) isn't recognized, and this device's timezone (GMT+05:00) can't be used here. Choose one from the list."

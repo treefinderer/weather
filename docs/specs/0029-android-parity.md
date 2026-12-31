@@ -125,7 +125,7 @@ Spec 0019 changes only the emails.
 
 Owner, 2026-12-30: "i don't like the front page of app. it only shows login window. Make it look similar to web app with the screenshots"
 
-- **The app opens on Welcome when signed out,** not on Sign in. Wording, order and pictures are those of `screen-landing` in `index.html`: hero, the six feature sections, "How it works" and the closing section.
+- **The app opens on Welcome when signed out,** not on Sign in. Wording, order and pictures are those of `screen-landing` in `index.html`: hero, the six feature sections, "How it works" and the closing section. On narrow screens both the app and the website put each section's text above its picture (owner, 2026-12-31).
 - **Pictures** are the website's own files, `assets/shots/` and `assets/feature-webcam.svg`, packed into the app by the build from that folder, so there is one copy in the repo. They load without a connection. The website files don't change. The exception is the webcam drawing: Android can't draw SVG, so `res/drawable/feature_webcam.xml` is a converted copy, and a unit test fails when the SVG changes until the copy is reviewed.
 - **Honest about what the app has:** a section whose feature isn't in the app yet carries the badge "On the website for now". Each phase removes its badges: phase 4 Your cities, phase 5 From above and Live view, phase 6 Email.
 - **Buttons:** "Get started" opens the website until phase 4, with "Opens the website." under it. "Explore a demo account" opens the demo. "Sign in" opens the Sign in screen, which keeps its form and loses the demo button.
@@ -195,6 +195,13 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 - **Chat:** `POST /functions/v1/chat` with `{ messages }`, the anon key as `apikey`, and the user's token, or the anon key when signed out. An empty list asks for the remaining count and uses no question. Rules: `chat.js` (30-second limit, 500 characters, last 10 turns, limit and busy messages). There is no AI key in the app.
 - The 5 questions a day are shared with the website. Signed-out users can chat from Sign in, as on the website. Nothing is stored, and signing in or out clears the conversation. Replies show as plain text.
 - **Demo:** neither is available.
+- **Unknown outcomes:** a lost Save is compared with the stored row. A lost Add counts as done when the list has an equal alert whose id wasn't there before. A lost Delete counts as done when the alert is gone. Until that is known the app offers only "Try again", which checks and never sends. A chat question with a lost reply shows the website's "unavailable" message and isn't sent again; it may have used one of the day's questions.
+- **Differences from the website:**
+  - The database allows the same alert twice, so there is no duplicate message. The website has none either.
+  - A decimal comma counts as a decimal point, because phone keyboards can offer only that one.
+  - When a signed-in user's session can't be refreshed for lack of a connection, no question is sent. The website would send it as a visitor's.
+  - Unsaved settings survive turning the phone, not Android closing the app. Leaving while they are being saved asks nothing; if saving then fails, they are in the form again.
+  - A phone set to an older zone name (US/Pacific) gets the offered name for the same zone (America/Los Angeles). One without an offered name (GMT+05:00) gets UTC and a line that says so when no usable zone is saved; with one saved, that one stays selected and no line shows, where the website says it isn't the device's. The website lists whatever the browser reports.
 
 ## Backend, libraries and testing
 

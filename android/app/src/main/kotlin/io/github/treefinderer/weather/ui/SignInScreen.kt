@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.treefinderer.weather.R
+import io.github.treefinderer.weather.calc.ChatText
 
 @Composable
 fun SignInScreen(
@@ -46,6 +47,7 @@ fun SignInScreen(
     onResend: (email: String) -> Unit,
     onCreate: () -> Unit,
     onForgot: (email: String) -> Unit,
+    onChat: () -> Unit,
     onBack: () -> Unit,
 ) {
     var email by rememberSaveable { mutableStateOf("") }
@@ -118,5 +120,6 @@ fun SignInScreen(
             TextAction("Create account", onCreate, enabled = !ui.busy)
             TextAction("Forgot password?", { onForgot(email) }, enabled = !ui.busy)
         }
+        TextAction(ChatText.TITLE, onChat, Modifier.align(Alignment.CenterHorizontally), enabled = !ui.busy)
     }
 }

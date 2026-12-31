@@ -25,8 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,9 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -120,7 +115,11 @@ fun CitiesScreen(
     }
     if (edit != null) {
         val city = ui.list?.cities?.find { it.city.id == asking }?.city
-        if (city != null) RemoveDialog(city.name, onCancel = { asking = null }) { asking = null; edit.onRemove(city) } else if (ids != null) asking = null
+        if (city != null) {
+            ConfirmDialog(
+                "Remove ${city.name}?", "Its range alerts are deleted too. You can add the city again later.", "Cancel", "Remove", onCancel = { asking = null },
+            ) { asking = null; edit.onRemove(city) }
+        } else if (ids != null) asking = null
     }
     Page(bar, scroll) { fit ->
         Spacer(Modifier.height(16.dp))
@@ -200,22 +199,6 @@ private fun AddCityButton(onClick: () -> Unit, modifier: Modifier) {
         Icon(painterResource(R.drawable.ic_search), null, tint = colors.onSurfaceVariant)
         Text(SEARCH, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
     }
-}
-
-@Composable
-private fun RemoveDialog(name: String, onCancel: () -> Unit, onRemove: () -> Unit) {
-    val cancel = remember { FocusRequester() }
-    AlertDialog(
-        onDismissRequest = onCancel,
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("Remove $name?", style = MaterialTheme.typography.titleLarge) },
-        text = { Text("Its range alerts are deleted too. You can add the city again later.", Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge) },
-        dismissButton = {
-            TextAction("Cancel", onCancel, Modifier.focusRequester(cancel).focusProperties { canFocus = true })
-            LaunchedEffect(Unit) { cancel.requestFocus() }
-        },
-        confirmButton = { TextAction("Remove", onRemove, color = MaterialTheme.colorScheme.error) },
-    )
 }
 
 /** Where a card's removal is, and its button. */

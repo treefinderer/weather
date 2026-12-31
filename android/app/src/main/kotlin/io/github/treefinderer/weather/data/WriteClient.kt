@@ -20,9 +20,9 @@ import okhttp3.ConnectionPool
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.UnknownHostException
-import java.time.Duration
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLHandshakeException
+import kotlin.time.Duration
 
 /** What became of a request that changes something. */
 internal sealed interface Reply {
@@ -57,21 +57,27 @@ internal class WriteClient(engine: HttpClientEngine) {
 
     /** To Supabase Auth, as the website's supabase-js does it, except that it never sends a PKCE challenge. */
     suspend fun auth(method: HttpMethod, path: String, query: Pair<String, String>?, body: JsonObject, token: String = SupabaseConfig.ANON_KEY) =
-        send(method, "auth/v1/$path", listOfNotNull(query), body, token, "X-Supabase-Api-Version" to "2024-01-01")
+        send(method, "auth/v1/$path", listOfNotNull(query), body, token, listOf("X-Supabase-Api-Version" to "2024-01-01"))
 
     /** To the database, as [token]'s user. */
-    suspend fun rest(method: HttpMethod, path: String, query: List<Pair<String, String>>, body: JsonObject?, token: String, prefer: String? = null) =
-        send(method, "rest/v1/$path", query, body, token, prefer?.let { "Prefer" to it })
+    suspend fun rest(
+        method: HttpMethod, path: String, query: List<Pair<String, String>>, body: JsonObject?, token: String, prefer: String? = null, accept: String? = null,
+    ) = send(method, "rest/v1/$path", query, body, token, listOfNotNull(prefer?.let { "Prefer" to it }, accept?.let { HttpHeaders.Accept to it }))
+
+    /** To the function [name]. */
+    suspend fun function(name: String, body: JsonObject, token: String, timeout: Duration) =
+        send(HttpMethod.Post, "functions/v1/$name", emptyList(), body, token, timeout = timeout)
 
     private suspend fun send(
-        method: HttpMethod, path: String, query: List<Pair<String, String>>, body: JsonObject?, token: String, extra: Pair<String, String>?,
+        method: HttpMethod, path: String, query: List<Pair<String, String>>, body: JsonObject?, token: String,
+        extra: List<Pair<String, String>> = emptyList(), timeout: Duration = REPLY_TIMEOUT,
     ): Reply = try {
-        withTimeout(REPLY_TIMEOUT) {
+        withTimeout(timeout) {
             val response = http.request("${SupabaseConfig.URL}/$path") {
                 this.method = method
                 header("apikey", SupabaseConfig.ANON_KEY)
                 header(HttpHeaders.Authorization, "Bearer $token")
-                extra?.let { (name, value) -> header(name, value) }
+                extra.forEach { (name, value) -> header(name, value) }
                 query.forEach { (name, value) -> parameter(name, value) }
                 // Bytes, because Ktor's text content shows the start of its text in toString.
                 body?.let { setBody(ByteArrayContent(it.toString().toByteArray(), ContentType.Application.Json)) }
@@ -104,8 +110,8 @@ internal fun writeEngine(): HttpClientEngine = OkHttp.create {
         retryOnConnectionFailure(false)
         connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         // The client's own limit covers the whole request. OkHttp's would give up on a slow answer after 10 seconds.
-        readTimeout(Duration.ZERO)
-        writeTimeout(Duration.ZERO)
+        readTimeout(0, TimeUnit.MILLISECONDS)
+        writeTimeout(0, TimeUnit.MILLISECONDS)
         // "Retry-After: 0" on a 503 is OkHttp's other reason to send again.
         addNetworkInterceptor { chain -> chain.proceed(chain.request()).newBuilder().removeHeader("Retry-After").build() }
     }

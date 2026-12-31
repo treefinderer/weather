@@ -1,10 +1,13 @@
 package io.github.treefinderer.weather.ui
 
 import io.github.treefinderer.weather.calc.CityText
+import io.github.treefinderer.weather.calc.EmailText
 import io.github.treefinderer.weather.data.AccountRepository
 import io.github.treefinderer.weather.data.Change
 import io.github.treefinderer.weather.data.WriteResult
+import io.github.treefinderer.weather.data.isIn
 import io.github.treefinderer.weather.model.CityList
+import io.github.treefinderer.weather.model.EmailAccount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -16,7 +19,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
-/** What can be sent for an account. Each can run once at a time, and Remove once for each city. */
+/** What can be sent for an account. Each can run once at a time, and Remove and DeleteAlert once for each city or alert. */
 sealed interface TaskId {
     data object Add : TaskId
     data class Remove(val cityId: Long) : TaskId
@@ -25,6 +28,9 @@ sealed interface TaskId {
     data object SignUp : TaskId
     data object Resend : TaskId
     data object Reset : TaskId
+    data object SaveEmail : TaskId
+    data object AddAlert : TaskId
+    data class DeleteAlert(val id: Long) : TaskId
 }
 
 val Change.task: TaskId
@@ -32,6 +38,9 @@ val Change.task: TaskId
         is Change.Add -> TaskId.Add
         is Change.Remove -> TaskId.Remove(city.id)
         is Change.SetUnit -> TaskId.SetUnit
+        is Change.SaveEmail -> TaskId.SaveEmail
+        is Change.AddAlert -> TaskId.AddAlert
+        is Change.DeleteAlert -> TaskId.DeleteAlert(id)
     }
 
 enum class Tone { OK, ERROR, CHECKING, CHECK_FAILED }
@@ -63,7 +72,7 @@ data class Task(
 class AccountTasks(
     parent: CoroutineScope,
     private val account: AccountRepository,
-    private val onChanged: (Change) -> Unit,
+    private val onChanged: (Change, WriteResult.Success) -> Unit,
     private val onSessionEnded: () -> Unit,
 ) {
     private val _all = MutableStateFlow<Map<TaskId, Task>>(emptyMap())
@@ -100,7 +109,7 @@ class AccountTasks(
     }
 
     private fun settle(change: Change, result: WriteResult) {
-        if (result is WriteResult.Success) onChanged(change)
+        if (result is WriteResult.Success) onChanged(change, result)
         show(change.task, result, change)
     }
 
@@ -115,6 +124,8 @@ class AccountTasks(
     private fun begin(id: TaskId, task: Task) = _all.update { all -> all.filterValues { it.busy || it.message?.tone != Tone.OK } + (id to task) }
 
     private fun show(id: TaskId, result: WriteResult, change: Change?) {
+        // What was changed is gone from the screen, which says it all.
+        if (result is WriteResult.Success && result.message.isEmpty()) return _all.update { it - id }
         val message = when (result) {
             is WriteResult.Success -> Message(result.message, Tone.OK)
             is WriteResult.Failed -> Message(result.message, Tone.ERROR)
@@ -144,7 +155,27 @@ class AccountTasks(
         is Change.Add -> list.cities.any { it.city.id == place.id }
         is Change.Remove -> list.cities.none { it.city.id == city.id }
         is Change.SetUnit -> list.unitRead && list.unit == unit
+        is Change.Email -> false
     }
+
+    /** The email screen was just loaded, which tells the outcome of every open change to it. */
+    fun emailLoaded(account: EmailAccount) = _all.update { all ->
+        all.mapNotNull { (id, task) ->
+            val change = task.change as? Change.Email
+            when {
+                change == null || !task.unresolved -> id to task
+                change.isIn(account) -> null
+                else -> id to Task(message = Message(change.failed, Tone.ERROR), change = change)
+            }
+        }.toMap()
+    }
+
+    private val Change.Email.failed: String
+        get() = when (this) {
+            is Change.SaveEmail -> EmailText.SAVE_FAILED
+            is Change.AddAlert -> EmailText.ADD_FAILED
+            is Change.DeleteAlert -> EmailText.DELETE_FAILED
+        }
 
     /** The session changed. */
     fun reset() {

@@ -7214,6 +7214,88 @@
         got.steps.forEach((step, i) => matches(name + "step " + (i + 1), step, want.steps[i]));
       }
     }
+    // Phase 6 of spec 0029: email settings, range alerts and the chat. Every request is mocked.
+    const P6 = FIX.phase6;
+    // Alerts can only be changed while the switch is on.
+    const ON = P6.opens[1].stored;
+    const settings6 = async (unit, x) => {
+      await load(unit, []);
+      sb.replies["user_cities.select"] = { data: (x.cities || P6.cities).map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: { id: c.id, name: c.name } })), error: null };
+      sb.replies["rpc.notify_allowed"] = { data: x.allowed === undefined ? true : x.allowed, error: null };
+      sb.replies["notification_settings.select"] = { data: x.stored || null, error: null };
+      sb.replies["alert_rules.select"] = { data: x.alerts || [], error: null };
+      ["rpc.notify_allowed", "notification_settings.select", "alert_rules.select"].filter(m => m === x.offline).forEach(m => { sb.replies[m] = replyOf("offline"); });
+      await loadPage(1280);
+      $("settings-open").click();
+      await wait(20);
+      sb.calls = [];
+    };
+    const boxes = () => [...doc.querySelectorAll("#notify-city-list input")];
+    const shownForm = () => ({ enabled: $("notify-enabled").checked, send_hour: Number($("notify-hour").value), daily: $("notify-daily").checked, weekly: $("notify-weekly").checked,
+      weekly_day: Number($("notify-day").value), ticked: boxes().filter(b => b.checked).map(b => Number(b.value)) });
+    const chosen = (id, value) => { $(id).value = value; $(id).dispatchEvent(new win.Event("change", { bubbles: true })); };
+    const lines = () => [...doc.querySelectorAll("#alert-list > li")].map(li => [text(li, ".alert-text"), li.querySelector("button").getAttribute("aria-label")]);
+    await each("email settings open", P6.opens, async x => {
+      await settings6("C", x);
+      return { status: $("notify-status").hidden ? "" : says("notify-status"), denied: $("notify-denied").hidden ? "" : says("notify-denied"),
+        form: $("notify-body").hidden ? null : shownForm(), no_cities: $("notify-cities-none").hidden ? "" : says("notify-cities-none") };
+    });
+    await each("email settings save", P6.saves, async x => {
+      await settings6("C", x);
+      const set = x.set;
+      ["enabled", "daily", "weekly"].forEach(k => { $("notify-" + k).checked = set[k]; });
+      chosen("notify-hour", String(set.send_hour)); chosen("notify-day", String(set.weekly_day)); chosen("notify-tz", set.timezone);
+      boxes().forEach(b => { b.checked = set.ticked.includes(Number(b.value)); });
+      const sent = await change("notification_settings.upsert", x, () => submit("notify-form"));
+      return { sent: sent[0] ? ops(sent[0], "upsert")[0] : null, cities_message: says("notify-cities-msg"), message: says("notify-msg") };
+    });
+    for (const unit of ["C", "F"]) {
+      await settings6(unit, { stored: ON, alerts: P6.alerts });
+      same("alert lines in " + unit, lines(), P6.alert_lines[unit]);
+      for (const [i, want] of P6.adds.entries()) {
+        if (want.unit !== unit) continue;
+        chosen("alert-city", String(want.city)); chosen("alert-metric", want.metric); chosen("alert-condition", want.condition); chosen("alert-slot", want.slot);
+        type($("alert-min"), want.min); type($("alert-max"), want.max);
+        const sent = await change("alert_rules.insert", want, () => submit("alert-form"));
+        matches("alert " + (i + 1), { labels: [says("alert-min-label"), says("alert-max-label")], sent: sent[0] ? ops(sent[0], "insert")[0][0] : null,
+          min_error: says("alert-min-error"), max_error: says("alert-max-error"), message: says("alert-msg") }, want);
+      }
+    }
+    await each("alert delete", P6.deletes, async x => {
+      await settings6("C", { stored: ON, alerts: P6.alerts });
+      const sent = await change("alert_rules.delete", x, () => doc.querySelector('button[data-delete="' + x.id + '"]').click());
+      return { sent: ops(sent[0], "eq"), message: says("alert-msg"), left: lines().length };
+    });
+    await settings6("C", { stored: ON, alerts: Array.from({ length: 20 }, (_, i) => Object.assign({}, P6.alerts[0], { id: i + 1 })) });
+    matches("20 alerts", { message: $("alert-limit").hidden ? "" : says("alert-limit"), can_add: !$("alert-add").disabled }, P6.full);
+
+    const CHAT_URL = "https://mock.supabase.co/functions/v1/chat";
+    const chatReply = reply => reply === "offline" ? null : { __http: reply.status, body: reply.body };
+    const bubbles = () => [...$("chat-log").children].map(p => [p.className.split("chat-msg-")[1], p.textContent]);
+    const openChat = async (signedIn, status) => {
+      sb.replies["auth.getSession"] = { data: { session: signedIn ? { user: { id: "u1", email: "ann@example.com" }, access_token: "token" } : null }, error: null };
+      mock.fetch[CHAT_URL] = () => chatReply(status);
+      await loadPage(1280);
+      mock.requests = [];
+      $("chat-open").click();
+      await wait(20);
+    };
+    const chatState = () => ({ log: bubbles(), count: $("chat-count").hidden ? "" : says("chat-count"), can_ask: !$("chat-send").disabled });
+    await each("chat opens", P6.chat.opens, async x => {
+      await openChat(x.signed_in, x.reply);
+      return Object.assign({ sent: JSON.parse(mock.requests[0].body) }, chatState());
+    });
+    await each("chat", P6.chat.talks, async x => {
+      await openChat(true, { status: 200, body: { remaining: 5, resets_at: null } });
+      mock.requests = [];
+      for (const ask of x.asks) {
+        mock.fetch[CHAT_URL] = () => chatReply(ask.reply);
+        type($("chat-input"), ask.text);
+        submit("chat-form");
+        await wait(20);
+      }
+      return Object.assign({ sent: mock.requests.map(r => JSON.parse(r.body).messages.map(m => [m.role, m.content])) }, chatState());
+    });
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
