@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+- Front page on phones: each feature's heading and text now come before its picture, so the first two pictures no longer follow each other with only empty space between them. The computer layout is unchanged.
 - Android app, stage 5: NASA satellite pictures on city cards and in History, where the picture, the temperature chart and the table stay on the same date, and Windy's live webcam after a tap on "Live view". Pictures are deleted from the phone at sign-out, and a shown password no longer appears in recent apps. The website is unchanged. ([spec 0029, phase 5](docs/specs/0029-android-parity.md))
 - Android app, stage 4: search for, add and remove cities, change °C/°F, create an account, ask for a password reset email and change your password in the app. The app now changes the same account as the website; each change is sent once, and after a lost connection the app checks before you try again. Reset and confirmation links still open the website. The website is unchanged. ([spec 0029, phase 4](docs/specs/0029-android-parity.md))
 - Android app, stage 3: "Week in a story", "Good days" for a hobby, and the "Which city was it?" game in History, with the same results as the website. The chosen hobby and best score are kept on the phone. The website is unchanged. ([spec 0029, phase 3](docs/specs/0029-android-parity.md))

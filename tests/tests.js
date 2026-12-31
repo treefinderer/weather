@@ -1061,6 +1061,23 @@
     ok("9 no sideways scroll, signed-out Landing at 400px", doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
       doc.documentElement.scrollWidth + " > " + doc.documentElement.clientWidth);
     ok("9 hero headline not clipped at 400px", $("landing-title").scrollWidth <= $("landing-title").clientWidth + 1 && $("landing-title").getBoundingClientRect().right <= 400);
+    // Feature sections: text above the picture on phones, alternating side by side on wide screens
+    const featureBoxes = () => [...doc.querySelectorAll("#screen-landing .feature")].map(f => ({ id: f.getAttribute("aria-labelledby"), flip: f.classList.contains("feature-flip"),
+      img: f.querySelector(".feature-inner img").getBoundingClientRect(), text: f.querySelector(".feature-text").getBoundingClientRect() }));
+    const wrong = (boxes, good) => boxes.filter(b => !good(b)).map(b => b.id).join(",");
+    const textFirst = b => b.text.height > 0 && b.img.height > 0 && Math.abs(b.img.top - b.text.bottom - 32) <= 1;
+    const sideBySide = b => b.text.top < b.img.bottom && b.img.top < b.text.bottom && b.img.width > b.text.width &&
+      Math.abs((b.flip ? b.img.left - b.text.right : b.text.left - b.img.right) - 64) <= 1;
+    const frame = win.frameElement;
+    let boxes = featureBoxes();
+    ok("features at 400px: text first, picture 32px below", boxes.length === 6 && !wrong(boxes, textFirst), wrong(boxes, textFirst));
+    frame.style.width = "734px"; boxes = featureBoxes();
+    ok("features at 734px: text first, picture 32px below", boxes.length === 6 && !wrong(boxes, textFirst), wrong(boxes, textFirst));
+    frame.style.width = "735px"; boxes = featureBoxes();
+    ok("features at 735px: side by side", boxes.length === 6 && !wrong(boxes, sideBySide), wrong(boxes, sideBySide));
+    frame.style.width = "1280px"; boxes = featureBoxes();
+    ok("features at 1280px: side by side, picture left then right in turn", boxes.length === 6 && !wrong(boxes, sideBySide) && boxes.every((b, i) => b.flip === (i % 2 === 1)), wrong(boxes, sideBySide));
+    frame.style.width = "400px";
     await signedIn(400); $("brand-link").click(); await settle();
     ok("9 no sideways scroll, signed-in Landing at 400px", doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
       doc.documentElement.scrollWidth + " > " + doc.documentElement.clientWidth);
@@ -2207,7 +2224,7 @@
     eq("6 script tag count unchanged (15: chat.js added by spec 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028, postcard.js by 0030)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 15);
     ok("6 no script inside Landing", !doc.querySelector("#screen-landing script") && !/<script\b(?![^>]*src=)/.test(html));
 
-    // 7. Phone width: no sideways scroll, image above text, signed out and in
+    // 7. Phone width: no sideways scroll, text above image, signed out and in
     for (const [name, load] of [["signed out", signedOut], ["signed in", signedIn]]) {
       await load(400);
       if (name === "signed in") { $("brand-link").click(); await wait(150); }
@@ -2215,7 +2232,7 @@
       ok("7 no sideways scroll at 400px, " + name, de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
       for (const id of ["feature-satellite-title", "feature-webcam-title"]) {
         const img = feat(id).querySelector("img").getBoundingClientRect(), tx = feat(id).querySelector(".feature-text").getBoundingClientRect();
-        ok("7 " + id + " image above text, " + name, img.bottom <= tx.top + 1 && img.right <= 400.5 && tx.right <= 400.5, "img.bottom " + img.bottom + ", text.top " + tx.top);
+        ok("7 " + id + " text above image, " + name, tx.bottom <= img.top + 1 && img.right <= 400.5 && tx.right <= 400.5, "text.bottom " + tx.bottom + ", img.top " + img.top);
         const cr = credit(id).getBoundingClientRect();
         ok("7 " + id + " credit inside the screen, " + name, cr.left >= 0 && cr.right <= 400.5);
       }
@@ -2387,7 +2404,7 @@
     }
     doc.documentElement.removeAttribute("data-theme");
 
-    // 12. Phone width: no sideways scroll, picture above text, no Tab stop on a picture
+    // 12. Phone width: no sideways scroll, text above picture, no Tab stop on a picture
     for (const [name, load] of [["signed out", signedOut], ["signed in", signedIn]]) {
       await load(400);
       if (name === "signed in") { $("brand-link").click(); await wait(150); }
@@ -2395,7 +2412,7 @@
       ok("12 no sideways scroll at 400px, " + name, de.scrollWidth <= de.clientWidth, de.scrollWidth + " > " + de.clientWidth);
       for (const [id] of SHOTS.slice(1)) {
         const im = imgOf(id).getBoundingClientRect(), tx = imgOf(id).closest(".feature-inner").querySelector(".feature-text").getBoundingClientRect();
-        ok("12 " + id + " picture above text inside the screen, " + name, im.bottom <= tx.top + 1 && im.left >= 0 && im.right <= 400.5, im.left + "-" + im.right + ", " + im.bottom + " / " + tx.top);
+        ok("12 " + id + " text above picture inside the screen, " + name, tx.bottom <= im.top + 1 && im.left >= 0 && im.right <= 400.5, im.left + "-" + im.right + ", " + tx.bottom + " / " + im.top);
       }
       const hero = imgOf("hero").getBoundingClientRect();
       ok("12 hero picture inside the screen, " + name, hero.left >= 0 && hero.right <= 400.5);
