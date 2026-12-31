@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -112,8 +111,9 @@ private fun DateRow(
             .then(button)
             .semantics(mergeDescendants = true) {
                 contentDescription = rowDescription(row)
-                if (isSelected) selected = true
-                if (!row.isEmpty) stateDescription = if (isOpen) "Expanded" else "Collapsed"
+                // In the state's words: Android would read `selected` as "checked", and not at all next to a state.
+                val states = listOfNotNull(if (row.isEmpty) null else if (isOpen) "Expanded" else "Collapsed", if (isSelected) "Selected" else null)
+                if (states.isNotEmpty()) stateDescription = states.joinToString()
             }
             .heightIn(min = 48.dp),
     ) {

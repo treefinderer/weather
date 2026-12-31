@@ -784,7 +784,7 @@ class WeatherAppTest {
         val row = tableRow(today.minusDays(1)).performScrollTo()
         assertEquals("Collapsed", row.state())
         row.performClick()
-        assertEquals("Expanded", row.state())
+        assertEquals("Expanded, Selected", row.state())
         // Dates without readings don't open and don't say a dash.
         val empty = described("Dec 11. Day (12pm) no reading. Night (12am) no reading").performScrollTo()
         assertFalse(SemanticsActions.OnClick in empty.fetchSemanticsNode().config)
@@ -903,7 +903,7 @@ class WeatherAppTest {
         assertEquals("Satellite pictures. Day (12pm), Dec 27", row("Satellite pictures").spoken())
         picture(newest, Slot.DAY).assertExists()
         text("True color · Day (12pm), Dec 27 · Imagery: NASA GIBS / EOSDIS").assertExists()
-        assertTrue(tableRow(newest).fetchSemanticsNode().config.getOrElse(SemanticsProperties.Selected) { false })
+        assertEquals("Collapsed, Selected", tableRow(newest).state())
 
         // From the viewer.
         described("Older picture").performScrollTo().performClick()
@@ -917,8 +917,8 @@ class WeatherAppTest {
         tableRow(day).performScrollTo().performClick()
         viewerSays(Moment(day, Slot.NIGHT))
         chartSays(Moment(day, Slot.NIGHT))
-        assertTrue(tableRow(day).fetchSemanticsNode().config[SemanticsProperties.Selected])
-        assertFalse(SemanticsProperties.Selected in tableRow(newest).fetchSemanticsNode().config)
+        assertEquals("Expanded, Selected", tableRow(day).state())
+        assertEquals("Collapsed", tableRow(newest).state())
 
         // From the chart, whose button goes to the picture.
         chart().performScrollTo()
