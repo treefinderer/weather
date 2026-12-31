@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-31
+
+- Postcard from a past day: in History, "Make a postcard" in the Satellite pictures card turns the selected day into a 1200×1600 PNG postcard with that day's NASA satellite picture, the city and date, Day and Night temperature, sky words and wind (following the Source and °C/°F switches), and an optional short line you type that is never saved. Download it, or share it where the browser can share files. Days without a usable picture get a card without it. Picture CORS on the live site not yet verified. ([spec 0030](docs/specs/0030-postcard-from-a-past-day.md), [#15](https://github.com/treefinderer/weather/issues/15))
+
 ## 2026-12-30
 
 - Android app, first two versions: a native app in `android/` with a Welcome page like the website's, sign in or demo, Your cities, and History with temperature, daylight, sunshine, air quality, UV and pollen, rain and snow, wind, humidity and sea temperature. It shows the same numbers as the website, checked by one shared test file. Installed by hand on the owner's phone, not in any store and not published on the site. The website is unchanged. ([spec 0013](docs/specs/0013-android-app.md), [spec 0029, phase 1](docs/specs/0029-android-parity.md))
