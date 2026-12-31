@@ -6,6 +6,7 @@ import io.github.treefinderer.weather.data.parseJson
 import io.github.treefinderer.weather.data.text
 import io.github.treefinderer.weather.data.toAir
 import io.github.treefinderer.weather.data.toCity
+import io.github.treefinderer.weather.data.toPlaces
 import io.github.treefinderer.weather.data.toPrecipitation
 import io.github.treefinderer.weather.data.toReading
 import io.github.treefinderer.weather.data.toReadings
@@ -476,6 +477,41 @@ class ParityTest {
         expected.forEach {
             assertEquals("$it", it.string("text"), Format.daylight(daylight(it.getValue("lat").jsonPrimitive.doubleOrNull, LocalDate.parse(it.string("date")))))
         }
+    }
+
+    /** Phase 4. What the writes send and say is in AccountWritesTest, from the same rows. */
+    @Test
+    fun `city search suggestions`() {
+        val phase = fixture.getValue("phase4").jsonObject
+        val followed = phase["followed"].objects().map { it.text("id")!!.toLong() }.toSet()
+        fun rows(expected: JsonElement?) = expected!!.jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.content } }
+        fun rows(shown: List<Suggestion>) = shown.map { listOf(it.place.name, it.place.region, it.status.label, it.spoken, it.canAdd.toString()) }
+        val searches = phase["searches"].objects()
+        searches.forEach { search ->
+            val places = (search["reply"] as? JsonObject)?.toPlaces().orEmpty()
+            assertEquals(search.string("text"), rows(search["places"]), rows(suggestions(places, followed, null)))
+        }
+        val places = (searches[0]["reply"] as JsonObject).toPlaces()
+        val ten = (searches[3]["reply"] as JsonObject).toPlaces().map { it.id }.toSet()
+        val full = phase.getValue("full").jsonObject
+        assertEquals(rows(full["places"]), rows(suggestions(places, ten, null)))
+        assertEquals(full.string("count"), CityText.count(ten.size))
+        assertEquals(full.string("message"), CityText.LIMIT)
+        assertEquals("2 of 10 cities", phase.getValue("counts").jsonArray[0].jsonPrimitive.content)
+
+        // While one is being added no other can be, and nothing can before the list has loaded.
+        val adding = suggestions(places, followed, places[1].id)
+        assertEquals(listOf("", "Adding…", "", "", "Added"), adding.map { it.status.label })
+        assertEquals("Paris, Texas, United States, adding", adding[1].spoken)
+        assertTrue(adding.none { it.canAdd } && suggestions(places, null, null).none { it.canAdd })
+    }
+
+    @Test
+    fun `new passwords`() {
+        val rows = fixture.getValue("phase4").jsonObject["passwords"].objects()
+        rows.forEach { assertEquals("$it", it.string("message"), passwordProblem(it.string("password"), it.string("confirm"))) }
+        assertTrue(rows.size >= 7)
+        assertEquals(null, passwordProblem("Abcdefghi1", "Abcdefghi1"))
     }
 
     private fun JsonElement?.row() = this as? JsonObject

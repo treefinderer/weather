@@ -6693,5 +6693,74 @@
         {"time": "Dec 26 · Night (12am)", "values": [["Temperature", "36°F"], ["Wind", "22 mph"], ["Humidity", "82%"], ["Sky", "Cloudy"]], "answers": [[9100003, "Bergen, United States", ""], [9100001, "Bergen, Norway", ""]], "score": "Card 1 of 7 · Streak 0 · Best 1", "used": 14}
       ]}
     ]
+  },
+  "phase4": {
+    "about": "Phase 4: city search, the changes to the account and its forms. The first two cities below are followed at the start, and 'full' is an account with 10. A search's 'text' is typed and sent with Enter; 'reply' is Open-Meteo's, a status or 'offline'. 'asked' is the request, 'places' has each suggestion's name, region, status, spoken name and whether it can be added. An 'error' is the server's reply to the request, null when it worked or 'offline' when it wasn't reached. An add chooses 'id' from the first search, and 'sent' is what it sends. Made-up accounts and passwords.",
+    "followed": [
+      {"id": 3143244, "name": "Oslo", "latitude": 59.91273, "longitude": 10.74609, "admin1": "Oslo", "country": "Norway", "timezone": "Europe/Oslo"},
+      {"id": 2267057, "name": "Lisbon", "latitude": 38.71667, "longitude": -9.13333, "country": "Portugal", "timezone": "Europe/Lisbon"}
+    ],
+    "searches": [
+      {"text": "par", "reply": {"results": [{"id": 2988507, "name": "Paris", "latitude": 48.85341, "longitude": 2.3488, "admin1": "Île-de-France Region", "country": "France", "timezone": "Europe/Paris", "elevation": 42.0, "feature_code": "PPLC", "postcodes": ["75001"]}, {"id": 4717560, "name": "Paris", "latitude": 33.66094, "longitude": -95.55551, "admin1": "Texas", "country": "United States", "timezone": "America/Chicago"}, {"id": 6942553, "name": "No time zone", "latitude": 36.09719, "longitude": -115.14666, "country": "United States"}, {"id": 1, "name": "No latitude", "longitude": 2.5, "admin1": "Somewhere", "country": "France", "timezone": "Europe/Paris"}, {"id": 2, "name": "Text longitude", "latitude": 1.5, "longitude": "2.5", "admin1": "Somewhere", "country": "France", "timezone": "Europe/Paris"}, {"id": 3, "name": "", "latitude": 1.5, "longitude": 2.5, "admin1": "No name", "country": "France", "timezone": "Europe/Paris"}, {"name": "No id", "latitude": 1.5, "longitude": 2.5, "admin1": "Somewhere", "country": "France", "timezone": "Europe/Paris"}, {"id": 3042237, "name": "Parry Sound", "latitude": 45.34732, "longitude": -80.03527, "admin1": "", "country": "Canada", "timezone": "America/Toronto"}, {"id": 2411397, "name": "Null Island", "latitude": 0, "longitude": 0, "timezone": "Etc/GMT"}, {"id": 3143244, "name": "Oslo", "latitude": 59.91273, "longitude": 10.74609, "admin1": "Oslo", "country": "Norway", "timezone": "Europe/Oslo"}], "generationtime_ms": 0.6}, "asked": "https://geocoding-api.open-meteo.com/v1/search?name=par&count=10&language=en&format=json", "places": [["Paris", "Île-de-France Region, France", "", "Paris, Île-de-France Region, France", true], ["Paris", "Texas, United States", "", "Paris, Texas, United States", true], ["Parry Sound", "Canada", "", "Parry Sound, Canada", true], ["Null Island", "", "", "Null Island", true], ["Oslo", "Oslo, Norway", "Added", "Oslo, Oslo, Norway, already added", false]], "message": "", "announcement": "5 suggestions available."},
+      {"text": "  São Tomé ", "reply": {"results": [{"id": 2410763, "name": "São Tomé", "latitude": 0.33756, "longitude": 6.7299, "admin1": "São Tomé Island", "country": "São Tomé and Príncipe", "timezone": "Africa/Sao_Tome"}]}, "asked": "https://geocoding-api.open-meteo.com/v1/search?name=S%C3%A3o%20Tom%C3%A9&count=10&language=en&format=json", "places": [["São Tomé", "São Tomé Island, São Tomé and Príncipe", "", "São Tomé, São Tomé Island, São Tomé and Príncipe", true]], "message": "", "announcement": "1 suggestion available."},
+      {"text": "O'Fallon & co/1+1", "reply": {"generationtime_ms": 0.4}, "asked": "https://geocoding-api.open-meteo.com/v1/search?name=O'Fallon%20%26%20co%2F1%2B1&count=10&language=en&format=json", "places": [], "message": "No places found for \"O'Fallon & co/1+1\".", "announcement": ""},
+      {"text": "springfield", "reply": {"results": [{"id": 900, "name": "Springfield", "latitude": 1.25, "longitude": -90.5, "admin1": "State 0", "country": "United States", "timezone": "America/Chicago"}, {"id": 901, "name": "Springfield", "latitude": 1.25, "longitude": -89.5, "admin1": "State 1", "country": "United States", "timezone": "America/Chicago"}, {"id": 902, "name": "Springfield", "latitude": 1.25, "longitude": -88.5, "admin1": "State 2", "country": "United States", "timezone": "America/Chicago"}, {"id": 903, "name": "Springfield", "latitude": 1.25, "longitude": -87.5, "admin1": "State 3", "country": "United States", "timezone": "America/Chicago"}, {"id": 904, "name": "Springfield", "latitude": 1.25, "longitude": -86.5, "admin1": "State 4", "country": "United States", "timezone": "America/Chicago"}, {"id": 905, "name": "Springfield", "latitude": 1.25, "longitude": -85.5, "admin1": "State 5", "country": "United States", "timezone": "America/Chicago"}, {"id": 906, "name": "Springfield", "latitude": 1.25, "longitude": -84.5, "admin1": "State 6", "country": "United States", "timezone": "America/Chicago"}, {"id": 907, "name": "Springfield", "latitude": 1.25, "longitude": -83.5, "admin1": "State 7", "country": "United States", "timezone": "America/Chicago"}, {"id": 908, "name": "Springfield", "latitude": 1.25, "longitude": -82.5, "admin1": "State 8", "country": "United States", "timezone": "America/Chicago"}, {"id": 909, "name": "Springfield", "latitude": 1.25, "longitude": -81.5, "admin1": "State 9", "country": "United States", "timezone": "America/Chicago"}, {"id": 910, "name": "Springfield", "latitude": 1.25, "longitude": -80.5, "admin1": "State 10", "country": "United States", "timezone": "America/Chicago"}, {"id": 911, "name": "Springfield", "latitude": 1.25, "longitude": -79.5, "admin1": "State 11", "country": "United States", "timezone": "America/Chicago"}]}, "asked": "https://geocoding-api.open-meteo.com/v1/search?name=springfield&count=10&language=en&format=json", "places": [["Springfield", "State 0, United States", "", "Springfield, State 0, United States", true], ["Springfield", "State 1, United States", "", "Springfield, State 1, United States", true], ["Springfield", "State 2, United States", "", "Springfield, State 2, United States", true], ["Springfield", "State 3, United States", "", "Springfield, State 3, United States", true], ["Springfield", "State 4, United States", "", "Springfield, State 4, United States", true], ["Springfield", "State 5, United States", "", "Springfield, State 5, United States", true], ["Springfield", "State 6, United States", "", "Springfield, State 6, United States", true], ["Springfield", "State 7, United States", "", "Springfield, State 7, United States", true], ["Springfield", "State 8, United States", "", "Springfield, State 8, United States", true], ["Springfield", "State 9, United States", "", "Springfield, State 9, United States", true]], "message": "", "announcement": "10 suggestions available."},
+      {"text": "berlin", "reply": 500, "asked": "https://geocoding-api.open-meteo.com/v1/search?name=berlin&count=10&language=en&format=json", "places": [], "message": "Can't search right now. Check your connection and try again.", "announcement": ""},
+      {"text": "bergen", "reply": "offline", "asked": "https://geocoding-api.open-meteo.com/v1/search?name=bergen&count=10&language=en&format=json", "places": [], "message": "Can't search right now. Check your connection and try again.", "announcement": ""},
+      {"text": " x ", "reply": null, "asked": "", "places": [], "message": "Type at least 2 letters.", "announcement": ""}
+    ],
+    "adds": [
+      {"id": 2988507, "error": "offline", "sent": {"p_id": 2988507, "p_name": "Paris", "p_admin1": "Île-de-France Region", "p_country": "France", "p_lat": 48.85341, "p_lon": 2.3488, "p_timezone": "Europe/Paris"}, "message": "Can't add the city. Check your connection and try again."},
+      {"id": 2988507, "error": {"status": 409, "code": "23505", "message": "duplicate key value violates unique constraint \"user_cities_pkey\""}, "sent": {"p_id": 2988507, "p_name": "Paris", "p_admin1": "Île-de-France Region", "p_country": "France", "p_lat": 48.85341, "p_lon": 2.3488, "p_timezone": "Europe/Paris"}, "message": "Paris is already in your list."},
+      {"id": 2988507, "error": {"status": 400, "code": "P0001", "message": "city_limit"}, "sent": {"p_id": 2988507, "p_name": "Paris", "p_admin1": "Île-de-France Region", "p_country": "France", "p_lat": 48.85341, "p_lon": 2.3488, "p_timezone": "Europe/Paris"}, "message": "You can follow up to 10 cities. Remove one to add another."},
+      {"id": 2988507, "error": {"status": 400, "code": "22023", "message": "invalid_timezone"}, "sent": {"p_id": 2988507, "p_name": "Paris", "p_admin1": "Île-de-France Region", "p_country": "France", "p_lat": 48.85341, "p_lon": 2.3488, "p_timezone": "Europe/Paris"}, "message": "Can't add the city. Check your connection and try again."},
+      {"id": 2411397, "error": null, "sent": {"p_id": 2411397, "p_name": "Null Island", "p_admin1": null, "p_country": "", "p_lat": 0, "p_lon": 0, "p_timezone": "Etc/GMT"}, "message": "Added Null Island."}
+    ],
+    "removes": [
+      {"id": 2267057, "error": "offline", "sent": [["user_id", "u1"], ["city_id", 2267057]], "message": "Can't remove the city. Try again."},
+      {"id": 2267057, "error": {"status": 403, "code": "42501", "message": "permission denied"}, "sent": [["user_id", "u1"], ["city_id", 2267057]], "message": "Can't remove the city. Try again."},
+      {"id": 2267057, "error": null, "sent": [["user_id", "u1"], ["city_id", 2267057]], "message": "Removed Lisbon."}
+    ],
+    "units": [
+      {"unit": "F", "error": "offline", "sent": {"id": "u1", "unit": "F"}, "message": "Can't reach the server. Check your connection and try again."},
+      {"unit": "F", "error": {"status": 403, "code": "42501", "message": "permission denied"}, "sent": {"id": "u1", "unit": "F"}, "message": "Couldn't save the unit. Try again."},
+      {"unit": "F", "error": null, "sent": {"id": "u1", "unit": "F"}, "message": "Saved"}
+    ],
+    "counts": ["2 of 10 cities", "2 of 10 cities", "2 of 10 cities", "2 of 10 cities", "3 of 10 cities", "3 of 10 cities", "3 of 10 cities", "2 of 10 cities", "2 of 10 cities", "2 of 10 cities", "2 of 10 cities"],
+    "full": {"count": "10 of 10 cities", "message": "You can follow up to 10 cities. Remove one to add another.", "places": [["Paris", "Île-de-France Region, France", "", "Paris, Île-de-France Region, France", false], ["Paris", "Texas, United States", "", "Paris, Texas, United States", false], ["Parry Sound", "Canada", "", "Parry Sound, Canada", false], ["Null Island", "", "", "Null Island", false], ["Oslo", "Oslo, Norway", "", "Oslo, Oslo, Norway", false]]},
+    "passwords": [
+      {"password": "Abcdefgh1", "confirm": "Abcdefgh1", "message": "Use at least 10 characters, with upper case, lower case and a digit."},
+      {"password": "abcdefghi1", "confirm": "abcdefghi1", "message": "Use at least 10 characters, with upper case, lower case and a digit."},
+      {"password": "ABCDEFGHI1", "confirm": "ABCDEFGHI1", "message": "Use at least 10 characters, with upper case, lower case and a digit."},
+      {"password": "Abcdefghij", "confirm": "Abcdefghij", "message": "Use at least 10 characters, with upper case, lower case and a digit."},
+      {"password": "Åbcdefghi1", "confirm": "Åbcdefghi1", "message": "Use at least 10 characters, with upper case, lower case and a digit."},
+      {"password": "short", "confirm": "other", "message": "Use at least 10 characters, with upper case, lower case and a digit."},
+      {"password": "Abcdefghi1", "confirm": "Abcdefghi2", "message": "Passwords don't match."}
+    ],
+    "change_password": [
+      {"check": "offline", "error": null, "requests": 1, "message": "Can't reach the server. Check your connection and try again."},
+      {"check": {"status": 400, "code": "invalid_credentials", "message": "Invalid login credentials"}, "error": null, "requests": 1, "message": "Current password is incorrect."},
+      {"check": {"status": 429, "code": "over_request_rate_limit", "message": "Request rate limit reached"}, "error": null, "requests": 1, "message": "Request rate limit reached"},
+      {"check": null, "error": "offline", "requests": 2, "message": "Can't reach the server. Check your connection and try again."},
+      {"check": null, "error": {"status": 422, "code": "same_password", "message": "New password should be different from the old password."}, "requests": 2, "message": "New password should be different from the old password."},
+      {"check": null, "error": null, "requests": 2, "message": "Password changed."}
+    ],
+    "sign_up": [
+      {"error": "offline", "requests": 1, "message": "Can't reach the server. Check your connection and try again."},
+      {"error": {"status": 422, "code": "user_already_exists", "message": "User already registered"}, "requests": 1, "message": "User already registered"},
+      {"error": {"status": 422, "code": "weak_password", "message": "Password is known to be weak and easy to guess, please choose a different one."}, "requests": 1, "message": "Password is known to be weak and easy to guess, please choose a different one."},
+      {"error": null, "requests": 1, "message": "Check your email to confirm your account."}
+    ],
+    "resend": [
+      {"error": "offline", "requests": 1, "message": "Can't reach the server. Check your connection and try again."},
+      {"error": {"status": 429, "code": "over_request_rate_limit", "message": "Request rate limit reached"}, "requests": 1, "message": "Request rate limit reached"},
+      {"error": null, "requests": 1, "message": "Confirmation email sent."}
+    ],
+    "reset": [
+      {"error": "offline", "requests": 1, "message": "Can't reach the server. Check your connection and try again."},
+      {"error": {"status": 429, "code": "over_request_rate_limit", "message": "Request rate limit reached"}, "requests": 1, "message": "If an account exists for that email, we've sent a reset link."},
+      {"error": {"status": 500, "code": "unexpected_failure", "message": "Error sending recovery email"}, "requests": 1, "message": "If an account exists for that email, we've sent a reset link."},
+      {"error": null, "requests": 1, "message": "If an account exists for that email, we've sent a reset link."}
+    ]
   }
 }
