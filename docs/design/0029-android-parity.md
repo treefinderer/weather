@@ -415,7 +415,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 - At 20 alerts, the website's limit message replaces "Add an alert".
 - Loading, failed, not available and no cities use the website's texts.
 
-**Chat** opens from the More menu, first item "Ask Weather Insights", and from a text button above "About" on Sign in. The website's floating button isn't used: on a phone it would cover table numbers and the "Back to" button.
+**Chat** opens from the More menu, first item "Ask Weather Insights", and from a text button at the end of Sign in. The website's floating button isn't used: on a phone it would cover table numbers and the "Back to" button.
 - It is a full screen, not a sheet, so the keyboard and TalkBack behave. Back arrow, title, messages, then the input pinned above the keyboard: field "Ask a question" and a filled "Send". Under them: questions left, "Answers are AI-generated and may be wrong.", and the Cloudflare and Llama credit.
 - Your bubbles are on the right, white on `primaryContainer` (4.70). Assistant bubbles are on the left on `softFill`. Notices add a 3dp `error` bar. At most 85% wide, 18dp corners. TalkBack says "You:" or "Assistant:" first. New replies are polite.
 - "Thinking…" while waiting. At the limit or when busy, the field and Send are disabled and the website's message says when to return. Leaving the screen keeps the conversation; signing in or out clears it.
@@ -470,4 +470,4 @@ Approving the brief approves these. Everything else is the website's text, somet
 - **Phase 3:** "Explore", "Show Dec 24 in the table", "Good running days" (and the other activities), "12 of 28", "3 of 12", "Previous good day", "Next good day".
 - **Phase 4:** "Remove Oslo?", "Its range alerts are deleted too. You can add the city again later.", "Cancel", "Removing…", "Signed in as", "Show password", "Hide password", "The link opens the website, where you choose a new password.", "The connection was lost. Checking whether that worked…", "Couldn't check whether that worked. Try again when you're online.", "Your account may already exist. Check your email before you try again.", "Your password may have changed. Try both the next time you sign in.", and, where the website leaves an empty field to the browser, "Enter your email address." and "Enter your current password." In About: "City search from Open-Meteo, using GeoNames data (CC BY 4.0)."
 - **Phase 5:** "Show picture".
-- **Phase 6:** "Leave without saving?", "Stay", "Leave", "Delete this alert?", "Deleting…".
+- **Phase 6:** "Leave without saving?", "Stay", "Leave", "Delete this alert?", "Deleting…", "Adding…", and in the timezone list "Search timezones" and "No timezones found."

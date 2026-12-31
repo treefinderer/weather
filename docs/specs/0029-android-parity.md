@@ -195,6 +195,12 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 - **Chat:** `POST /functions/v1/chat` with `{ messages }`, the anon key as `apikey`, and the user's token, or the anon key when signed out. An empty list asks for the remaining count and uses no question. Rules: `chat.js` (30-second limit, 500 characters, last 10 turns, limit and busy messages). There is no AI key in the app.
 - The 5 questions a day are shared with the website. Signed-out users can chat from Sign in, as on the website. Nothing is stored, and signing in or out clears the conversation. Replies show as plain text.
 - **Demo:** neither is available.
+- **Unknown outcomes:** a lost Save is compared with the stored row. A lost Add counts as done when the list has an equal alert whose id wasn't there before. A lost Delete counts as done when the alert is gone. Until that is known the app offers only "Try again", which checks and never sends. A chat question with a lost reply shows the website's "unavailable" message and isn't sent again; it may have used one of the day's questions.
+- **Differences from the website:**
+  - The database allows the same alert twice, so there is no duplicate message. The website has none either.
+  - A decimal comma counts as a decimal point, because phone keyboards can offer only that one.
+  - When a signed-in user's session can't be refreshed for lack of a connection, no question is sent. The website would send it as a visitor's.
+  - Unsaved settings survive turning the phone, not Android closing the app.
 
 ## Backend, libraries and testing
 
