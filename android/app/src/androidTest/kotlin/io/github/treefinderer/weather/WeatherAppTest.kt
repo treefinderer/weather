@@ -109,6 +109,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -149,7 +150,7 @@ class WeatherAppTest {
     @After
     fun close() {
         instrumentation.removeMonitor(browser)
-        activity.close()
+        if (::activity.isInitialized) activity.close()
     }
 
     private fun text(text: String) = compose.onNodeWithText(text)
@@ -999,6 +1000,9 @@ class WeatherAppTest {
     /** What the player shows instead of Windy's page, which no test may ask for. */
     private fun camera(page: String) = Webcam.Found("Oslo › South: Harbour", "https://webcams.example/oslo", "data:text/html,$page")
 
+    /** The plain Android 8.0 emulator has none. There only [aPlayerThatFailsSaysSoAndTheLinksStay] can run. */
+    private fun needsWebView() = assumeTrue("this device has no WebView", WebView.getCurrentWebViewPackage() != null)
+
     private fun startWithCamera(webcam: Webcam) {
         backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.map { it.copy(city = it.city.copy(webcam = webcam)) })) }
         start()
@@ -1016,6 +1020,7 @@ class WeatherAppTest {
 
     @Test
     fun aLiveViewOpensOnlyWhenAskedAndOnlyOneAtATime() {
+        needsWebView()
         startWithCamera(camera("<p>Made up</p>"))
         assertEquals(0, players().size)
         liveButton("Live view", 0).performScrollTo().performClick()
@@ -1061,6 +1066,7 @@ class WeatherAppTest {
 
     @Test
     fun thePlayerHasNothingItDoesNotNeed() {
+        needsWebView()
         startWithCamera(camera("<p>Made up</p>"))
         liveButton("Live view").performScrollTo().performClick()
         compose.waitUntil(20_000) { players().size == 1 }
@@ -1081,6 +1087,7 @@ class WeatherAppTest {
     /** Only the player is ever the page: a script can't change it, and a tapped link opens in the browser. */
     @Test
     fun thePlayerIsTheOnlyPage() {
+        needsWebView()
         startWithCamera(camera("<body style='margin:0'><a style='display:block;height:100vh;background:teal' href='https://link.invalid/x'>Made up</a>"))
         liveButton("Live view").performScrollTo().performClick()
         compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("Loading")).fetchSemanticsNodes().isEmpty() }
@@ -1103,6 +1110,7 @@ class WeatherAppTest {
 
     @Test
     fun aPageThatLeavesByItselfHasFailed() {
+        needsWebView()
         startWithCamera(camera("<script>location.href='https://elsewhere.invalid/'</script>"))
         liveButton("Live view").performScrollTo().performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Picture unavailable").fetchSemanticsNodes().isNotEmpty() }
