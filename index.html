@@ -352,6 +352,7 @@
             <p class="pic-label" id="history-pic-label" aria-live="polite" aria-atomic="true"></p>
             <button type="button" class="btn-secondary" id="history-pic-newer">Newer</button>
           </div>
+          <button type="button" class="btn-secondary" id="history-postcard" disabled>Make a postcard</button>
         </section>
         <section class="chart-card" id="history-sea-card" aria-labelledby="history-sea-title" hidden>
           <div class="chart-head">
@@ -638,6 +639,23 @@
     </form>
   </section>
 
+  <!-- Postcard from a past day (spec 0030): opened from #history-postcard with showModal() -->
+  <dialog class="postcard-dialog" id="postcard-dialog" aria-labelledby="postcard-title">
+    <h2 id="postcard-title">Postcard</h2>
+    <canvas id="postcard-canvas" width="1200" height="1600" role="img" aria-label="Postcard"></canvas>
+    <div class="postcard-field">
+      <label for="postcard-line">Your line (optional)</label>
+      <input id="postcard-line" type="text" maxlength="80" autocomplete="off" aria-describedby="postcard-count">
+      <p class="postcard-count" id="postcard-count">0 / 80</p>
+    </div>
+    <p class="postcard-note" id="postcard-note" aria-live="polite"></p>
+    <div class="postcard-actions">
+      <button type="button" class="btn-secondary" id="postcard-download">Download PNG</button>
+      <button type="button" class="btn-secondary" id="postcard-share" hidden>Share…</button>
+      <button type="button" class="btn-secondary" id="postcard-close">Close</button>
+    </div>
+  </dialog>
+
   <!-- Chat assistant (spec 0012): the launcher, then the panel, so Tab reaches them after the page and before the footer -->
   <button type="button" class="chat-launcher" id="chat-open" aria-label="Ask Weather Insights" aria-expanded="false" aria-controls="chat-panel"></button>
   <div class="chat-scrim" id="chat-scrim" hidden></div>
@@ -682,6 +700,7 @@
 <script src="goodday.js?v=2026122802"></script>
 <script src="story.js?v=2026122802"></script>
 <script src="guess.js?v=2026122802"></script>
+<script src="postcard.js?v=2026122802"></script>
 <script src="notifications.js?v=2026122802"></script>
 <script src="chat.js?v=2026122802"></script>
 <script src="demo.js?v=2026122802"></script>

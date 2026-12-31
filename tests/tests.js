@@ -1084,7 +1084,7 @@
     ok("12 --font ends in a generic family", /,\s*(sans-serif|system-ui)\s*$/.test(font.trim()) && /system-ui|-apple-system|Segoe UI/.test(font), font);
     ok("12 reduced-motion rule removes animations and transitions", /prefers-reduced-motion:\s*reduce[\s\S]*?(animation|transition)[^;]*(none|0(\.\d+)?s|0\.01ms)/.test(css));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
     const local = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]+rel="stylesheet"[^>]*\shref)="([^"]+)"/g)].map(m => m[1]).filter(u => !/^https?:/.test(u));
     const vers = local.map(u => (u.match(/\?v=(\d{10})$/) || [])[1]);
     ok("12 every local script and stylesheet has the same ?v= cache-busting query", local.length >= 7 && vers.every(v => v && v === vers[0]), local.join(","));
@@ -1241,7 +1241,7 @@
       ok("12 --seg-track and --seg-hover in " + name, /--seg-track\s*:/.test(b) && /--seg-hover\s*:/.test(b));
     }
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
   }
 
   // History redesign (spec 0007, criteria 2-11; 1 is the suite itself, 12 dark-mode looks are manual)
@@ -1402,9 +1402,9 @@
 
     // 11. Focus
     // Spec 0009 deliberately adds the temperature canvas and the picture viewer's Older and Newer as the only chart-card stops,
-    // and spec 0028 the Which city was it? card's buttons (Play, the answers and Next).
+    // and spec 0028 the Which city was it? card's buttons (Play, the answers and Next), and spec 0030 Make a postcard.
     ok("11 tiles and chart cards are not focusable", [...doc.querySelectorAll("#history-stats, #history-stats li, .chart-card")].every(e => e.tabIndex < 0) &&
-      !doc.querySelector('#history-stats a, #history-stats button, .chart-card a, .chart-card:not(#history-guess-card) button:not(#history-pic-older):not(#history-pic-newer), ' +
+      !doc.querySelector('#history-stats a, #history-stats button, .chart-card a, .chart-card:not(#history-guess-card) button:not(#history-pic-older):not(#history-pic-newer):not(#history-postcard), ' +
         '.chart-card [tabindex]:not([tabindex="-1"]):not(#history-temp-chart)'));
     ok("11 radios are focusable inputs", [...doc.querySelectorAll("#history-source input")].every(r => r.tabIndex === 0 || r.tabIndex === -1) && !doc.querySelector("#history-source [tabindex]"));
 
@@ -1419,7 +1419,7 @@
     const undef = used.filter(n => !new RegExp(n + "\\s*:").test(block(":root {")));
     ok("12 every var() used is defined in :root", undef.length === 0, undef.join(","));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,notifications.js,chat.js,demo.js");
+    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
   }
 
   // City search autocomplete (spec 0008, criteria 1-12; dark-mode and motion looks are manual)
@@ -1619,7 +1619,7 @@
     // 12. No new scripts or external URLs
     const html = await (await fetch("../index.html", { cache: "no-store" })).text();
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].length;
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028)", scripts, 14);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028, postcard.js by 0030)", scripts, 15);
   }
 
   // Satellite pictures (spec 0009). The collector (checks 2 to 5) is covered by logic_test.ts (Deno, run by hand) and a live run.
@@ -1917,7 +1917,7 @@
     }
     ok("12 the new colours use tokens, not literals", !/\.(pic-|history-picture|is-pick)[^{]*\{[^}]*#[0-9a-f]{3,6}/i.test(css.replace(/--[\w-]+\s*:[^;]+;/g, "")));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028)", scripts.length, 14);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028, postcard.js by 0030)", scripts.length, 15);
     const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
     eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015; the sea temperature credit, spec 0022)", hosts.join(","),
       "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,github.com,marine.copernicus.eu,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
@@ -2204,7 +2204,7 @@
     }
     ok("6 no external image on Landing", [...doc.querySelectorAll("#screen-landing img")].every(i => /^assets\/([^/]+\.svg|shots\/[^/]+\.jpg)$/.test(i.getAttribute("src")) &&
       (i.getAttribute("srcset") || "").split(",").every(c => !c.trim() || /^assets\/shots\/[^/\s]+\.jpg \d+w$/.test(c.trim()))) && !/<img[^>]+src="https?:/.test(html) && !/srcset="[^"]*https?:/.test(html));
-    eq("6 script tag count unchanged (14: chat.js added by spec 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 14);
+    eq("6 script tag count unchanged (15: chat.js added by spec 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028, postcard.js by 0030)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 15);
     ok("6 no script inside Landing", !doc.querySelector("#screen-landing script") && !/<script\b(?![^>]*src=)/.test(html));
 
     // 7. Phone width: no sideways scroll, image above text, signed out and in
@@ -5056,7 +5056,7 @@
     };
     await open("#history/7/7d/avg", { rows: { 7: [om("2026-10-27"), met("2026-10-27", { temperature_c: 2 })] } });
     let n = neighbours();
-    ok("12 before the card: a picture button or the temperature chart", !!n.before && ["history-pic-newer", "history-pic-older", "history-temp-chart"].includes(n.before.id), n.before && n.before.outerHTML);
+    ok("12 before the card: a picture button or the temperature chart", !!n.before && ["history-postcard", "history-pic-newer", "history-pic-older", "history-temp-chart"].includes(n.before.id), n.before && n.before.outerHTML);
     ok("12 the card starts at the checked radio", !!n.first && n.first.value === "run" && n.first.checked);
     ok("12 after How we count: the first large-gap day", !!n.after && n.after === doc.querySelector("#history-agree-days button"), n.after && n.after.outerHTML);
     await open("#history/7/7d/avg", { rows: { 7: W } });
@@ -6428,6 +6428,53 @@
   // Android parity (specs 0013 and 0029). tests/fixtures/android-parity.json is also read by the app's unit tests, so it isn't inline.
   // Feeds its readings to the real page and compares what the page shows with its expected values, which were taken from
   // the website. When the website's rules change on purpose, update the fixture; the app's tests then fail until it follows.
+  // Postcard from a past day (spec 0030): basic developer checks; QA adds the full acceptance tests.
+  async function postcard() {
+    const U = { id: "u1", email: "ann@example.com" };
+    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const PARIS = { id: 5, name: "Paris", admin1: "Île-de-France", country: "France", lat: 48.85, lon: 2.35, timezone: "Europe/Paris" };
+    const hr = (slot, d, t, code) => ({ source: "open-meteo", slot, local_date: d, temperature_c: t, feels_like_c: null, humidity_pct: 60,
+      wind_speed_ms: 5, precipitation_mm: 0, weather_code: code });
+    const pic = (date, slot) => ({ city_id: 5, local_date: date, slot, layer: "VIIRS_NOAA20_CorrectedReflectance_TrueColor",
+      bbox: [47.5025, 0.304, 50.1975, 4.396], storage_path: "5/" + date + "/" + slot + ".jpg" });
+    clock.now = Date.UTC(2026, 9, 27, 12);
+    sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+    sb.replies["user_cities.select"] = { data: [{ city_id: 5, added_at: "2026-10-01T00:00:00Z", cities: PARIS }], error: null };
+    sb.replies["cities.select"] = { data: PARIS, error: null };
+    sb.replies["readings.select"] = pages([hr("day", "2026-10-26", 18, 2), hr("night", "2026-10-26", 9, 0), hr("day", "2026-10-25", 15, 3)]);
+    sb.replies["city_pictures.select"] = { data: [pic("2026-10-26", "day")], error: null };
+    sb.replies["storage.createSignedUrls"] = paths => ({ data: paths.map(p => ({ path: p, signedUrl: PIXEL + "#" + p, error: null })), error: null });
+    await loadPage(1280);
+    win.location.hash = "#history/5/7d/open-meteo"; await wait(150);
+    const txt = id => $(id).textContent;
+    const btn = $("history-postcard"), dlg = $("postcard-dialog");
+    ok("button sits after Newer and is enabled with a selected day", btn.compareDocumentPosition($("history-pic-newer")) & 2 && !btn.disabled);
+    const data = win.Wx.historyPostcard();
+    ok("hook returns the selected day with its picture URL", !!data && data.date === "2026-10-26" && data.slot === "day" && !!data.picture && data.picture.url.startsWith(PIXEL));
+    const ls = win.Wx.postcard.lines(Object.assign({}, data, { drawn: true }), "C");
+    eq("lines: place and date", ls.slice(0, 2).join(" | "), "Paris, Île-de-France, France | Monday, Oct 26, 2026");
+    eq("lines: Day row", ls[2], "Day (12pm) · 18°C · " + win.Wx.condition(2) + " · Wind 18 km/h");
+    ok("lines: credits", ls.includes("Weather: Open-Meteo") && ls.includes("Imagery: NASA GIBS / EOSDIS"));
+    eq("lines: missing Night temperature", win.Wx.postcard.lines(Object.assign({}, data, { night: null }), "F")[3], "Night (12am) · –");
+    eq("file name drops accents", win.Wx.postcard.fileName({ city: { name: "São Paulo" }, date: "2025-12-03" }), "postcard-sao-paulo-2025-12-03.png");
+    btn.click();
+    ok("dialog opens with focus on the line field", dlg.open && doc.activeElement === $("postcard-line") && btn.disabled);
+    await wait(3500);
+    ok("picture drawn: no note, credit in the label", txt("postcard-note") === "" && $("postcard-canvas").getAttribute("aria-label").includes("Imagery: NASA GIBS / EOSDIS"));
+    type($("postcard-line"), "Our first walk by the fjord");
+    eq("counter follows the line", txt("postcard-count"), "27 / 80");
+    ok("no sideways scroll with the dialog open", doc.documentElement.scrollWidth <= doc.documentElement.clientWidth);
+    dlg.dispatchEvent(new win.Event("cancel"));
+    ok("cancel closes, clears the line and returns focus", !dlg.open && $("postcard-line").value === "" && doc.activeElement === btn);
+    // A row without a picture gives the fallback card.
+    $("history-table").querySelector('tbody tr[data-date="2026-10-25"] td[data-slot="day"]').click();
+    btn.click(); await wait(3500);
+    eq("no picture: fallback note", txt("postcard-note"), "No satellite picture for this day, so the postcard has none.");
+    ok("no picture: no NASA credit", !$("postcard-canvas").getAttribute("aria-label").includes("NASA"));
+    dlg.close(); await wait(200);
+    ok("close() from elsewhere also returns focus and re-enables the button", !dlg.open && doc.activeElement === btn && !btn.disabled, [dlg.open, doc.activeElement && doc.activeElement.id, btn.disabled].join());
+  }
+
   async function androidParity() {
     const FIX = await (await fetch("fixtures/android-parity.json", { cache: "no-store" })).json();
     const rowOf = c => ({ id: c.id, name: c.name, admin1: c.admin1, country: c.country, lat: c.lat, lon: c.lon, timezone: c.timezone });
@@ -6568,7 +6615,7 @@
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity], ["Android parity (0013)", androidParity]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity], ["Postcard (0030)", postcard], ["Android parity (0013)", androidParity]];
 
   async function run() {
     const saved = {};
