@@ -250,6 +250,30 @@ class AppViewModelTest {
     }
 
     @Test
+    fun `the cards' ended addresses are asked for again at the next return after a failure`() = test {
+        var time = Instant.parse("2026-12-29T10:00:00Z")
+        val backend = FakeBackend().apply { hasSession = true }
+        val works = backend.account.onCities
+        val app = AppViewModel(backend, SavedStateHandle(), FakeSections(), FakeMemory()) { time }
+        advanceUntilIdle()
+        fun back() = app.citiesShown().also { advanceUntilIdle() }
+        backend.account.onCities = { Loaded.Failed }
+        time = time.plusSeconds(600)
+        app.loadCities()
+        advanceUntilIdle()
+        back()
+        assertEquals("they still work", 2, backend.account.citiesRequests)
+        time = time.plusSeconds(3001)
+        back()
+        back()
+        assertEquals(4, backend.account.citiesRequests)
+        backend.account.onCities = works
+        back()
+        back()
+        assertEquals(5, backend.account.citiesRequests)
+    }
+
+    @Test
     fun `a reply after signing out is dropped`() = test {
         val reply = CompletableDeferred<Loaded<CityList>>()
         val backend = FakeBackend().apply { hasSession = true; account.onCities = { reply.await() } }

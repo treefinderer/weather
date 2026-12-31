@@ -157,6 +157,8 @@ class HistoryViewModel(
     private var listed: List<City>? = null
     private var loadJob: Job? = null
     private var loadedAt: Instant = Instant.MIN
+    /** When the addresses of the pictures on show were given. */
+    private var signedAt = Instant.MIN
 
     /** The dates of the latest load, for both cities. */
     private var range: DateRange? = null
@@ -530,7 +532,11 @@ class HistoryViewModel(
         // Another city's History can have changed the activity and the score.
         redrawExplore()
         if ((status == HistoryStatus.READY || status == HistoryStatus.FAILED) && app.isStale(loadedAt)) load(refresh = true)
+        // The last load failed, and left pictures whose addresses have ended.
+        else if (status == HistoryStatus.READY && !_ui.value.refreshing && hasAddresses() && app.isStale(signedAt)) load(refresh = true)
     }
+
+    private fun hasAddresses() = (rows?.rows?.weather?.pictures as? Part.Ready)?.value?.rows.orEmpty().any { it.address != null }
 
     /**
      * Loads the period's rows, and on a refresh the city list with its unit too. A new load cancels the one before it,
@@ -564,6 +570,7 @@ class HistoryViewModel(
                         val wasEmpty = _ui.value.content?.table.isNullOrEmpty()
                         val weather = reply.value.weather
                         partFailed = before != null && weather.lost(before)
+                        if (weather.pictures is Part.Ready && !weather.pictures.failed) signedAt = app.now()
                         // Another day's period starts from its newest week.
                         if (rows?.range != range) week = 0
                         rows = Rows(reply.value.copy(weather = weather.keeping(before?.within(range))), range)

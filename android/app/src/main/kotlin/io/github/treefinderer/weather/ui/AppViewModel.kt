@@ -102,6 +102,8 @@ class AppViewModel(
     private var citiesJob: Job? = null
     private var citiesReply: Deferred<Loaded<CityList>>? = null
     private var citiesAt: Instant = Instant.MIN
+    /** When the addresses of the cards' pictures were given. */
+    private var signedAt = Instant.MIN
     private var entryJob: Job? = null
 
     /** The changes made since the running load began. Its reply can be from before them. */
@@ -309,6 +311,7 @@ class AppViewModel(
                     when (reply) {
                         is Loaded.Success -> {
                             tasks.listLoaded(reply.value)
+                            if (reply.value.hasAddresses) signedAt = now()
                             // A unit that couldn't be read stays what it was.
                             val before = _cities.value.list?.takeIf { !reply.value.unitRead }
                             val read = if (before == null) reply.value else reply.value.copy(unit = before.unit, unitRead = before.unitRead)
@@ -342,8 +345,13 @@ class AppViewModel(
 
     /** Your cities came on screen. */
     fun citiesShown() {
-        if (_cities.value.let { it.list != null || it.failed } && isStale(citiesAt)) loadCities()
+        val cities = _cities.value
+        if ((cities.list != null || cities.failed) && isStale(citiesAt)) loadCities()
+        // The last load failed, and left pictures whose addresses have ended.
+        else if (!cities.loading && cities.list?.hasAddresses == true && isStale(signedAt)) loadCities()
     }
+
+    private val CityList.hasAddresses get() = cities.any { (it.weather.picture as? Part.Ready)?.value?.address != null }
 
     fun isStale(loadedAt: Instant): Boolean = now().isAfter(loadedAt.plus(STALE_AFTER))
 

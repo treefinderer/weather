@@ -338,6 +338,45 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun `addresses that ended are asked for again at the next return after a failure, once each time`() = test {
+        val works = backend.account.onHistory
+        val worksWeather = backend.account.onWeather
+        val history = history()
+        fun back() = history.shown().also { advanceUntilIdle() }
+
+        // While the addresses still work, a failure is as before: nothing is tried again.
+        backend.account.onHistory = { Loaded.Failed }
+        now = now.plusSeconds(600)
+        history.refresh()
+        advanceUntilIdle()
+        back()
+        assertEquals(2, requests.size)
+
+        // They ended, and the load for new ones fails.
+        now = now.plusSeconds(3001)
+        back()
+        assertEquals(3, requests.size)
+        assertTrue(history.ui.value.refreshFailed)
+        history.selectStep(Moment(pictured, Slot.NIGHT), StepFrom.CHART)
+        advanceUntilIdle()
+        assertEquals("not at every step", 3, requests.size)
+        back()
+        assertEquals(4, requests.size)
+
+        // Only the pictures fail.
+        backend.account.onHistory = works
+        backend.account.onWeather = { flowOf(Samples.weather(it.from, it.to).copy(pictures = Part.Failed)) }
+        back()
+        assertEquals(5, requests.size)
+        backend.account.onWeather = worksWeather
+        back()
+        assertEquals(6, requests.size)
+        assertFalse(history.ui.value.refreshFailed)
+        back()
+        assertEquals("they are new", 6, requests.size)
+    }
+
+    @Test
     fun `pictures are asked for only for the city on show`() = test {
         val history = history()
         history.setComparison(Samples.lisbon.id)
