@@ -1,5 +1,6 @@
 package io.github.treefinderer.weather.calc
 
+import io.github.treefinderer.weather.FakeMemory
 import io.github.treefinderer.weather.data.objects
 import io.github.treefinderer.weather.data.parseJson
 import io.github.treefinderer.weather.data.text
@@ -183,8 +184,9 @@ class ParityTest {
     // --- Phase 2 ---
 
     private val phase2 = fixture.getValue("phase2").jsonObject
-    private val everyCity = (cities + phase2["cities"].objects()).associateBy { it.toCity()!!.id }
-    private val cityList = everyCity.values.map { it.toCity()!! }
+    private val phase3 = fixture.getValue("phase3").jsonObject
+    private val everyCity = (cities + phase2["cities"].objects() + phase3["cities"].objects()).associateBy { it.toCity()!!.id }
+    private val cityList = (cities + phase2["cities"].objects()).map { it.toCity()!! }
 
     private fun JsonObject.city(key: String = "city") = everyCity.getValue(getValue(key).jsonPrimitive.content.toLong())
     private fun JsonObject.texts(key: String) = getValue(key).jsonArray.map { it.jsonPrimitive.content }
@@ -311,6 +313,129 @@ class ParityTest {
             }
         }
         assertEquals("both units for nine periods", 18, agreements.size)
+    }
+
+    // --- Phase 3 ---
+
+    private val phase3Cities = phase3["cities"].objects().map { it.toCity()!! }
+
+    private fun JsonObject.strings(key: String) = this[key].orEmpty().map { item -> item.jsonArray.map { it.jsonPrimitive.content } }
+
+    @Test
+    fun `weeks in a story`() {
+        val stories = phase3["stories"].objects()
+        var weeks = 0
+        stories.forEach { expected ->
+            val city = expected.city()
+            val input = city.input(expected.range(city), expected.source(), unitOf(expected))
+            val name = shortName(city.toCity()!!, phase3Cities)
+            val where = "$name ${expected.string("period")} ${expected.string("source")} ${expected.string("unit")}"
+            val shown = generateSequence(storyWeek(input, name, 0)) { if (it.hasPrevious) storyWeek(input, name, it.week + 1) else null }.toList()
+            val wanted = expected["weeks"].objects()
+            assertEquals("$where weeks", wanted.map { it.string("dates") }, shown.map { it.dates })
+            wanted.zip(shown).forEach { (want, week) ->
+                assertEquals(where, want.string("text"), week.story.text)
+                assertEquals("$where ${week.dates}", want.string("previous") to want.string("next"), "${week.hasPrevious}" to "${week.hasNext}")
+                assertEquals("$where ${week.dates}", want.string("hint"), week.hint.orEmpty())
+                assertEquals("$where ${week.dates}", want.strings("facts"), week.story.facts.map { listOf(it.text, "${it.date}", it.kind!!.name.lowercase()) })
+                weeks++
+            }
+            // Too far back stays on the oldest week.
+            assertEquals(where, shown.lastOrNull(), storyWeek(input, name, 999))
+        }
+        assertEquals("seven periods, three sources and both units, and a year", 7 * 6 + 1, stories.size)
+        assertTrue("$weeks weeks", weeks > 200)
+    }
+
+    @Test
+    fun `good days`() {
+        var checked = 0
+        phase3["good_days"].objects().forEach { expected ->
+            val city = expected.city()
+            val main = city.toCity()!!
+            val range = expected.range(city)
+            val other = if (expected["other"] is JsonNull) null else expected.city("other")
+            val input = city.input(range, expected.source(), TemperatureUnit.C).copy(
+                comparison = other?.let { comparison(main, it.toCity()!!, phase3Cities, now, Part.Ready(it.input(range, expected.source(), TemperatureUnit.C).rows)) },
+            )
+            Activity.entries.forEach { activity ->
+                val want = expected.getValue("activities").jsonObject.getValue(activity.key).jsonObject
+                val shown = goodDays(input, shortName(main, phase3Cities), activity)
+                val where = "${main.name} with ${other?.text("name")} ${expected.string("source")} $activity"
+                assertEquals(where, want.string("sentence"), shown.sentence.orEmpty())
+                assertEquals(where, want.string("message"), shown.message.orEmpty())
+                val strip = if (shown.message != null) "" else shown.days.joinToString("") {
+                    when (it.mark) { GoodDay.GOOD -> "G"; GoodDay.NOT_GOOD -> "B"; GoodDay.NO_READING -> "N" }
+                }
+                assertEquals(where, want.string("strip"), strip)
+                assertEquals(where, want.texts("ends"), if (shown.message != null) emptyList<String>() else listOf(shown.firstLabel, shown.lastLabel))
+                assertEquals(where, want.texts("names"), shown.good.map { shown.pick(it.date)!!.name })
+                checked++
+            }
+        }
+        assertEquals("six cases, three sources and four activities", 6 * 12, checked)
+    }
+
+    @Test
+    fun `how good days are counted`() {
+        TemperatureUnit.entries.forEach { unit ->
+            assertEquals(phase3.getValue("rules").jsonObject.texts(unit.name), goodDayRules(unit).map { "${it.name}: ${it.text}" })
+        }
+    }
+
+    @Test
+    fun `games dealt from fixed random numbers`() {
+        val games = phase3["games"].objects()
+        games.forEachIndexed { index, expected ->
+            val stored = expected["stored"] as? JsonObject
+            // The website reads a stored score that can't be right as none.
+            val memory = FakeMemory(score = stored?.let { GameScore(it.string("streak").toInt(), it.string("best").toInt()) }?.takeIf { it.streak >= 0 })
+            val numbers = expected.getValue("random").jsonArray.map { it.jsonPrimitive.double }
+            var used = 0
+            val game = CityGame(memory) { numbers[used++] }
+            val city = expected.city()
+            val range = expected.range(city)
+            val followed = expected.texts("followed").map { everyCity.getValue(it.toLong()) }
+            val list = followed.map { it.toCity()!! }
+            var view = GameView(city.toCity()!!.id, range, expected.source(), list.map { GameCity(it.id, shortName(it, list)) })
+            game.show(view)
+
+            val shown = mutableListOf(game.state.texts(view, unitOf(expected)) to used)
+            expected.getValue("steps").jsonArray.map { it.jsonPrimitive.content }.forEach { step ->
+                when (step) {
+                    "play" -> game.play()!!.let { request ->
+                        game.loaded(request, request.cityIds.associateWith { id ->
+                            if ("$id" in expected.texts("failing")) Part.Failed else Part.Ready(everyCity.getValue(id).input(range, view.source, TemperatureUnit.C).rows.readings)
+                        })
+                    }
+                    "next" -> game.next()
+                    else -> if (step.toIntOrNull() != null) game.answer(game.state.players[step.toInt()].id) else {
+                        view = view.copy(source = SourceChoice.entries.single { (it.provider?.key ?: "avg") == step })
+                        game.show(view)
+                    }
+                }
+                shown += game.state.texts(view, unitOf(expected)) to used
+            }
+            val cards = expected["cards"].objects()
+            assertEquals("game ${index + 1}", cards.size, shown.size)
+            cards.zip(shown).forEachIndexed { i, (want, have) ->
+                val (texts, count) = have
+                val where = "game ${index + 1} card $i"
+                assertEquals(where, listOf("intro", "problem", "time", "result", "next", "score", "left", "play").map { want.text(it) }, listOf(
+                    texts.intro, texts.problem, texts.reading?.time, texts.result, texts.next, texts.score, texts.leftOut,
+                    if (!texts.showPlay) null else if (texts.playEnabled) "on" else "off",
+                ))
+                assertEquals(where, want.strings("values"), texts.reading?.values.orEmpty().map { it.toList() })
+                assertEquals(where, want.strings("answers"), texts.answers.map { listOf("${it.city.id}", it.city.name, it.mark.note.orEmpty()) })
+                assertEquals(where, want["link"].orEmpty().map { it.jsonPrimitive.content }, texts.link?.let { listOf(it.text, "${it.cityId}", "${it.date}") }.orEmpty())
+                assertEquals("$where random numbers", want.string("used").toInt(), count)
+            }
+            val saved = expected["saved"] as? JsonObject
+            // Without an answer, the website's browser still has what it had.
+            if (saved != null) assertEquals("game ${index + 1}", GameScore(saved.string("streak").toInt(), saved.string("best").toInt()), memory.score)
+            else assertEquals(null, memory.score)
+        }
+        assertEquals(8, games.size)
     }
 
     @Test

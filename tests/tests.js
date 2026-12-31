@@ -6433,7 +6433,7 @@
     const rowOf = c => ({ id: c.id, name: c.name, admin1: c.admin1, country: c.country, lat: c.lat, lon: c.lon, timezone: c.timezone });
     // Phase 2 adds cities of its own, some with the same names, so phase 1's expected values stay as they were.
     const everyCity = FIX.cities.concat(FIX.phase2.cities);
-    const cityOf = chain => everyCity.find(c => c.id === (ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id") || [])[1]);
+    const cityOf = chain => everyCity.concat(FIX.phase3.cities).find(c => c.id === (ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id") || [])[1]);
     const text = (root, sel) => { const e = root.querySelector(sel); return e ? e.textContent : ""; };
     // Compares two lists item by item, so a failure names the first difference.
     const same = (name, actual, expected) => {
@@ -6651,6 +6651,83 @@
     const exact = win.Wx.sourceGaps(P2.cities[1].readings).filter(x => x.date === "2026-12-26").map(x => x.gap).join() + "|" +
       P2.agreement[2].days.some(d => d[0] === "2026-12-26");
     eq("a gap of exactly 3°C isn't a large one", exact, [7.1 - 4.1, 3].join() + "|false");
+
+    // Phase 3 of spec 0029: the story, good days and the game.
+    const P3 = FIX.phase3;
+    // From the newest week, presses Previous week until it is disabled. There is no week without a temperature.
+    const story = () => {
+      const weeks = [];
+      // Another source stays on the week on show.
+      while (shown("history-story") && !$("history-story-next").disabled) $("history-story-next").click();
+      while (shown("history-story")) {
+        const last = $("history-story-prev").disabled;
+        weeks.push({ dates: $("history-story-range").textContent, text: $("history-story-text").textContent, previous: !last,
+          next: !$("history-story-next").disabled, hint: $("history-story-hint").textContent,
+          facts: [...doc.querySelectorAll("#history-story-text .story-fact")].map(b => [b.textContent, b.dataset.date, b.dataset.fact]) });
+        if (last) break;
+        $("history-story-prev").click();
+      }
+      return { weeks };
+    };
+    // The strip is a letter for each date: Good, Bad or None. Only good days have names for screen readers.
+    const good = activity => {
+      const r = doc.querySelector('#history-good-activity input[value="' + activity + '"]');
+      r.checked = true;
+      r.dispatchEvent(new win.Event("change", { bubbles: true }));
+      const show = id => (shown(id) ? $(id).textContent : ""), cells = [...$("history-good-strip").children];
+      return { sentence: show("history-good-summary"), message: show("history-good-empty"),
+        strip: cells.map(e => /is-(.)/.exec(e.className)[1].toUpperCase()).join(""),
+        ends: shown("history-good-ends") ? [...$("history-good-ends").children].map(e => e.textContent) : [],
+        names: cells.filter(e => e.tagName === "BUTTON").map(e => e.getAttribute("aria-label")) };
+    };
+    // What the game's card says after a step, without the parts it leaves out, and how many of the fixed random numbers are used.
+    const gameCard = used => {
+      const box = $("history-guess-card"), show = id => (shown("history-guess-" + id) ? $("history-guess-" + id).textContent : "");
+      const link = box.querySelector("#history-guess-result a"), on = !!box.querySelector(".is-card");
+      const says = { intro: on ? "" : show("reading"), problem: show("empty"), play: shown("history-guess-play") ? ($("history-guess-play").disabled ? "off" : "on") : "",
+        time: on ? text(box, ".guess-when") : "", values: on ? [...box.querySelectorAll(".guess-values > div")].map(e => [text(e, "dt"), text(e, "dd")]) : [],
+        answers: [...box.querySelectorAll(".guess-answers button")].map(b => [Number(b.dataset.id), text(b, ".guess-name"), text(b, ".guess-note")]),
+        result: link ? link.previousSibling.previousSibling.textContent : show("result"), link: link ? [link.textContent, Number(link.dataset.city), link.dataset.date] : [],
+        next: show("next"), score: show("score"), left: show("left") };
+      return Object.assign(Object.fromEntries(Object.entries(says).filter(([, v]) => v.length)), { used });
+    };
+    // Each step is "play", "next", "again", an answer's place in the list or a source.
+    const game = async g => {
+      if (g.stored) localStorage.setItem("wx-guess", JSON.stringify(g.stored)); else localStorage.removeItem("wx-guess");
+      await load(g.unit, g.followed.map(id => P3.cities.find(c => c.id === id)));
+      const readings = sb.replies["readings.select"];
+      sb.replies["readings.select"] = chain => (g.failing.includes(cityOf(chain).id) ? { data: null, error: SB_ERR.network } : readings(chain));
+      let used = 0;
+      win.Math.random = () => g.random[used++];
+      await open(g.city, g.period, g.source);
+      const cards = [gameCard(used)];
+      for (const step of g.steps) {
+        if (typeof step === "number") doc.querySelectorAll("#history-guess-answers button")[step].click();
+        else if (step === "play") {
+          $("history-guess-play").click();
+          await wait(20);
+        } else if (step === "next") $("history-guess-next").click();
+        else await open(g.city, g.period, step);
+        cards.push(gameCard(used));
+      }
+      return { cards, saved: JSON.parse(localStorage.getItem("wx-guess")) };
+    };
+
+    for (const unit of ["C", "F"]) {
+      await load(unit, P3.cities);
+      for (const want of P3.stories.filter(x => x.unit === unit)) {
+        await open(want.city, want.period, want.source);
+        matches(["story", want.city, want.period, want.source, "°" + unit].join(" "), story(), want);
+      }
+      same("how good days are counted, °" + unit, [...doc.querySelectorAll("#history-good-rules li")].map(li => li.textContent), P3.rules[unit]);
+      for (const want of P3.good_days.filter(() => unit === "C")) {
+        await open(want.city, want.period, want.source, want.other);
+        for (const [activity, expected] of Object.entries(want.activities)) {
+          matches(["good days", want.city, want.other || "alone", want.period, want.source, activity].join(" "), good(activity), expected);
+        }
+      }
+    }
+    for (const [i, want] of P3.games.entries()) matches("game " + (i + 1), await game(want), want);
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],

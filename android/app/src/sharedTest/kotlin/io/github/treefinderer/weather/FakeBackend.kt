@@ -1,5 +1,8 @@
 package io.github.treefinderer.weather
 
+import io.github.treefinderer.weather.calc.Activity
+import io.github.treefinderer.weather.calc.ExploreMemory
+import io.github.treefinderer.weather.calc.GameScore
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Backend
 import io.github.treefinderer.weather.data.Loaded
@@ -158,3 +161,6 @@ class FakeSections(var open: Set<SectionId> = OpenSections.FIRST) : OpenSections
         this.open = open
     }
 }
+
+/** What the Explore cards remember, in memory. */
+class FakeMemory(override var activity: Activity = Activity.RUN, override var score: GameScore? = null) : ExploreMemory
