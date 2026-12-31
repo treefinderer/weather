@@ -71,6 +71,9 @@ sealed interface Place {
     /** A button in [section] that shows [date] in the table. */
     data class DayButton(val section: SectionId, val date: LocalDate) : Place
 
+    /** That button in Good days, whichever day is picked. */
+    data object GoodDayButton : Place
+
     /** The game's card, and what it says after an answer or instead of a card. */
     data object GameCard : Place
     data object GameResult : Place
@@ -78,6 +81,9 @@ sealed interface Place {
     companion object {
         /** Where Jump to goes, down the page. */
         val ALL = listOf(Period) + SectionId.entries.map(::OfSection) + Readings
+
+        /** The button in [section] that shows [date], or that did. */
+        fun dayButton(section: SectionId, date: LocalDate): Place = if (section == SectionId.GOOD_DAYS) GoodDayButton else DayButton(section, date)
     }
 }
 
@@ -106,8 +112,8 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
     /** How far [place] is under the bar now. */
     fun above(place: Place): Float = scrollFor(place, 0f)?.let { (it - scroll.value).toFloat() } ?: gap
 
-    /** Whether the top of [place] is on the screen. */
-    fun shows(place: Place): Boolean = scrollFor(place, 0f)?.let { it - scroll.value in 0..scroll.viewportSize } == true
+    /** How far the page is scrolled. */
+    val scrolled: Int get() = scroll.value
 
     /** [above], or as near to it as keeps all of [place] on the screen, which can have been turned since. */
     private fun onScreen(place: Place, above: Float): Float =
@@ -157,6 +163,12 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
         // What opened or was drawn on the way can have moved it.
         scrollFor(place, onScreen(place, above))?.let { scroll.scrollTo(it) }
         focusNow(place)
+    }
+
+    /** Focuses [place], which was just added or changed, and scrolls only as far as it takes to have it on the screen. */
+    suspend fun follow(place: Place) {
+        settle()
+        goTo(place, above(place).coerceAtLeast(gap))
     }
 
     /** Focuses [place], which was just added, where it is. */

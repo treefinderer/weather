@@ -116,7 +116,7 @@ fun ExploreContent(id: SectionId, explore: Explore, cityId: Long?, actions: Hist
 @Composable
 private fun DayButton(section: SectionId, date: LocalDate, text: String, places: Places, onClick: () -> Unit) =
     CompositionLocalProvider(LocalRippleConfiguration provides NoFocusFill) {
-        OutlinedAction(text, onClick, Modifier.place(places, Place.DayButton(section, date)))
+        OutlinedAction(text, onClick, Modifier.place(places, Place.dayButton(section, date)))
     }
 
 private fun showInTable(date: LocalDate) = "Show ${Format.day(date)} in the table"
@@ -388,16 +388,18 @@ private fun Rules(rules: List<GoodDayRule>) = Column {
 @Composable
 private fun GameContent(game: GameTexts, actions: HistoryViewModel, fit: Fit, places: Places, onDay: (Long, LocalDate) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    // After a press, focus follows to what it brought. Not when the page has been scrolled away from the game since.
+    // After a press, focus follows to what it brought. After Play that can take a while: not when the page was scrolled since.
     var following by remember { mutableStateOf(false) }
+    var playedAt by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(game) {
         val place = if (game.result != null || game.problem != null) Place.GameResult else Place.GameCard
         if (!following || game.reading == null && place == Place.GameCard) return@LaunchedEffect
         following = false
-        if (places.shows(Place.OfSection(SectionId.GAME)) || places.shows(place)) places.focusOn(place)
+        if (playedAt == null || playedAt == places.scrolled) places.follow(place)
     }
-    fun follow(action: () -> Unit) {
+    fun follow(from: Int? = null, action: () -> Unit) {
         following = true
+        playedAt = from
         action()
     }
 
@@ -406,12 +408,12 @@ private fun GameContent(game: GameTexts, actions: HistoryViewModel, fit: Fit, pl
         if (loading) LoadingStatus(it) else Text(it, style = MaterialTheme.typography.bodyMedium, color = muted)
     }
     game.problem?.let { Text(it, Modifier.place(places, Place.GameResult).focusRing(RectangleShape).focusable(), style = MaterialTheme.typography.bodyMedium, color = muted) }
-    if (game.showPlay) OutlinedAction("Play", { follow(actions::play) }, enabled = game.playEnabled)
+    if (game.showPlay) OutlinedAction("Play", { follow(places.scrolled, actions::play) }, enabled = game.playEnabled)
     game.reading?.let { ReadingCard(it, fit == Fit.STACKED, Modifier.place(places, Place.GameCard)) }
     if (game.answers.isNotEmpty()) Answers(game.answers, if (fit != Fit.STACKED && game.answers.size > 5) 2 else 1) { follow { actions.answer(it) } }
     game.result?.let { Text(it, Modifier.place(places, Place.GameResult).focusRing(RectangleShape).focusable(), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium) }
     game.link?.let { link -> key(link) { DayButton(SectionId.GAME, link.date, link.text, places) { onDay(link.cityId, link.date) } } }
-    game.next?.let { OutlinedAction(it, { follow(actions::nextCard) }) }
+    game.next?.let { OutlinedAction(it, { follow(action = actions::nextCard) }) }
     game.score?.let { Text(it, Modifier.semantics { contentDescription = it.replace(" · ", ", ") }, style = MaterialTheme.typography.bodyMedium) }
     game.leftOut?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted) }
 }

@@ -91,7 +91,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
     LaunchedEffect(Unit) {
         val date = openedDay?.let(LocalDate::parse) ?: return@LaunchedEffect
         openedDay = null
-        places.focusOn(Place.DayButton(SectionId.GAME, date))
+        places.focusOn(Place.dayButton(SectionId.GAME, date))
     }
     LaunchedEffect(ui.goToMarked) {
         if (!ui.goToMarked) return@LaunchedEffect
@@ -113,7 +113,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
         if (back == null) return
         actions.endWayBack()
         actions.setSectionOpen(back.section, true)
-        scope.launch { places.goTo(Place.DayButton(back.section, back.date), back.above, orElse = Place.OfSection(back.section)) }
+        scope.launch { places.goTo(Place.dayButton(back.section, back.date), back.above, orElse = Place.OfSection(back.section)) }
     }
     BackHandler(enabled = back != null, onBack = ::goBack)
     // Pinned, it is the last stop of a screen reader. So there it goes under its row's date, as the next stop.
@@ -173,7 +173,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
                 val days = DayLinks(
                     onDay = { section, date ->
                         // Where the button is now, before the row opens.
-                        actions.showDay(section, date, places.above(Place.DayButton(section, date)))
+                        actions.showDay(section, date, places.above(Place.dayButton(section, date)))
                         scope.launch { places.goTo(Place.MarkedRow) }
                     },
                     onOtherCity = { city, date ->

@@ -375,7 +375,8 @@ class HistoryViewModel(
 
     fun pickGoodDay(day: PickedDay?) {
         goodDay = day?.date ?: return
-        redrawExplore()
+        // A drag along the strip says the same day many times.
+        if (goodDay != _ui.value.explore?.picked?.date) redrawExplore()
     }
 
     fun play() {

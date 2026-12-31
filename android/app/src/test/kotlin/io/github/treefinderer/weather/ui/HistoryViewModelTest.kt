@@ -38,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -758,6 +759,9 @@ class HistoryViewModelTest {
         val first = days.pick(mild.first())!!
         history.pickGoodDay(first)
         assertEquals(first.date, explore(history).picked!!.date)
+        val drawn = explore(history)
+        history.pickGoodDay(first)
+        assertSame("nothing is worked out again", drawn, explore(history))
         history.showDay(SectionId.GOOD_DAYS, first.date, 0f)
         assertEquals(WayBack(SectionId.GOOD_DAYS, first.date, 0f), history.ui.value.wayBack)
     }
