@@ -1,6 +1,6 @@
 # 0031 Android app: postcard from a past day
 
-**Status: draft, waiting for the owner, with the [design brief](../design/0031-android-postcard.md).** Brings [spec 0030](0030-postcard-from-a-past-day.md) to the app. The "Rules for every phase" in [spec 0029](0029-android-parity.md) apply.
+**Status: approved (owner, 2026-12-31), with the [design brief](../design/0031-android-postcard.md).** Brings [spec 0030](0030-postcard-from-a-past-day.md) to the app. The "Rules for every phase" in [spec 0029](0029-android-parity.md) apply.
 
 ## Request
 
