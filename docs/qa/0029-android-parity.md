@@ -2,7 +2,7 @@
 
 ## Phase 1: all the weather data, and the Welcome page
 
-**Result: PASS (round 2).** Both TalkBack defects from round 1 are fixed and History keeps its place. Two low keyboard defects on Android 8.0 remain open. Criterion 4 (owner's phone check) is pending.
+**Result: PASS (round 2).** Both TalkBack defects from round 1 are fixed and History keeps its place. Two low keyboard defects on Android 8.0 remain open. Criterion 4: the owner confirmed on their phone on 2026-12-30.
 
 - Date: 2026-12-30. Commit tested: `f07b53a`. Round 1 (`deb7398`) failed.
 - Devices: emulators, Android 17 (1080x2400) and Android 8.0. Demo mode, fakes and mocks only; no real account.
@@ -59,16 +59,18 @@ Known, optional: after a font-size or window-height change the place in History 
 - Real sign-in, a real account's data and unit.
 - The website's 200 and 404 checks after release.
 
-## Owner's phone check: PENDING
+## Owner's phone check: confirmed 2026-12-30
+
+The owner answered "It works, merge it" to the list below and did not report on each item separately.
 
 Versions one and phase 1 are checked together. Install the new APK over the old one.
 
-- [ ] It updates without uninstalling, and you are still signed in if you were.
-- [ ] Signed out, the app opens on the Welcome page with the website's pictures.
-- [ ] Sign in with your own account.
-- [ ] Same cities and unit as the website.
-- [ ] History shows daylight, sunshine and air quality, and the numbers match the website.
-- [ ] The other weather sections and the city cards match the website.
-- [ ] Still signed in after force-closing the app.
-- [ ] Each screen is usable with TalkBack.
-- [ ] Sign out works.
+- It updates without uninstalling, and you are still signed in if you were.
+- Signed out, the app opens on the Welcome page with the website's pictures.
+- Sign in with your own account.
+- Same cities and unit as the website.
+- History shows daylight, sunshine and air quality, and the numbers match the website.
+- The other weather sections and the city cards match the website.
+- Still signed in after force-closing the app.
+- Each screen is usable with TalkBack.
+- Sign out works.

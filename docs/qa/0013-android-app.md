@@ -1,6 +1,6 @@
 # QA 0013: Android app, first slice
 
-**Result: PASS** for criteria 1 to 11. Criterion 12 is pending (owner's phone check), so the branch doesn't merge yet.
+**Result: PASS** for criteria 1 to 11. Criterion 12: the owner confirmed on their phone on 2026-12-30.
 
 - Date: 2026-12-30. Commit tested: `2a688ca`, plus the two test-only changes committed with this report.
 - Device: emulator, Android 17 (API 37), 1080x2400. Demo mode, fake data and mocks only; no real account.
@@ -49,11 +49,13 @@
 - TalkBack swipe navigation and touch exploration; a physical keyboard.
 - The website's post-release 200 and 404 checks.
 
-## Owner's phone check (criterion 12): PENDING
+## Owner's phone check (criterion 12): confirmed 2026-12-30
 
-- [ ] Sign in with your own account.
-- [ ] Same cities and unit as the website.
-- [ ] History numbers match the website.
-- [ ] Still signed in after force-closing the app.
-- [ ] Each screen usable with TalkBack.
-- [ ] Sign out works.
+Checked together with phase 1 of spec 0029. The owner answered "It works, merge it" to the list below and did not report on each item separately.
+
+- Sign in with your own account.
+- Same cities and unit as the website.
+- History numbers match the website.
+- Still signed in after force-closing the app.
+- Each screen usable with TalkBack.
+- Sign out works.
