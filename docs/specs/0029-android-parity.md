@@ -149,7 +149,7 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 - **Good days strip:** 365 days can't each be a 48dp target. The brief decides how to reach a good day by touch and TalkBack.
 - **Demo:** all three work, as on the website.
 - **Sign-out:** the activity, streak and best score stay, and every account and the demo share them, as in the website's browser storage.
-- **Differences from the website:** a period or city opened again asks for the other cities' readings on the next Play, because the app keeps no earlier periods. A session that has ended returns to Sign in, instead of leaving cities out. Until phase 5 the Good days strip has no dates that only have a satellite picture.
+- **Differences from the website:** a period or city opened again asks for the other cities' readings on the next Play, because the app keeps no earlier periods. A session that has ended returns to Sign in, instead of leaving cities out. (Until phase 5 the Good days strip had no dates with only a satellite picture.)
 
 ## Phase 4: cities and account (large, first writes)
 
@@ -176,8 +176,15 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
   - File and content access, mixed content, third-party cookies, location, camera and microphone all off.
   - Only the stored `https` player URL loads as the page. Any other top-level link opens in the browser.
   - It pauses in the background. A load failure shows "Picture unavailable" and the camera link stays.
-- **First step:** try the player in a WebView before building around it. If Windy refuses to run there, Live view opens the camera's page in the browser and the owner is told.
-- **Demo:** pictures and webcams work.
+- **First step:** try the player in a WebView before building around it. If Windy refuses to run there, Live view opens the camera's page in the browser and the owner is told. Result: it runs and plays in Android 17's WebView with every setting above, so there is no such fallback.
+- **Demo:** pictures and webcams work. The reply has no file names, so the app names a kept picture by city, date and slot.
+- **Signed URLs:** asked for with storage-kt's own request, but read by the app: storage-kt fails the whole batch when one file is missing, and the website shows the others. `latest_pictures` and `city_pictures` are read after the cities and readings, like the other optional parts. After 50 minutes the whole screen is loaded again, when it comes back or when a picture is chosen; this replaces 0013's hour for all data.
+- **Differences from the website:**
+  - A refresh that can't read or sign the pictures keeps the earlier ones and says it failed. The website shows "Picture unavailable".
+  - Pictures arrive a moment after the readings, so until the user chooses a step the viewer moves to the newest picture when it comes.
+  - Only one live view is open at a time.
+  - Cities are asked for again without their webcams only when the server answered with an error, not when the connection was lost.
+  - Opening a table row selects its date. The website selects a cell, with its slot.
 
 ## Phase 6: email settings and chat (medium, writes)
 
