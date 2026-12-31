@@ -16,7 +16,7 @@ object PlayerFiles {
     /** Whether this process has a WebView. Then only the WebView may touch its files. */
     private var isUsed = false
     private var open = 0
-    private var due: Context? = null
+    private var isDue = false
 
     /** A WebView was made. */
     fun used() { isUsed = true }
@@ -24,23 +24,22 @@ object PlayerFiles {
     fun opened() { open++ }
 
     /** After the player's WebView was destroyed. */
-    fun closed() {
+    fun closed(context: Context) {
         open--
-        clearIfDue()
+        clearIfDue(context.applicationContext)
     }
 
     /** An open player is closed first, by its own screen. It would go on saving files. */
     fun clear(context: Context) {
         val app = context.applicationContext
         if (Looper.myLooper() != Looper.getMainLooper()) return Unit.also { Handler(Looper.getMainLooper()).post { clear(app) } }
-        due = app
-        clearIfDue()
+        isDue = true
+        clearIfDue(app)
     }
 
-    private fun clearIfDue() {
-        val context = due ?: return
-        if (open > 0) return
-        due = null
+    private fun clearIfDue(context: Context) {
+        if (!isDue || open > 0) return
+        isDue = false
         // Without one in this process, none is made: starting it takes long, and a phone can have none.
         if (!isUsed) return delete(context.cacheDir, context.dataDir)
         // It can be missing in the middle of an update.

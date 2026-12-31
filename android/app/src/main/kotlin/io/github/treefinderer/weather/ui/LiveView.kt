@@ -135,7 +135,7 @@ private fun Player(webcam: Webcam.Found, onLink: (String) -> Unit) = Box(
                 // The timers are shared with the next one.
                 view.resumeTimers()
                 view.destroy()
-                PlayerFiles.closed()
+                PlayerFiles.closed(context)
             }
         }
         LifecycleStartEffect(view) {
