@@ -107,6 +107,11 @@ object Samples {
             }
         }.toList()
 
+    /** [readings], with Open-Meteo 5°C over MET Norway at noon on [dates]. */
+    fun withGaps(readings: List<Reading>, dates: Set<LocalDate>): List<Reading> = readings.map {
+        if (it.date in dates && it.slot == Slot.DAY && it.provider == Provider.OPEN_METEO) it.copy(temperatureC = it.temperatureC!! + 5) else it
+    }
+
     private fun days(from: LocalDate, to: LocalDate) = generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.toList()
 
     /** Every optional part, with gaps in the daily totals and nothing after [to]'s day before. */

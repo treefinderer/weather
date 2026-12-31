@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -15,11 +16,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -31,6 +38,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.treefinderer.weather.calc.AQI
 import io.github.treefinderer.weather.calc.AqiBand
@@ -40,9 +48,18 @@ import io.github.treefinderer.weather.calc.TableRow
 import io.github.treefinderer.weather.model.Slot
 import java.time.LocalDate
 
-/** Dates that open to show their other fields. [stacked] puts labels and values on lines of their own. */
+/** Dates that open to show their other fields. [marked] stands out. [stacked] puts labels and values on lines of their own. */
 @Composable
-fun ReadingsTable(rows: List<TableRow>, open: Set<LocalDate>, onToggle: (LocalDate) -> Unit, stacked: Boolean) = Column {
+fun ReadingsTable(
+    rows: List<TableRow>,
+    open: Set<LocalDate>,
+    marked: LocalDate?,
+    onToggle: (LocalDate) -> Unit,
+    stacked: Boolean,
+    places: Places,
+    /** Goes under the marked row's date. */
+    wayBack: (@Composable () -> Unit)? = null,
+) = Column {
     if (!stacked) {
         val header = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
         // Each row says its slots itself.
@@ -50,19 +67,28 @@ fun ReadingsTable(rows: List<TableRow>, open: Set<LocalDate>, onToggle: (LocalDa
     }
     rows.forEachIndexed { i, row ->
         if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = WxTheme.colors.chartGrid)
-        DateRow(row, row.date in open && !row.isEmpty, { onToggle(row.date) }, stacked)
+        val isOpen = row.date in open && !row.isEmpty
+        if (row.date == marked) {
+            CompositionLocalProvider(LocalRippleConfiguration provides NoFocusFill) {
+                DateRow(row, isOpen, { onToggle(row.date) }, stacked, Modifier.place(places, Place.MarkedRow), isMarked = true, wayBack)
+            }
+        } else {
+            DateRow(row, isOpen, { onToggle(row.date) }, stacked)
+        }
     }
 }
 
 @Composable
-private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacked: Boolean) = Column(Modifier.fillMaxWidth()) {
-    val date = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacked: Boolean, modifier: Modifier = Modifier, isMarked: Boolean = false, wayBack: (@Composable () -> Unit)? = null) = Column(
+    Modifier.fillMaxWidth().then(if (isMarked) Modifier.mark(WxTheme.colors.softFill, WxTheme.colors.chartGap) else Modifier),
+) {
+    val date = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (isMarked) FontWeight.Bold else FontWeight.Medium)
     val button = if (row.isEmpty) Modifier else Modifier
         .focusRing(RectangleShape, inside = true)
         .clickable(onClickLabel = if (isOpen) "collapse" else "expand", role = Role.Button, onClick = onToggle)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(button)
             .semantics(mergeDescendants = true) {
@@ -87,6 +113,7 @@ private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacke
             }
         }
     }
+    if (wayBack != null) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { wayBack() }
     AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) {
         if (stacked) {
             Column(Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp)) {
@@ -108,6 +135,13 @@ private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacke
             }
         }
     }
+}
+
+/** A fill, and a bar on the left edge. */
+private fun Modifier.mark(fill: Color, bar: Color) = drawBehind {
+    drawRect(fill)
+    val width = 4.dp.toPx()
+    drawRect(bar, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f, 0f), Size(width, size.height))
 }
 
 /** Label 88dp and chevron 20dp, both growing with the text, and the rest shared by Day and Night. */

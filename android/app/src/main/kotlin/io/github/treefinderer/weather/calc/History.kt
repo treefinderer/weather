@@ -48,12 +48,28 @@ data class TableRow(val date: LocalDate, val label: String, val day: Cells, val 
 
 /**
  * Everything History shows for one period and source. [table] is newest first, and empty when nothing was recorded.
- * [waiting] means it is empty so far, but air rows can still come.
+ * [waiting] means it is empty so far, but air rows can still come. [difference] is the fifth tile while comparing.
+ * [averages] is only for periods over 31 days.
  */
-data class HistoryContent(val tiles: List<Tile>, val table: List<TableRow>, val sections: List<Section>, val waiting: Boolean) {
+data class HistoryContent(
+    val tiles: List<Tile>,
+    val table: List<TableRow>,
+    val sections: List<Section>,
+    val waiting: Boolean,
+    val difference: Difference? = null,
+    val averages: Section? = null,
+    val agreement: SourceAgreement? = null,
+) {
+    /** Every section in its order on the page: [averages] and [agreement] follow the temperature. */
+    val everySection: List<Section> =
+        sections.flatMap { if (it.id == SectionId.TEMPERATURE) listOfNotNull(it, averages, agreement?.section) else listOf(it) }
+
     val pages: Int get() = maxOf(1, (table.size + TABLE_ROWS - 1) / TABLE_ROWS)
 
     fun page(index: Int): List<TableRow> = table.drop(index * TABLE_ROWS).take(TABLE_ROWS)
+
+    /** The page that lists [date], or null when none does. */
+    fun pageOf(date: LocalDate): Int? = table.indexOfFirst { it.date == date }.takeIf { it >= 0 }?.div(TABLE_ROWS)
 
     /** "Days 1–31 of 90". */
     fun pageLabel(index: Int): String {
@@ -62,7 +78,10 @@ data class HistoryContent(val tiles: List<Tile>, val table: List<TableRow>, val 
     }
 }
 
-/** One city's loaded period, with what its calculations need to know about the city. [today] is the city's date. */
+/**
+ * One city's loaded period, with what its calculations need to know about the city. [today] is the city's date.
+ * [comparison] is set while a second city is chosen, also before its rows arrive.
+ */
 data class HistoryInput(
     val rows: HistoryRows,
     val source: SourceChoice,
@@ -70,23 +89,24 @@ data class HistoryInput(
     val range: DateRange,
     val today: LocalDate,
     val lat: Double?,
+    val comparison: Comparison? = null,
 )
 
 /** The readings and air rows by date, matching `group`, `value` and `airValue` in the website's history.js. */
-internal class Grouped(val input: HistoryInput) {
-    private val byKey = input.rows.readings.associateBy { Triple(it.date, it.slot, it.provider) }
-    private val airRows = (input.rows.weather.air as? Part.Ready)?.value?.rows.orEmpty()
+internal class Grouped(rows: HistoryRows, private val source: SourceChoice) {
+    private val byKey = rows.readings.associateBy { Triple(it.date, it.slot, it.provider) }
+    private val airRows = (rows.weather.air as? Part.Ready)?.value?.rows.orEmpty()
     private val airByKey = airRows.associateBy { it.date to it.slot }
 
     /** Every date from the newest to the oldest with a row, including empty ones between. Air rows count too. */
-    val dates: List<LocalDate> = (input.rows.readings.map { it.date } + airRows.map { it.date }).let { all ->
+    val dates: List<LocalDate> = (rows.readings.map { it.date } + airRows.map { it.date }).let { all ->
         val oldest = all.minOrNull() ?: return@let emptyList()
         generateSequence(all.max()) { it.minusDays(1) }.takeWhile { it >= oldest }.toList()
     }
 
     fun reading(date: LocalDate, slot: Slot, field: (Reading) -> Double?): Double? {
         fun of(provider: Provider) = byKey[Triple(date, slot, provider)]?.let(field)
-        val only = input.source.provider
+        val only = source.provider
         if (only != null) return of(only)
         val a = of(Provider.OPEN_METEO)
         val b = of(Provider.MET_NORWAY)
@@ -96,7 +116,7 @@ internal class Grouped(val input: HistoryInput) {
     // Conditions can't be averaged: Average uses Open-Meteo's code, or MET Norway's when Open-Meteo has none.
     fun code(date: LocalDate, slot: Slot): String? {
         fun of(provider: Provider) = byKey[Triple(date, slot, provider)]?.weatherCode
-        val only = input.source.provider
+        val only = source.provider
         return if (only != null) of(only) else of(Provider.OPEN_METEO) ?: of(Provider.MET_NORWAY)
     }
 
@@ -105,7 +125,9 @@ internal class Grouped(val input: HistoryInput) {
 
 /** Works out History, matching `renderStats` and `renderTable` in the website's history.js. */
 fun historyContent(input: HistoryInput): HistoryContent {
-    val group = Grouped(input)
+    val group = Grouped(input.rows, input.source)
+    val comparison = input.comparison
+    val other = (comparison?.rows as? Part.Ready)?.let { Grouped(it.value, input.source) }
     val unit = input.unit
     val dates = group.dates
     val withAir = input.rows.weather.air.let { it is Part.Ready || it is Part.Failed }
@@ -146,11 +168,15 @@ fun historyContent(input: HistoryInput): HistoryContent {
         average(Slot.DAY, "Day average", day),
         average(Slot.NIGHT, "Night average", night),
     )
+    val sections = Sections(input, group, other)
     return HistoryContent(
         tiles = tiles,
         table = dates.map { TableRow(it, Format.day(it), cells(it, Slot.DAY), cells(it, Slot.NIGHT)) },
         // The website shows none of this either while no date has a row.
-        sections = if (dates.isEmpty()) emptyList() else sections(group, tiles),
+        sections = if (dates.isEmpty()) emptyList() else sections.all(tiles),
         waiting = dates.isEmpty() && input.rows.weather.air is Part.Loading,
+        difference = if (dates.isEmpty() || comparison == null) null else difference(group, other, comparison.name, unit),
+        averages = if (dates.isEmpty()) null else sections.averages(),
+        agreement = if (dates.isEmpty()) null else sourceAgreement(input, dates),
     )
 }

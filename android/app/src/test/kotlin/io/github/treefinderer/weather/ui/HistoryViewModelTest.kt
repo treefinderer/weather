@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import io.github.treefinderer.weather.FakeBackend
 import io.github.treefinderer.weather.FakeSections
 import io.github.treefinderer.weather.Samples
+import io.github.treefinderer.weather.calc.DateRange
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.model.CityList
@@ -367,5 +368,332 @@ class HistoryViewModelTest {
         history.setPeriod(Period.WEEK)
         advanceUntilIdle()
         assertEquals(setOf(today), history.ui.value.openDates)
+    }
+
+    // --- Ranges and comparing (spec 0029, phase 2) ---
+
+    private val lisbon = Samples.lisbon.id
+
+    /** Lisbon is 3°C warmer than Oslo, which is what the Difference tile says. */
+    private fun warmLisbon() {
+        backend.account.onHistory = { request ->
+            val rows = Samples.readings(request.from, request.to)
+            Loaded.Success(if (request.cityId == lisbon) rows.map { it.copy(temperatureC = it.temperatureC!! + 3) } else rows)
+        }
+    }
+
+    private val HistoryUi.difference get() = content?.difference?.value
+
+    @Test
+    fun `a custom range starts from the period on show and changes nothing until Apply`() = test {
+        val history = history()
+        history.setPeriod(Period.WEEK)
+        advanceUntilIdle()
+        history.openCustomRange()
+        assertEquals(RangeForm(today.minusDays(6), today), history.ui.value.form)
+        assertEquals("Custom range", history.ui.value.periodLabel)
+        history.setFrom(LocalDate.of(2026, 11, 1))
+        history.setTo(LocalDate.of(2026, 12, 5))
+        assertEquals(7, history.ui.value.content!!.table.size)
+        val before = requests.size
+        history.applyRange()
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 11, 1) to LocalDate.of(2026, 12, 5), requests.last().let { it.from to it.to })
+        assertEquals(35, history.ui.value.content!!.table.size)
+        assertEquals("Weekly averages", history.ui.value.content!!.averages!!.title)
+        // The same range again needs no request.
+        history.applyRange()
+        advanceUntilIdle()
+        assertEquals(before + 1, requests.size)
+        // The preset that was there before works again, and the fields go.
+        history.setPeriod(Period.WEEK)
+        advanceUntilIdle()
+        assertEquals(7, history.ui.value.content!!.table.size)
+        assertNull(history.ui.value.form)
+    }
+
+    @Test
+    fun `each problem with a range is said, and the content stays`() = test {
+        val history = history()
+        history.openCustomRange()
+        fun problem(from: LocalDate, to: LocalDate): String? {
+            history.setFrom(from)
+            history.setTo(to)
+            history.applyRange()
+            return history.ui.value.form!!.problem
+        }
+        assertEquals("The start date must be on or before the end date.", problem(today, today.minusDays(1)))
+        assertEquals("The end date can't be after today in this city (Dec 29).", problem(today, today.plusDays(1)))
+        assertEquals("Choose a range of at most 366 days.", problem(today.minusDays(366), today))
+        assertEquals(1, requests.size)
+        assertEquals(30, history.ui.value.content!!.table.size)
+        // Closing the fields without Apply asks for nothing.
+        history.setPeriod(Period.MONTH)
+        assertNull(history.ui.value.form)
+        assertEquals(1, requests.size)
+        history.openCustomRange()
+        assertNull(problem(today.minusDays(365), today))
+    }
+
+    @Test
+    fun `a second city loads for the same dates and leaves the first alone`() = test {
+        warmLisbon()
+        val history = history()
+        history.setPage(0)
+        history.selectChartDate(SectionId.WIND, today)
+        assertEquals(listOf(Samples.lisbon), history.ui.value.choices)
+        history.setComparison(lisbon)
+        var ui = history.ui.value
+        assertEquals("Loading Lisbon…", ui.comparisonMessage)
+        assertEquals(HistoryStatus.READY, ui.status)
+        assertEquals("–", ui.difference)
+        advanceUntilIdle()
+        ui = history.ui.value
+        assertEquals("Lisbon 3.0°C warmer", ui.difference)
+        assertNull(ui.comparisonMessage)
+        assertEquals(listOf(Samples.oslo.id, lisbon), requests.map { it.cityId })
+        assertEquals(requests[0].from to requests[0].to, requests[1].from to requests[1].to)
+        assertEquals(today, ui.chartDates[SectionId.WIND])
+        assertTrue(ui.weather.getValue(SectionId.SUNSHINE).compared!!.startsWith("Lisbon "))
+        history.setComparison(null)
+        assertNull(history.ui.value.content!!.difference)
+        assertNull(history.ui.value.comparison)
+    }
+
+    @Test
+    fun `a new period loads both cities, and late replies for the earlier comparison are ignored`() = test {
+        warmLisbon()
+        val works = backend.account.onHistory
+        val history = history()
+        backend.account.onHistory = { request ->
+            if (request.cityId == lisbon && request.from == today.minusDays(29)) withContext(NonCancellable) { delay(5_000) }
+            works(request)
+        }
+        history.setComparison(lisbon)
+        testScheduler.advanceTimeBy(100)
+        history.setPeriod(Period.WEEK)
+        testScheduler.advanceTimeBy(100)
+        val expected = "On average over 14 shared readings"
+        assertEquals(expected, history.ui.value.content!!.difference!!.caption)
+        advanceUntilIdle()
+        assertEquals(expected, history.ui.value.content!!.difference!!.caption)
+        // The same for a comparison that has ended.
+        backend.account.onHistory = { withContext(NonCancellable) { delay(5_000) }; works(it) }
+        history.setComparison(null)
+        history.setComparison(lisbon)
+        testScheduler.advanceTimeBy(100)
+        history.setComparison(null)
+        advanceUntilIdle()
+        assertNull(history.ui.value.content!!.difference)
+        assertNull(history.ui.value.comparisonMessage)
+    }
+
+    @Test
+    fun `a second city that fails says so, and Refresh or choosing it again retries`() = test {
+        warmLisbon()
+        val works = backend.account.onHistory
+        backend.account.onHistory = { if (it.cityId == lisbon) Loaded.Failed else works(it) }
+        val history = history()
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        assertEquals("Couldn't load Lisbon's readings.", history.ui.value.comparisonMessage)
+        assertTrue(history.ui.value.comparisonFailed)
+        assertFalse(history.ui.value.refreshFailed)
+        assertEquals(30, history.ui.value.content!!.table.size)
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        assertEquals(3, requests.size)
+        backend.account.onHistory = works
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals("Lisbon 3.0°C warmer", history.ui.value.difference)
+        // A later refresh that fails keeps what it had.
+        backend.account.onHistory = { if (it.cityId == lisbon) Loaded.Failed else works(it) }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals("Lisbon 3.0°C warmer", history.ui.value.difference)
+        assertTrue(history.ui.value.refreshFailed)
+        assertFalse(history.ui.value.refreshing)
+    }
+
+    @Test
+    fun `a second city without readings says so`() = test {
+        backend.account.onHistory = { Loaded.Success(if (it.cityId == lisbon) emptyList() else Samples.readings(it.from, it.to)) }
+        val history = history()
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        assertEquals("No readings for Lisbon in this period.", history.ui.value.comparisonMessage)
+        assertFalse(history.ui.value.comparisonFailed)
+        assertEquals("No shared readings in this period", history.ui.value.content!!.difference!!.caption)
+    }
+
+    @Test
+    fun `a second city that the demo doesn't have ends the comparison`() = test {
+        backend.account.onHistory = { if (it.cityId == lisbon) Loaded.Gone else Loaded.Success(Samples.readings(it.from, it.to)) }
+        val saved = SavedStateHandle()
+        val history = history(saved = saved)
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        val ui = history.ui.value
+        assertEquals(HistoryStatus.READY, ui.status)
+        assertEquals("Couldn't load Lisbon's readings.", ui.comparisonMessage)
+        assertTrue(ui.comparisonFailed)
+        assertNull(ui.comparisonId)
+        assertNull(ui.content!!.difference)
+        assertNull(saved.get<Long>("compare"))
+        history.setPeriod(Period.WEEK)
+        advanceUntilIdle()
+        assertNull(history.ui.value.comparisonMessage)
+    }
+
+    @Test
+    fun `a second city that leaves the list ends the comparison, and one city has nothing to compare with`() = test {
+        val history = history()
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.take(1))) }
+        history.refresh()
+        advanceUntilIdle()
+        val ui = history.ui.value
+        assertEquals(HistoryStatus.READY, ui.status)
+        assertNull(ui.content!!.difference)
+        assertNull(ui.comparisonId)
+        assertTrue(ui.choices.isEmpty())
+        assertFalse(ui.refreshing)
+    }
+
+    @Test
+    fun `after a restart the range and the second city are back`() = test {
+        warmLisbon()
+        val saved = SavedStateHandle()
+        history(saved = saved).apply {
+            openCustomRange()
+            setFrom(today.minusDays(70))
+            applyRange()
+            setComparison(lisbon)
+            setPage(1)
+        }
+        advanceUntilIdle()
+        val kept = SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) })
+        backend.account.onCities = { delay(1_000); Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
+        requests.clear()
+        val app = AppViewModel(backend, SavedStateHandle(), sections) { now }
+        testScheduler.advanceTimeBy(100)
+        val ui = history(app, kept).ui.value
+        assertEquals(DateRange(today.minusDays(70), today), ui.custom)
+        assertEquals(RangeForm(today.minusDays(70), today), ui.form)
+        assertEquals("Lisbon 3.0°C warmer", ui.difference)
+        assertEquals(setOf(Samples.oslo.id, lisbon), requests.map { it.cityId }.toSet())
+        assertEquals(71, ui.content!!.table.size)
+    }
+
+    private val far = today.minusDays(40)
+
+    private fun TestScope.withFarDay(): HistoryViewModel {
+        backend.account.onHistory = { Loaded.Success(Samples.withGaps(Samples.readings(it.from, it.to), setOf(far, today))) }
+        return history().also {
+            it.setPeriod(Period.QUARTER)
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun `a day with a large gap opens and marks its row on its own page`() = test {
+        val history = withFarDay()
+        assertEquals(listOf(today, far), history.ui.value.content!!.agreement!!.days.map { it.date })
+        history.showDay(SectionId.AGREEMENT, far, 120f)
+        var ui = history.ui.value
+        assertEquals(1, ui.page)
+        assertEquals(far, ui.marked)
+        assertTrue(far in ui.openDates)
+        assertEquals(WayBack(SectionId.AGREEMENT, far, 120f), ui.wayBack)
+        history.endWayBack()
+        ui = history.ui.value
+        assertEquals("the row stays marked", far, ui.marked)
+        assertNull(ui.wayBack)
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals(far, history.ui.value.marked)
+        // The next one takes its place.
+        history.showDay(SectionId.AGREEMENT, today, 0f)
+        assertEquals(0 to today, history.ui.value.let { it.page to it.marked })
+    }
+
+    @Test
+    fun `the mark and the way back go with a new page, source, second city, period or unit`() = test {
+        val history = withFarDay()
+        fun gone(what: String, change: () -> Unit) {
+            history.showDay(SectionId.AGREEMENT, far, 0f)
+            assertNotNull(history.ui.value.wayBack)
+            change()
+            assertNull(what, history.ui.value.marked)
+            assertNull(what, history.ui.value.wayBack)
+        }
+        gone("page") { history.setPage(0) }
+        gone("source") { history.setSource(SourceChoice.MET_NORWAY) }
+        gone("second city") { history.setComparison(lisbon) }
+        advanceUntilIdle()
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.F, Samples.cities)) }
+        gone("unit") {
+            history.refresh()
+            advanceUntilIdle()
+        }
+        gone("period") { history.setPeriod(Period.WEEK) }
+    }
+
+    private fun HistoryViewModel.assertNoMark() {
+        assertNull(ui.value.marked)
+        assertNull(ui.value.wayBack)
+    }
+
+    @Test
+    fun `the mark and the way back go when the city leaves the list`() = test {
+        val history = withFarDay()
+        history.showDay(SectionId.AGREEMENT, far, 0f)
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.drop(1))) }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals(HistoryStatus.GONE, history.ui.value.status)
+        history.assertNoMark()
+    }
+
+    @Test
+    fun `the mark and the way back go when the second city leaves the list`() = test {
+        val history = withFarDay()
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        history.showDay(SectionId.AGREEMENT, far, 0f)
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities.filter { it.city.id != lisbon })) }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals(HistoryStatus.READY, history.ui.value.status)
+        assertNull(history.ui.value.comparisonId)
+        history.assertNoMark()
+    }
+
+    @Test
+    fun `the mark and the way back go when the demo no longer has the second city`() = test {
+        val history = withFarDay()
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        history.showDay(SectionId.AGREEMENT, far, 0f)
+        val before = backend.account.onHistory
+        backend.account.onHistory = { if (it.cityId == lisbon) Loaded.Gone else before(it) }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals("Couldn't load Lisbon's readings.", history.ui.value.comparisonMessage)
+        history.assertNoMark()
+    }
+
+    @Test
+    fun `the averages and the source agreement keep their picked dates over a redraw`() = test {
+        val history = withFarDay()
+        val week = history.ui.value.content!!.averages!!.chart!!.dates.first()
+        history.selectChartDate(SectionId.AVERAGES, week)
+        history.selectChartDate(SectionId.AGREEMENT, far)
+        history.setComparison(lisbon)
+        advanceUntilIdle()
+        assertEquals(week, history.ui.value.chartDates[SectionId.AVERAGES])
+        assertEquals(far, history.ui.value.chartDates[SectionId.AGREEMENT])
     }
 }

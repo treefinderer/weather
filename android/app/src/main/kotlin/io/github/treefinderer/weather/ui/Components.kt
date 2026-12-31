@@ -2,11 +2,14 @@ package io.github.treefinderer.weather.ui
 
 import android.animation.ValueAnimator
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,8 +48,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,6 +66,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
@@ -68,12 +74,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -164,16 +172,34 @@ fun FilledAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
 }
 
 @Composable
-fun OutlinedAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun OutlinedAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    /** Over the page's content, so it needs a fill and a shadow. */
+    pinned: Boolean = false,
+    spoken: String = text,
+    icon: (@Composable () -> Unit)? = null,
+) {
     val primary = MaterialTheme.colorScheme.primary
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         border = BorderStroke(1.dp, primary),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = primary, disabledContentColor = primary),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (pinned) MaterialTheme.colorScheme.surface else Color.Transparent, contentColor = primary, disabledContentColor = primary,
+        ),
+        elevation = if (pinned) ButtonDefaults.buttonElevation(3.dp, 3.dp, 3.dp, 3.dp) else null,
         contentPadding = ButtonPadding,
         modifier = modifier.alpha(if (enabled) 1f else DISABLED).focusRing(CircleShape).heightIn(min = 48.dp),
-    ) { ButtonText(text) }
+    ) {
+        if (icon != null) {
+            icon()
+            Spacer(Modifier.width(8.dp))
+        }
+        ButtonText(text, if (spoken == text) Modifier else Modifier.clearAndSetSemantics { contentDescription = spoken })
+    }
 }
 
 @Composable
@@ -188,7 +214,7 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 }
 
 @Composable
-private fun ButtonText(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+private fun ButtonText(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
 
 /** A shadow in light, a hairline edge in dark. */
 @Composable
@@ -303,31 +329,57 @@ private fun MoreMenu(onAbout: () -> Unit, leaveLabel: String, onLeave: () -> Uni
     }
 }
 
-/** A screen: a pinned bar over one vertical scroll with a centred content column. */
+/** Scrolls what gets focus clear of the system's bars and keyboard, and of the lowest [covered] pixels above them, with room for its ring. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun focusAbove(covered: Int): BringIntoViewSpec {
+    val density = LocalDensity.current
+    val bottom = WindowInsets.safeDrawing.getBottom(density) + covered + with(density) { 4.dp.toPx() }
+    return remember(bottom) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+                super.calculateScrollDistance(offset, size, containerSize - bottom)
+        }
+    }
+}
+
+/** A screen: a pinned bar over one vertical scroll with a centred content column, and what is [pinned] over its bottom edge. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Page(
     bar: BarActions,
     scroll: ScrollState,
     modifier: Modifier = Modifier,
     maxWidth: Dp = 640.dp,
+    pinned: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.(Fit) -> Unit,
 ) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         TopBar(bar)
-        BoxWithConstraints(
-            contentAlignment = Alignment.TopCenter,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(scroll)
-                // Includes the keyboard, so a focused field scrolls clear of it.
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                .padding(horizontal = 16.dp),
-        ) {
-            val column = min(this.maxWidth, maxWidth)
-            Column(Modifier.widthIn(max = maxWidth).fillMaxWidth()) {
-                content(Fit.of(column, LocalDensity.current.fontScale))
-                Spacer(Modifier.height(32.dp))
+        Box(Modifier.weight(1f)) {
+            // Includes the keyboard, so a focused field scrolls clear of it.
+            val inside = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            var covered by remember { mutableIntStateOf(0) }
+            val under = if (pinned != null) covered else 0
+            val usual = LocalBringIntoViewSpec.current
+            CompositionLocalProvider(LocalBringIntoViewSpec provides focusAbove(under)) {
+                BoxWithConstraints(
+                    contentAlignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize().verticalScroll(scroll).then(inside).padding(horizontal = 16.dp),
+                ) {
+                    val column = min(this.maxWidth, maxWidth)
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides usual) {
+                        Column(Modifier.widthIn(max = maxWidth).fillMaxWidth()) {
+                            content(Fit.of(column, LocalDensity.current.fontScale))
+                            Spacer(Modifier.height(32.dp))
+                            // The end of the page can still scroll clear of what is pinned.
+                            Spacer(Modifier.height(with(LocalDensity.current) { under.toDp() }))
+                        }
+                    }
+                }
+            }
+            if (pinned != null) {
+                Box(Modifier.align(Alignment.BottomCenter).then(inside).onSizeChanged { covered = it.height }.padding(horizontal = 16.dp).padding(bottom = 16.dp)) { pinned() }
             }
         }
     }

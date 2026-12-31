@@ -2,6 +2,7 @@
 
 ## 2026-12-30
 
+- Android app, stage 2: a custom date range, comparing two cities with a Difference tile, weekly and monthly averages, and source agreement with buttons that open a day in the table. The website is unchanged. ([spec 0029, phase 2](docs/specs/0029-android-parity.md))
 - Android app, first two versions: a native app in `android/` with a Welcome page like the website's, sign in or demo, Your cities, and History with temperature, daylight, sunshine, air quality, UV and pollen, rain and snow, wind, humidity and sea temperature. It shows the same numbers as the website, checked by one shared test file. Installed by hand on the owner's phone, not in any store and not published on the site. The website is unchanged. ([spec 0013](docs/specs/0013-android-app.md), [spec 0029, phase 1](docs/specs/0029-android-parity.md))
 
 ## 2026-12-28

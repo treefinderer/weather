@@ -1,7 +1,10 @@
 package io.github.treefinderer.weather.ui
 
+import android.app.DatePickerDialog
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,11 +33,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -54,8 +60,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.treefinderer.weather.calc.Difference
+import io.github.treefinderer.weather.calc.Format
 import io.github.treefinderer.weather.calc.HistoryContent
 import io.github.treefinderer.weather.calc.NONE
+import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.calc.SeriesStyle
 import io.github.treefinderer.weather.calc.TableRow
 import io.github.treefinderer.weather.calc.Tile
@@ -63,6 +72,8 @@ import io.github.treefinderer.weather.model.Period
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.SourceChoice
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 
 private const val LOAD_FAILED = "Couldn't load the history. Check your connection and try again."
 
@@ -79,12 +90,24 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
     val loaded = ui.content?.takeIf { it.table.isNotEmpty() }
     if (loaded == null) choosing = false
     if (choosing && loaded != null) {
-        JumpSheet(loaded.sections, onClose = { choosing = false }) { place ->
+        JumpSheet(loaded.everySection, onClose = { choosing = false }) { place ->
+            actions.endWayBack()
             if (place is Place.OfSection) actions.setSectionOpen(place.id, true)
             scope.launch { places.goTo(place) }
         }
     }
-    Page(bar.copy(onJump = if (loaded != null) ({ choosing = true }) else null), scroll) { fit ->
+    val back = ui.wayBack
+    fun goBack() {
+        if (back == null) return
+        actions.endWayBack()
+        actions.setSectionOpen(back.section, true)
+        scope.launch { places.goTo(Place.GapDay(back.date), back.above) }
+    }
+    BackHandler(enabled = back != null, onBack = ::goBack)
+    // Pinned, it is the last stop of a screen reader. So there it goes under its row's date, as the next stop.
+    val inRow = rememberScreenReader()
+    val wayBack: (@Composable () -> Unit)? = if (back == null) null else ({ OutlinedAction("Back to ${back.section.title}", ::goBack, pinned = !inRow) })
+    Page(bar.copy(onJump = if (loaded != null) ({ choosing = true }) else null), scroll, pinned = wayBack.takeIf { !inRow }) { fit ->
         Spacer(Modifier.onGloballyPositioned { places.top = it })
         Spacer(Modifier.height(16.dp))
         if (onExitDemo != null) DemoBanner(fit, onExitDemo)
@@ -102,9 +125,29 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
             return@Page
         }
         Spacer(Modifier.height(16.dp))
-        PeriodMenu(ui.period, actions::setPeriod, Modifier.place(places, Place.Period))
+        Choice(
+            "Period", ui.periodLabel,
+            Period.entries.map { it.label to { actions.setPeriod(it) } } + (CUSTOM_RANGE to actions::openCustomRange),
+            Modifier.place(places, Place.Period),
+        )
+        ui.form?.let { RangeFields(it, actions, fit) }
         Spacer(Modifier.height(12.dp))
         if (fit == Fit.STACKED) SourceRadios(ui.source, actions::setSource) else SourceSegments(ui.source, actions::setSource)
+        if (ui.choices.isNotEmpty()) {
+            // The field has 8dp over its edge for its label.
+            Spacer(Modifier.height(4.dp))
+            Choice(
+                "Compare with", ui.choices.find { it.id == ui.comparisonId }?.place ?: "None",
+                listOf("None" to { actions.setComparison(null) }) + ui.choices.map { it.place to { actions.setComparison(it.id) } },
+            )
+        }
+        ui.comparisonMessage?.let {
+            Text(
+                it, Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (ui.comparisonFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(16.dp))
 
         val content = ui.content
@@ -114,10 +157,14 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
             content.table.isEmpty() ->
                 StatusText("No readings in this period. Readings are recorded at 12am and 12pm local time.", Modifier.padding(vertical = 24.dp))
             else -> {
-                Tiles(content.tiles, fit)
-                Sections(content.sections, ui, actions, fit, places)
+                Tiles(content.tiles, content.difference, fit)
+                Sections(content, ui, actions, fit, places) { date ->
+                    // Where the button is now, before the row opens.
+                    actions.showDay(SectionId.AGREEMENT, date, places.above(Place.GapDay(date)))
+                    scope.launch { places.goTo(Place.MarkedRow) }
+                }
                 Spacer(Modifier.height(20.dp))
-                Readings(content, ui, actions, fit, places)
+                Readings(content, ui, actions, fit, places, wayBack.takeIf { inRow })
             }
         }
     }
@@ -125,28 +172,99 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PeriodMenu(period: Period, onPeriod: (Period) -> Unit, modifier: Modifier) {
+private fun Choice(label: String, value: String, options: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val surface = MaterialTheme.colorScheme.surface
     ExposedDropdownMenuBox(open, { open = it }) {
         OutlinedTextField(
-            value = period.label,
+            value = value,
             onValueChange = {},
             readOnly = true,
-            label = { Text("Period") },
+            label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             shape = MaterialTheme.shapes.small,
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = surface, unfocusedContainerColor = surface),
             modifier = modifier.fillMaxWidth().focusRing(MaterialTheme.shapes.small).menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(open, { open = false }) {
-            Period.entries.forEach {
+            options.forEach { (name, choose) ->
                 DropdownMenuItem(
-                    text = { Text(it.label, style = MaterialTheme.typography.bodyLarge) },
-                    onClick = { open = false; onPeriod(it) },
+                    text = { Text(name, style = MaterialTheme.typography.bodyLarge) },
+                    onClick = { open = false; choose() },
                     modifier = Modifier.focusRing(RectangleShape, inside = true),
                 )
             }
+        }
+    }
+}
+
+/** The custom range's two dates. Nothing changes until Apply. */
+@Composable
+private fun RangeFields(form: RangeForm, actions: HistoryViewModel, fit: Fit) = Column(
+    Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Text("Custom range (local dates)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val from = @Composable { modifier: Modifier -> DateField("From", form.from, actions::today, actions::setFrom, modifier) }
+    val to = @Composable { modifier: Modifier -> DateField("To", form.to, actions::today, actions::setTo, modifier) }
+    if (fit == Fit.STACKED) {
+        from(Modifier)
+        to(Modifier)
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            from(Modifier.weight(1f))
+            to(Modifier.weight(1f))
+        }
+    }
+    form.problem?.let { ErrorText(it) }
+    OutlinedAction("Apply", actions::applyRange)
+}
+
+/** A date that opens the system's date picker. */
+@Composable
+private fun DateField(label: String, date: LocalDate?, today: () -> LocalDate, onDate: (LocalDate) -> Unit, modifier: Modifier) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking) DatePicker(date, today(), onDate) { picking = false }
+    val colors = MaterialTheme.colorScheme
+    val text = date?.let(Format::fullDay)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .focusRing(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = "choose a date", role = Role.Button) { picking = true }
+            .semantics { contentDescription = listOfNotNull(label, text).joinToString(", ") },
+    ) {
+        // Only its look: the box is what is pressed and spoken.
+        OutlinedTextField(
+            value = text.orEmpty(),
+            onValueChange = {},
+            enabled = false,
+            label = { Text(label) },
+            shape = MaterialTheme.shapes.small,
+            colors = OutlinedTextFieldDefaults.colors(
+                disabledTextColor = colors.onSurface, disabledContainerColor = colors.surface, disabledBorderColor = colors.outline, disabledLabelColor = colors.onSurfaceVariant,
+            ),
+            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+        )
+    }
+}
+
+/** The system's own date picker, without the days after [today]. */
+@Composable
+private fun DatePicker(date: LocalDate?, today: LocalDate, onDate: (LocalDate) -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val picked by rememberUpdatedState(onDate)
+    val closed by rememberUpdatedState(onClose)
+    DisposableEffect(context) {
+        val start = date ?: today
+        val dialog = DatePickerDialog(context, { _, year, month, day -> picked(LocalDate.of(year, month + 1, day)) }, start.year, start.monthValue - 1, start.dayOfMonth)
+        // It counts in the phone's own time zone.
+        dialog.datePicker.maxDate = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        dialog.setOnDismissListener { closed() }
+        dialog.show()
+        onDispose {
+            // The phone was turned: the next screen shows it again.
+            dialog.setOnDismissListener(null)
+            dialog.dismiss()
         }
     }
 }
@@ -211,7 +329,7 @@ private fun SourceRadios(source: SourceChoice, onSource: (SourceChoice) -> Unit)
 }
 
 @Composable
-private fun Tiles(tiles: List<Tile>, fit: Fit) {
+private fun Tiles(tiles: List<Tile>, difference: Difference?, fit: Fit) {
     val across = when (fit) {
         Fit.STACKED -> 1
         Fit.REGULAR -> 2
@@ -220,27 +338,36 @@ private fun Tiles(tiles: List<Tile>, fit: Fit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         tiles.chunked(across).forEach { row ->
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { TileCard(it, Modifier.weight(1f).fillMaxHeight()) }
+                row.forEach {
+                    TileCard(it.label, it.value, it.caption, Modifier.weight(1f).fillMaxHeight()) {
+                        SeriesSample(if (it.slot == Slot.DAY) SeriesStyle.DAY else SeriesStyle.NIGHT, width = 16.dp, withMarker = false)
+                    }
+                }
+            }
+        }
+        if (difference != null) {
+            TileCard(difference.label, difference.value, difference.caption, Modifier.fillMaxWidth()) {
+                SeriesSample(SeriesStyle.DAY, compared = true, width = 16.dp, withMarker = false)
             }
         }
     }
 }
 
 @Composable
-private fun TileCard(tile: Tile, modifier: Modifier) {
+private fun TileCard(label: String, value: String, caption: String?, modifier: Modifier, sample: @Composable () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    WxCard(modifier.clearAndSetSemantics { contentDescription = listOfNotNull(tile.label, spoken(tile.value), tile.caption).joinToString(", ") }) {
+    WxCard(modifier.clearAndSetSemantics { contentDescription = listOfNotNull(label, spoken(value), caption).joinToString(", ") }) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SeriesSample(if (tile.slot == Slot.DAY) SeriesStyle.DAY else SeriesStyle.NIGHT, width = 16.dp, withMarker = false)
+                sample()
                 Spacer(Modifier.width(8.dp))
-                Text(tile.label, style = MaterialTheme.typography.labelMedium, color = muted)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = muted)
             }
             Text(
-                tile.value, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.headlineSmall,
-                color = if (tile.value == NONE) muted else MaterialTheme.colorScheme.onSurface,
+                value, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.headlineSmall,
+                color = if (value == NONE) muted else MaterialTheme.colorScheme.onSurface,
             )
-            tile.caption?.let { Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = muted) }
+            caption?.let { Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = muted) }
         }
     }
 }
@@ -250,7 +377,7 @@ internal fun rowDescription(row: TableRow) =
     "${row.label}. ${Slot.DAY.label} ${spoken(row.day.temperature)}. ${Slot.NIGHT.label} ${spoken(row.night.temperature)}"
 
 @Composable
-private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places) {
+private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, wayBack: (@Composable () -> Unit)?) {
     val scope = rememberCoroutineScope()
     // A new page starts at its heading, for the eye and for the reader.
     fun turnTo(page: Int) {
@@ -261,7 +388,7 @@ private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryVie
     WxCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 12.dp)) {
             CardTitle("Daily readings", Modifier.padding(horizontal = 12.dp).place(places, Place.Readings).focusable())
-            ReadingsTable(content.page(ui.page), ui.openDates, actions::toggleDate, stacked = fit == Fit.STACKED)
+            ReadingsTable(content.page(ui.page), ui.openDates, ui.marked, actions::toggleDate, stacked = fit == Fit.STACKED, places, wayBack)
         }
     }
     Text(

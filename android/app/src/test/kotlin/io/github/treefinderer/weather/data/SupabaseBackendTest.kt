@@ -437,6 +437,30 @@ class SupabaseBackendTest {
         assertOnlyReads(world)
     }
 
+    /** Comparing (spec 0029, phase 2): the same reads for another city, beside the first. */
+    @Test
+    fun `two cities' histories load side by side, and one failing leaves the other`() = runTest {
+        val world = World(this, ended())
+        world.backend.restoreSession()
+        world.server.respondTo = {
+            when {
+                it.isRefresh -> { delay(100); json(sessionJson("access-2", "refresh-2")) }
+                it.url.parameters["city_id"] == "eq.8" -> json("{}", 500)
+                it.table == "readings" -> json("""[{"source":"open-meteo","slot":"day","local_date":"2026-12-29","temperature_c":4}]""")
+                else -> json("[]")
+            }
+        }
+        val main = async { world.backend.account.history(7, from, to).toList() }
+        val second = async { world.backend.account.history(8, from, to).toList() }
+        assertEquals(4.0, (main.await().last() as Loaded.Success).value.readings.single().temperatureC!!, 0.0)
+        assertEquals("no part is asked for without the readings", listOf(Loaded.Failed), second.await())
+        assertEquals("one refresh for both", 1, world.server.requests.count { it.isRefresh })
+        val reads = world.server.requests.filterNot { it.isRefresh }.groupBy({ it.url.parameters["city_id"] }, { it.table })
+        assertEquals(listOf("readings"), reads["eq.8"])
+        assertEquals(setOf("readings", "air_quality", "sea_temperature", "daily_precip", "daily_sunshine"), reads.getValue("eq.7").toSet())
+        world.server.requests.filterNot { it.isRefresh }.forEach { assertTrue(it.isRead) }
+    }
+
     @Test
     fun `each optional read fails on its own`() = runTest {
         val world = World(this, live())

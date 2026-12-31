@@ -1,5 +1,11 @@
 <resources>
     <style name="Theme.Weather" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:datePickerStyle">@style/DatePicker</item>
+    </style>
+
+    <style name="DatePicker" parent="android:Widget.Material.Light.DatePicker">
+        <item name="android:headerBackground">@color/date_header</item>
     </style>
 </resources>

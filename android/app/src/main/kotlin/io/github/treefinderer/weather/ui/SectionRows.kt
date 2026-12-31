@@ -24,7 +24,9 @@ import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,6 +39,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -46,19 +49,24 @@ import androidx.compose.ui.unit.dp
 import io.github.treefinderer.weather.calc.AqiBand
 import io.github.treefinderer.weather.calc.Chart
 import io.github.treefinderer.weather.calc.Fact
-import io.github.treefinderer.weather.calc.Format
+import io.github.treefinderer.weather.calc.HistoryContent
 import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.Section
 import io.github.treefinderer.weather.calc.SectionId
+import io.github.treefinderer.weather.calc.SourceAgreement
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /** A jump focuses a header also by touch, where a fill would stay behind. The keyboard has the focus ring. */
-private val NoFocusFill = RippleConfiguration(rippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0f, hoveredAlpha = 0.08f, pressedAlpha = 0.1f))
+internal val NoFocusFill = RippleConfiguration(rippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0f, hoveredAlpha = 0.08f, pressedAlpha = 0.1f))
 
-/** History's sections: one card for each group, with a row for each section that opens to show its chart. */
+/**
+ * History's sections: one card for each group, with a row for each section that opens to show its chart. [onDay] gets the
+ * day of a large gap to show in the table.
+ */
 @Composable
-fun Sections(sections: List<Section>, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places) =
-    sections.groupBy { it.id.group }.forEach { (group, inside) ->
+fun Sections(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, onDay: (LocalDate) -> Unit) =
+    content.everySection.groupBy { it.id.group }.forEach { (group, inside) ->
         Text(
             group.title, Modifier.padding(top = 20.dp, bottom = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -75,7 +83,9 @@ fun Sections(sections: List<Section>, ui: HistoryUi, actions: HistoryViewModel, 
                     }
                     AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) {
                         val chart = section.chart
-                        SectionContent(section, chart?.let { ui.chartDate(section.id, it) }, { actions.selectChartDate(section.id, it) }, fit)
+                        SectionContent(section, chart?.let { ui.chartDate(section.id, it) }, { actions.selectChartDate(section.id, it) }, fit) {
+                            if (section.id == SectionId.AGREEMENT) content.agreement?.let { GapDays(it, ui.allGapDays, actions::showAllGapDays, places, onDay) }
+                        }
                     }
                 }
             }
@@ -99,7 +109,7 @@ private fun SectionHeader(section: Section, isOpen: Boolean, stacked: Boolean, m
 ) {
     Column(Modifier.weight(1f).clearAndSetSemantics {}) {
         val title = MaterialTheme.typography.titleMedium
-        SideBySide(stacked, end = false, { Text(section.id.title, style = title) }) {
+        SideBySide(stacked, end = false, { Text(section.title, style = title) }) {
             if (section.key != null) KeyNumber(section.key, section.band, title)
         }
         section.captions.forEach {
@@ -108,13 +118,16 @@ private fun SectionHeader(section: Section, isOpen: Boolean, stacked: Boolean, m
                 color = if (section.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        section.compared?.let {
+            Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
     Chevron(isOpen, Modifier.padding(start = 8.dp))
 }
 
-/** "Air quality. 42 Fair. Peak, Dec 14, Night (12am)". */
+/** "Air quality. 42 Fair. Peak, Dec 14, Night (12am)", and then a second city's total. */
 internal fun sectionDescription(section: Section): String =
-    (listOfNotNull(section.id.title, section.key?.takeIf { it != NONE }) + section.captions).joinToString(". ") { it.removeSuffix(".").replace(" · ", ", ") }
+    (listOfNotNull(section.title, section.key?.takeIf { it != NONE }) + section.captions + listOfNotNull(section.compared)).joinToString(". ") { it.removeSuffix(".").replace(" · ", ", ") }
 
 /** A section's most important number, with its swatch for air quality. */
 @Composable
@@ -145,7 +158,13 @@ private fun SideBySide(stacked: Boolean, end: Boolean, left: @Composable () -> U
 }
 
 @Composable
-private fun SectionContent(section: Section, picked: LocalDate?, onPick: (LocalDate?) -> Unit, fit: Fit) = Column(
+private fun SectionContent(
+    section: Section,
+    picked: LocalDate?,
+    onPick: (LocalDate?) -> Unit,
+    fit: Fit,
+    end: @Composable () -> Unit,
+) = Column(
     Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
 ) {
@@ -164,6 +183,39 @@ private fun SectionContent(section: Section, picked: LocalDate?, onPick: (LocalD
         ChartReadout(chart, picked)
     } else if (section.loading) {
         Spacer(Modifier.height(180.dp))
+    }
+    end()
+}
+
+/** A button for each day when the sources were far apart: the newest, or [all] of them. */
+@Composable
+private fun GapDays(agreement: SourceAgreement, all: Boolean, onAll: () -> Unit, places: Places, onDay: (LocalDate) -> Unit) {
+    val heading = agreement.heading ?: return
+    val scope = rememberCoroutineScope()
+    Text(heading, Modifier.semantics { heading() }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+    agreement.noDays?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (agreement.days.isEmpty()) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        (if (all) agreement.days else agreement.newest).forEach { day ->
+            key(day.date) {
+                CompositionLocalProvider(LocalRippleConfiguration provides NoFocusFill) {
+                    OutlinedAction(
+                        day.text, { onDay(day.date) },
+                        Modifier.place(places, Place.GapDay(day.date)).semantics { onClick("show this day in the table", null) },
+                        spoken = day.text.replace(" · ", ", "),
+                        icon = { GapSample() },
+                    )
+                }
+            }
+        }
+        val more = agreement.showAll
+        if (more != null && !all) {
+            OutlinedAction(more, {
+                onAll()
+                // Where the button was, the next day is now.
+                scope.launch { places.focusOn(Place.GapDay(agreement.days[agreement.newest.size].date)) }
+            })
+        }
     }
 }
 
@@ -186,8 +238,8 @@ private fun Legend(chart: Chart) = FlowRow(
     Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
 ) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    chart.series.forEach { series -> SampleText(series.name, color = color) { SeriesSample(series.style) } }
-    chart.marks.forEach { mark -> SampleText(mark.name, color = color) { MarkSample(mark.highest) } }
+    chart.series.forEach { series -> SampleText(series.name, color = color) { SeriesSample(series.style, series.compared) } }
+    chart.marks.distinctBy { it.name }.forEach { mark -> SampleText(mark.name, color = color) { MarkSample(mark) } }
 }
 
 /** A sample and its text, which wrap together. */
@@ -204,7 +256,7 @@ private fun SampleText(text: String, color: Color, band: AqiBand? = null, sample
 @Composable
 private fun ChartReadout(chart: Chart, picked: LocalDate?) = Box {
     val longest = remember(chart) { chart.series.map { series -> series.texts.filterNotNull().maxByOrNull { it.length } } }
-    ReadoutLine(chart, "Dec 28", longest, chart.series.map { if (it.bands != null) AqiBand.GOOD else null }, chart.marks.firstOrNull()?.index, Modifier.alpha(0f).clearAndSetSemantics {})
+    ReadoutLine(chart, chart.labels?.maxByOrNull { it.length } ?: "Dec 28", longest, chart.series.map { if (it.bands != null) AqiBand.GOOD else null }, chart.marks.firstOrNull()?.index, Modifier.alpha(0f).clearAndSetSemantics {})
     val index = chart.dates.indexOf(picked)
     if (index < 0) {
         Text(
@@ -213,7 +265,7 @@ private fun ChartReadout(chart: Chart, picked: LocalDate?) = Box {
         )
     } else {
         ReadoutLine(
-            chart, Format.day(chart.dates[index]), chart.series.map { it.texts[index] }, chart.series.map { it.bands?.get(index) }, index,
+            chart, chart.label(index), chart.series.map { it.texts[index] }, chart.series.map { it.bands?.get(index) }, index,
             Modifier.clearAndSetSemantics {
                 contentDescription = readoutDescription(chart, index)
                 liveRegion = LiveRegionMode.Polite
@@ -224,9 +276,12 @@ private fun ChartReadout(chart: Chart, picked: LocalDate?) = Box {
 
 /** "Dec 29. Day (12pm) -2°C. Night (12am) no reading". */
 internal fun readoutDescription(chart: Chart, index: Int): String = (
-    listOf(Format.day(chart.dates[index])) + chart.series.mapNotNull { series -> series.texts[index]?.let { "${series.name} ${spoken(it)}" } } +
-        chart.marks.filter { it.index == index }.map { it.name }
+    listOf(chart.label(index)) + chart.series.mapNotNull { series -> series.texts[index]?.let { "${series.name} ${spoken(it)}" } } +
+        chart.marksAt(index).map { it.name }
     ).joinToString(". ")
+
+/** The named days on a date. A large gap isn't named: like the website's tooltip, the lines already say how large it is. */
+private fun Chart.marksAt(index: Int?) = marks.filter { it.index == index && it.value == null }
 
 @Composable
 private fun ReadoutLine(chart: Chart, date: String, texts: List<String?>, bands: List<AqiBand?>, index: Int?, modifier: Modifier) = FlowRow(
@@ -234,6 +289,6 @@ private fun ReadoutLine(chart: Chart, date: String, texts: List<String?>, bands:
 ) {
     val color = MaterialTheme.colorScheme.onSurface
     Text(date, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color)
-    chart.series.forEachIndexed { i, series -> texts[i]?.let { SampleText("${series.name} $it", color, bands[i]) { SeriesSample(series.style) } } }
-    chart.marks.filter { it.index == index }.forEach { SampleText(it.name, color) { MarkSample(it.highest) } }
+    chart.series.forEachIndexed { i, series -> texts[i]?.let { SampleText("${series.name} $it", color, bands[i]) { SeriesSample(series.style, series.compared) } } }
+    chart.marksAt(index).forEach { SampleText(it.name, color) { MarkSample(it) } }
 }

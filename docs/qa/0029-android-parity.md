@@ -18,7 +18,7 @@
 | 1 Build and parity rows | Pass | Runs above, web group "Android parity" and `ParityTest`. |
 | 2 UI tests and look | Pass | UI tests pass on both versions. Manual: light, dark, landscape, greyscale, 320dp at 200%. |
 | 3 Safe APK | Pass | Only `INTERNET`; one JWT, role `anon`; `sb_secret_` and `sb_publishable_` appear only as library prefixes; backup and cleartext off; minSdk 26. The diff from `origin/main` touches only `android/`, `docs/`, `tests/`, `CLAUDE.md`. |
-| 4 Owner's phone check | **Pending** | See the end. |
+| 4 Owner's phone check | Confirmed 2026-12-30 | See the end. |
 | 5 Same numbers in the demo | Pass | See below. A failed optional read is covered by unit and UI tests (mocked). |
 | Welcome routes | Pass | Back on Sign in and on Welcome, Sign in, demo and exit, About, both "Get started" website links. |
 
@@ -74,3 +74,60 @@ Versions one and phase 1 are checked together. Install the new APK over the old 
 - Still signed in after force-closing the app.
 - Each screen is usable with TalkBack.
 - Sign out works.
+
+## Phase 2: ranges and comparing
+
+**Result: PASS (round 2).** The TalkBack defect from round 1 is fixed. Only low and cosmetic points remain.
+
+- Date: 2026-12-30. Commit tested: `ee84cf0`. Round 1 (`d2fd367`) failed.
+- Devices: emulators, Android 17 (1080x2400) and Android 8.0. Live demo, fakes and mocks only; no account, nothing made up sent to the live project.
+- `tests/run.sh`: `RESULT: PASS 4242/4242`
+- `testDebugUnitTest lintDebug assembleDebug --rerun-tasks`: BUILD SUCCESSFUL, unit 133/133, lint 0 errors and 6 warnings.
+- `connectedDebugAndroidTest`: 46/46 on Android 17 and 46/46 on Android 8.0.
+- APK sha256: `c28abd670ba243ef66444f6d28a8a1012434bc0c8185f67418a8fae4875ba1de` (debug). Installs over phase 1's final build without uninstalling on both.
+
+### Round 2 checks
+
+- **Jump to a day with TalkBack (fixed):** live demo, 36 jumps to another table page, 12 each near its end, middle and top. All landed on the marked row, and all 36 "Back to" returned to the day's button. A swipe half a second after landing (5 rounds) stayed on "Back to"; with no swipe for 5 seconds (1 round) focus did not move. Twice TalkBack read a table line before settling on the day's button.
+- **"Back to …":** with TalkBack it is under the marked row's date, one button only, and the next swipe reaches it; also after rotation, at 320dp with 200% font, and when TalkBack is switched on while it shows. With TalkBack off it is pinned at the bottom.
+- **Keyboard, Android 8.0:** a full Tab cycle of History (90 days), the day buttons, the marked row, "Back to" and the button returned to: nothing focused is behind the navigation bar.
+- **Diamonds:** light, dark and greyscale read well on demo data. 30 days of neighbouring large gaps are separate.
+- **Phase 1 again:** Jump to with TalkBack (Air quality, Period and source, Daily readings, twice each); History keeps its place after About, app switch and rotation; landscape lays out and scrolls.
+
+### Open points
+
+1. **Low (known).** Welcome, Android 8.0 with a keyboard: focused links and buttons further down sit behind the navigation bar (confirmed). Steps: signed out, press Tab about 5 times.
+2. **Low, as in phase 1.** One invisible Tab stop in History on Android 8.0.
+3. **Cosmetic.** Eleven large-gap days in a row (made-up data) still look like arrowheads over 90 days, and like one diamond over 12 months. The buttons list each day.
+4. **Known, not tested.** Two jumps within 300ms may pull focus back and forth; many diamonds may draw slowly over 12 months. History's place can drift after a font-size or screen-size change.
+
+### Checked in round 1 (not repeated unless listed above)
+
+- **Criterion 6, live demo beside the website** (Dallas compared with Gold Coast, Nov 1 to Dec 28): tiles, Difference, row key numbers, source agreement and its 9 days, daylight, and the Dec 28 and Nov 3 table rows match. Nov 3 opens and is marked on page 2; "Back to Source agreement" returns to the same place. The app's demo has no unit switch, so °F was checked with fake data ("Lisbon 5.1°F warmer").
+- **UV and pollen while comparing:** both cities' UV lines, legend and chart sentence.
+- **Rotation** with a custom range and comparison: both stay, and portrait shows the same place again.
+- **Ending a comparison** ("None"): Difference and the second city go; TalkBack stays on "Compare with".
+- **Offline while comparing:** Refresh keeps the data with the message and Try again; choosing another city says "Couldn't load Kyiv's readings." (the Difference tile reads "No shared readings in this period", as the website does); Refresh recovers once online.
+- **TalkBack, Android 17:** the Difference tile and compared charts speak both cities; "Show all 12" leaves focus on the day that took its place; after OK in the date picker focus returns to the date field; "Back to Source agreement" returns focus to the day's button.
+- **Keyboard, Android 8.0:** custom range (picker too), Apply, Compare with, a gap day, the marked row and "Back to" all work. TalkBack is not installed on that emulator.
+- Welcome was read by TalkBack in the same 49 steps as in phase 1.
+
+### Not verified
+
+- TalkBack on Android 8.0; Android 9 to 16; Android 17 with three-button navigation; a physical phone or keyboard.
+- Signed in with a real account, including comparing its cities.
+- "Show all" and °F against real data (the demo has at most 10 large-gap days).
+- Pollen while comparing (no counts in December).
+
+## Owner's phone check, phase 2: confirmed 2026-12-30
+
+The owner answered "It works, merge it" to the list below and did not report on each item separately.
+
+After phase 1's check. Install the new APK over the old one.
+
+- It updates without uninstalling, and you are still signed in.
+- A custom range shows the same numbers as the website.
+- Comparing two of your cities shows the same Difference as the website.
+- Tapping a day under "Days over 3°C" (or 5.4°F) opens that row, and "Back to …" returns.
+- Turning the phone keeps the range and the comparison.
+- With TalkBack, the new controls can be used.

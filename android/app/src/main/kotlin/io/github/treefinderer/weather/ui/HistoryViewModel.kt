@@ -4,10 +4,15 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.treefinderer.weather.calc.Chart
+import io.github.treefinderer.weather.calc.Comparison
 import io.github.treefinderer.weather.calc.DateRange
 import io.github.treefinderer.weather.calc.HistoryContent
 import io.github.treefinderer.weather.calc.HistoryInput
+import io.github.treefinderer.weather.calc.RangeCheck
 import io.github.treefinderer.weather.calc.SectionId
+import io.github.treefinderer.weather.calc.checkRange
+import io.github.treefinderer.weather.calc.comparableCities
+import io.github.treefinderer.weather.calc.comparison
 import io.github.treefinderer.weather.calc.endingOn
 import io.github.treefinderer.weather.calc.historyContent
 import io.github.treefinderer.weather.calc.todayIn
@@ -32,9 +37,19 @@ import java.time.LocalDate
 
 enum class HistoryStatus { LOADING, READY, FAILED, GONE }
 
+/** The custom range as its form has it, before Apply. [problem] says why the last Apply did nothing. */
+data class RangeForm(val from: LocalDate? = null, val to: LocalDate? = null, val problem: String? = null)
+
+/** Where a control in [section] that opened [date]'s table row was: [above] is how far it was under the bar, in pixels. */
+data class WayBack(val section: SectionId, val date: LocalDate, val above: Float)
+
 data class HistoryUi(
     val city: City? = null,
     val period: Period = Period.MONTH,
+    /** The custom range on show. It takes the place of [period]. */
+    val custom: DateRange? = null,
+    /** Set while the custom range's fields show, also before the first Apply. */
+    val form: RangeForm? = null,
     val source: SourceChoice = SourceChoice.AVERAGE,
     val status: HistoryStatus = HistoryStatus.LOADING,
     val refreshing: Boolean = false,
@@ -46,11 +61,29 @@ data class HistoryUi(
     /** Each chart's picked date. A chart whose pick was cleared has a null. */
     val chartDates: Map<SectionId, LocalDate?> = emptyMap(),
     val openSections: Set<SectionId> = emptySet(),
+    /** The cities to compare with. */
+    val choices: List<City> = emptyList(),
+    val comparisonId: Long? = null,
+    val comparison: Comparison? = null,
+    /** What is left to say about a comparison that ended by itself. */
+    val comparisonEnded: String? = null,
+    /** The date whose table row is marked. */
+    val marked: LocalDate? = null,
+    /** Set while "Back to ..." shows. */
+    val wayBack: WayBack? = null,
+    /** All the days with a large gap show, not only the newest. */
+    val allGapDays: Boolean = false,
 ) {
+    val periodLabel: String get() = if (form != null) CUSTOM_RANGE else period.label
+    val comparisonMessage: String? get() = comparisonEnded ?: comparison?.message
+    val comparisonFailed: Boolean get() = comparisonEnded != null || comparison?.failed == true
+
     /** A chart's picked date. With only a few days recorded, the newest is picked from the start. */
     fun chartDate(id: SectionId, chart: Chart): LocalDate? =
         if (id in chartDates) chartDates[id] else if (chart.isSparse) chart.recorded.last() else null
 }
+
+const val CUSTOM_RANGE = "Custom range"
 
 /** One city's History. */
 class HistoryViewModel(
@@ -68,8 +101,11 @@ class HistoryViewModel(
             city = app.city(cityId),
             period = saved.get<String>(PERIOD)?.let(Period::valueOf) ?: Period.MONTH,
             source = saved.get<String>(SOURCE)?.let(SourceChoice::valueOf) ?: SourceChoice.AVERAGE,
+            custom = savedRange(),
+            form = savedRange()?.let { RangeForm(it.from, it.to) },
             page = saved[PAGE] ?: 0,
             openSections = app.openSections.value,
+            comparisonId = saved[COMPARE],
         ),
     )
     val ui: StateFlow<HistoryUi> = _ui.asStateFlow()
@@ -80,6 +116,17 @@ class HistoryViewModel(
     private var loadJob: Job? = null
     private var loadedAt: Instant = Instant.MIN
 
+    /** The dates of the latest load, for both cities. */
+    private var range: DateRange? = null
+
+    /** The second city of a comparison. It loads apart from the first, which it never holds up. */
+    private var otherId: Long? = saved[COMPARE]
+    private var other: Part<HistoryRows> = Part.Loading
+    private var otherJob: Job? = null
+
+    /** The latest refresh couldn't read all of the second city again. */
+    private var otherLost = false
+
     init {
         // A newer list can change the unit or no longer have this city.
         viewModelScope.launch {
@@ -89,9 +136,12 @@ class HistoryViewModel(
                 if (city == null) {
                     end(HistoryStatus.GONE)
                 } else {
-                    _ui.update { it.copy(city = city) }
+                    val choices = comparableCities(cityId, list.cities.map { it.city })
+                    _ui.update { it.copy(city = city, choices = choices) }
+                    if (otherId != null && choices.none { it.id == otherId }) endComparison()
                     if (unit != list.unit) {
                         unit = list.unit
+                        clearMark()
                         redraw()
                     }
                 }
@@ -106,20 +156,119 @@ class HistoryViewModel(
         load(refresh = false)
     }
 
+    private fun savedRange(): DateRange? {
+        val (from, to) = listOf(FROM, TO).map { LocalDate.parse(saved.get<String>(it) ?: return null) }
+        return DateRange(from, to)
+    }
+
     private fun end(status: HistoryStatus) {
         loadJob?.cancel()
+        otherJob?.cancel()
         rows = null
-        _ui.update { it.copy(status = status, refreshing = false, refreshFailed = false, content = null) }
+        other = Part.Loading
+        clearMark()
+        _ui.update { it.copy(comparison = null, status = status, refreshing = false, refreshFailed = false, content = null) }
     }
 
     fun setPeriod(period: Period) {
-        if (period == _ui.value.period) return
+        // Also closes the custom range's fields when nothing was applied.
+        _ui.update { it.copy(form = null) }
+        if (period != _ui.value.period || _ui.value.custom != null) show(period, null)
+    }
+
+    /** Opens the custom range's fields, which start from the period on show. It stays until Apply. */
+    fun openCustomRange() = _ui.update {
+        val shown = range ?: it.custom ?: it.period.endingOn(today())
+        it.copy(form = RangeForm(shown.from, shown.to))
+    }
+
+    fun setFrom(date: LocalDate) = _ui.update { it.copy(form = it.form?.copy(from = date)) }
+
+    fun setTo(date: LocalDate) = _ui.update { it.copy(form = it.form?.copy(to = date)) }
+
+    fun applyRange() {
+        val form = _ui.value.form ?: return
+        when (val check = checkRange(form.from, form.to, today())) {
+            is RangeCheck.Problem -> _ui.update { it.copy(form = form.copy(problem = check.message)) }
+            is RangeCheck.Valid -> {
+                _ui.update { it.copy(form = form.copy(problem = null)) }
+                if (check.range != _ui.value.custom) show(_ui.value.period, check.range)
+            }
+        }
+    }
+
+    /** The current date in the city. */
+    fun today(): LocalDate = todayIn(_ui.value.city?.timezone, app.now())
+
+    private fun show(period: Period, custom: DateRange?) {
         saved[PERIOD] = period.name
+        saved[FROM] = custom?.from?.toString()
+        saved[TO] = custom?.to?.toString()
         saved[PAGE] = 0
         rows = null
         rowsTouched = false
-        _ui.update { HistoryUi(city = it.city, period = period, source = it.source, openSections = it.openSections) }
+        range = null
+        otherJob?.cancel()
+        other = Part.Loading
+        _ui.update {
+            HistoryUi(
+                city = it.city, period = period, custom = custom, form = it.form, source = it.source, openSections = it.openSections,
+                choices = it.choices, comparisonId = otherId, comparison = compared(),
+            )
+        }
         load(refresh = false)
+    }
+
+    /** Compares with another city, or with none. The main city stays as it is. */
+    fun setComparison(id: Long?) {
+        // Choosing a city that failed tries it again.
+        if (id == otherId && other !is Part.Failed) return
+        changeOther(id, null)
+    }
+
+    private fun endComparison(message: String? = null) = changeOther(null, message)
+
+    private fun changeOther(id: Long?, ended: String?) {
+        otherId = id
+        saved[COMPARE] = id
+        other = Part.Loading
+        clearMark()
+        _ui.update { it.copy(comparisonId = id, comparisonEnded = ended) }
+        loadOther()
+        redraw()
+    }
+
+    private fun compared(): Comparison? {
+        val cities = app.cities.value.list?.cities?.map { it.city }.orEmpty()
+        val main = cities.find { it.id == cityId } ?: return null
+        return comparison(main, cities.find { it.id == otherId } ?: return null, cities, app.now(), other)
+    }
+
+    /** Loads the second city for the dates of the first. Its earlier rows stay until newer ones arrive, and when that fails. */
+    private fun loadOther() {
+        otherJob?.cancel()
+        otherLost = false
+        val id = otherId ?: return
+        val range = range ?: return
+        val before = (other as? Part.Ready)?.value?.let { HistoryRows(it.readings.filter { row -> row.date in range.from..range.to }, it.weather.within(range)) }
+        other = if (before != null) Part.Ready(before) else Part.Loading
+        otherJob = viewModelScope.launch {
+            app.repository.history(id, range.from, range.to).collect { reply ->
+                ensureActive()
+                when (reply) {
+                    is Loaded.Success -> {
+                        val weather = reply.value.weather
+                        otherLost = before != null && weather.lost(before.weather)
+                        other = Part.Ready(reply.value.copy(weather = weather.keeping(before?.weather)))
+                    }
+                    is Loaded.SessionEnded -> return@collect app.sessionEnded()
+                    // The demo doesn't have the city.
+                    is Loaded.Gone -> return@collect endComparison(compared()?.let { Comparison.couldNotLoad(it.name) })
+                    is Loaded.Failed -> if (before == null) other = Part.Failed else otherLost = true
+                }
+                redraw()
+            }
+        }
     }
 
     /** Redraws from the loaded rows, without a request. */
@@ -127,6 +276,7 @@ class HistoryViewModel(
         if (source == _ui.value.source) return
         saved[SOURCE] = source.name
         saved[PAGE] = 0
+        clearMark()
         _ui.update { it.copy(source = source, page = 0, chartDates = emptyMap()) }
         redraw()
         openNewest()
@@ -135,9 +285,25 @@ class HistoryViewModel(
     fun setPage(page: Int) {
         if (page !in 0 until (_ui.value.content?.pages ?: 0)) return
         saved[PAGE] = page
+        clearMark()
         _ui.update { it.copy(page = page) }
         openNewest()
     }
+
+    /** Opens and marks [date]'s row, on its own page. The rest is for [wayBack][HistoryUi.wayBack]. */
+    fun showDay(section: SectionId, date: LocalDate, above: Float) {
+        val page = _ui.value.content?.pageOf(date) ?: return
+        if (page != _ui.value.page) setPage(page)
+        rowsTouched = true
+        _ui.update { it.copy(openDates = it.openDates + date, marked = date, wayBack = WayBack(section, date, above)) }
+    }
+
+    /** "Back to ..." was used, or another jump took its place. The row stays marked. */
+    fun endWayBack() = _ui.update { it.copy(wayBack = null) }
+
+    private fun clearMark() = _ui.update { it.copy(marked = null, wayBack = null) }
+
+    fun showAllGapDays() = _ui.update { it.copy(allGapDays = true) }
 
     fun toggleDate(date: LocalDate) {
         rowsTouched = true
@@ -175,7 +341,10 @@ class HistoryViewModel(
             val list = if (refresh || app.city(cityId) == null) app.loadCities() else null
             if (app.city(cityId) == null && list?.await() !is Loaded.Success) return@launch fail()
             val city = app.city(cityId) ?: return@launch end(HistoryStatus.GONE)
-            val range = _ui.value.period.endingOn(todayIn(city.timezone, app.now()))
+            val range = _ui.value.custom ?: _ui.value.period.endingOn(todayIn(city.timezone, app.now()))
+            this@HistoryViewModel.range = range
+            loadOther()
+            redraw()
             val before = rows?.rows?.weather
             var loaded = false
             var partFailed = false
@@ -189,7 +358,7 @@ class HistoryViewModel(
                         val wasEmpty = _ui.value.content?.table.isNullOrEmpty()
                         val weather = reply.value.weather
                         partFailed = before != null && weather.lost(before)
-                        rows = Rows(reply.value.copy(weather = weather.keeping(before, range)), range)
+                        rows = Rows(reply.value.copy(weather = weather.keeping(before?.within(range))), range)
                         // On a refresh the progress line runs until the last part is here.
                         _ui.update { it.copy(status = HistoryStatus.READY) }
                         redraw()
@@ -203,8 +372,9 @@ class HistoryViewModel(
             }
             if (!loaded) return@launch
             val listFailed = list != null && list.await() !is Loaded.Success
+            otherJob?.join()
             ensureActive()
-            _ui.update { it.copy(refreshing = false, refreshFailed = keep && (listFailed || partFailed)) }
+            _ui.update { it.copy(refreshing = false, refreshFailed = keep && (listFailed || partFailed || otherLost)) }
         }
     }
 
@@ -217,14 +387,19 @@ class HistoryViewModel(
 
     /** Works the content out again, keeping the page and the chart's date when they still exist. */
     private fun redraw() {
+        val comparison = compared()
+        _ui.update { it.copy(comparison = comparison) }
         val rows = rows ?: return
         _ui.update { ui ->
-            val today = todayIn(ui.city?.timezone, app.now())
-            val content = historyContent(HistoryInput(rows.rows, ui.source, unit, rows.range, today, ui.city?.lat))
-            val charts = content.sections.associate { it.id to it.chart }
+            val content = historyContent(HistoryInput(rows.rows, ui.source, unit, rows.range, today(), ui.city?.lat, comparison))
+            val charts = content.everySection.associate { it.id to it.chart }
+            val page = ui.page.coerceAtMost(content.pages - 1)
+            val stillMarked = ui.marked != null && content.pageOf(ui.marked) == page
             ui.copy(
                 content = content,
-                page = ui.page.coerceAtMost(content.pages - 1),
+                page = page,
+                marked = if (stillMarked) ui.marked else null,
+                wayBack = if (stillMarked) ui.wayBack else null,
                 chartDates = ui.chartDates.filter { (id, date) -> date == null || charts[id]?.dates?.contains(date) == true },
             )
         }
@@ -235,21 +410,24 @@ class HistoryViewModel(
         ui.copy(openDates = setOfNotNull(ui.content?.page(ui.page)?.firstOrNull()?.date))
     }
 
-    private fun <T> Part<T>.orEarlier(earlier: Part<T>, inRange: (T) -> T): Part<T> =
-        if (earlier is Part.Ready && (this is Part.Loading || this is Part.Failed)) Part.Ready(inRange(earlier.value)) else this
+    private fun <T> Part<T>.orEarlier(earlier: Part<T>): Part<T> =
+        if (earlier is Part.Ready && (this is Part.Loading || this is Part.Failed)) earlier else this
 
-    /**
-     * A refresh keeps the parts it had until newer ones arrive, and when those fail. After midnight in the city the period
-     * has moved on, so rows outside [range] are left out.
-     */
-    private fun Weather.keeping(before: Weather?, range: DateRange): Weather {
-        if (before == null) return this
+    /** A refresh keeps the parts it had until newer ones arrive, and when those fail. */
+    private fun Weather.keeping(before: Weather?): Weather = if (before == null) this else Weather(
+        air.orEarlier(before.air), sea.orEarlier(before.sea), precipitation.orEarlier(before.precipitation), sunshine.orEarlier(before.sunshine),
+    )
+
+    private fun <T> Part<T>.only(inRange: (T) -> T): Part<T> = if (this is Part.Ready) Part.Ready(inRange(value)) else this
+
+    /** Without the rows outside [range]: after midnight in the city, a period has moved on. */
+    private fun Weather.within(range: DateRange): Weather {
         val dates = range.from..range.to
         return Weather(
-            air = air.orEarlier(before.air) { kept -> kept.copy(rows = kept.rows.filter { it.date in dates }) },
-            sea = sea.orEarlier(before.sea) { kept -> kept.filter { it.date in dates } },
-            precipitation = precipitation.orEarlier(before.precipitation) { kept -> kept.filter { it.date in dates } },
-            sunshine = sunshine.orEarlier(before.sunshine) { kept -> kept.filter { it.date in dates } },
+            air.only { kept -> kept.copy(rows = kept.rows.filter { it.date in dates }) },
+            sea.only { kept -> kept.filter { it.date in dates } },
+            precipitation.only { kept -> kept.filter { it.date in dates } },
+            sunshine.only { kept -> kept.filter { it.date in dates } },
         )
     }
 
@@ -262,5 +440,8 @@ class HistoryViewModel(
         const val PERIOD = "period"
         const val SOURCE = "source"
         const val PAGE = "page"
+        const val FROM = "from"
+        const val TO = "to"
+        const val COMPARE = "compare"
     }
 }

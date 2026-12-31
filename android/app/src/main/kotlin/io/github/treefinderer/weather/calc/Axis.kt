@@ -46,11 +46,14 @@ fun roundSteps(smallest: Double): List<Double> =
 /** A gridline's number without trailing zeros. */
 fun plainNumber(value: BigDecimal): String = if (value.signum() == 0) "0" else value.stripTrailingZeros().toPlainString()
 
+/** Whether the first and the last date's texts fit beside each other. The dates between them can go. */
+fun endsFit(widths: List<Float>, right: Float, gap: Float): Boolean = widths.size < 2 || widths.first() + gap + widths.last() <= right
+
 /** A date label's index and where its text starts. */
 data class DateLabel(val index: Int, val left: Float)
 
 /**
- * Which dates to name under the chart: always the first and the last, and between them as many evenly spaced ones as
+ * Which dates to name under the chart: always the last, the first where it fits beside it, and between them as many evenly spaced ones as
  * fit with [gap] between texts. [x] is a date's centre, [widths] each date's text width, and texts stay within 0..[right].
  */
 fun dateLabels(widths: List<Float>, x: (Int) -> Float, right: Float, gap: Float, most: Int = 7): List<DateLabel> {
@@ -69,5 +72,5 @@ fun dateLabels(widths: List<Float>, x: (Int) -> Float, right: Float, gap: Float,
         }
         if (labels.zipWithNext().all { (a, b) -> a.left + widths[a.index] + gap <= b.left }) return labels
     }
-    return listOf(DateLabel(0, 0f), DateLabel(last, right - widths[last]))
+    return listOfNotNull(DateLabel(0, 0f).takeIf { endsFit(widths, right, gap) }, DateLabel(last, right - widths[last]))
 }

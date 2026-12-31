@@ -1,6 +1,8 @@
 package io.github.treefinderer.weather.ui
 
+import android.content.Context
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -20,8 +22,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -36,6 +41,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,14 +56,23 @@ import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.Section
 import io.github.treefinderer.weather.calc.SectionId
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import kotlin.math.roundToInt
 
-/** Somewhere in History that Jump to can go. */
+/** Somewhere in History that can be gone to. */
 sealed interface Place {
     data object Period : Place
     data class OfSection(val id: SectionId) : Place
     data object Readings : Place
 
+    /** The table row that a button opened. */
+    data object MarkedRow : Place
+
+    /** The button of a day with a large gap. */
+    data class GapDay(val date: LocalDate) : Place
+
     companion object {
+        /** Where Jump to goes, down the page. */
         val ALL = listOf(Period) + SectionId.entries.map(::OfSection) + Readings
     }
 }
@@ -77,12 +92,19 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
 
     fun focus(place: Place) = focus.getOrPut(place) { FocusRequester() }
 
-    /** The scroll that puts [place] under the bar. Null when it isn't on the page. */
-    private fun scrollFor(place: Place): Int? {
+    /** The scroll that puts [place] this far under the bar. Null when it isn't on the page. */
+    private fun scrollFor(place: Place, above: Float = gap): Int? {
         val start = top?.takeIf { it.isAttached } ?: return null
         val at = coordinates[place]?.takeIf { it.isAttached } ?: return null
-        return (start.localPositionOf(at, Offset.Zero).y - gap).toInt()
+        return (start.localPositionOf(at, Offset.Zero).y - above).roundToInt()
     }
+
+    /** How far [place] is under the bar now. */
+    fun above(place: Place): Float = scrollFor(place, 0f)?.let { (it - scroll.value).toFloat() } ?: gap
+
+    /** [above], or as near to it as keeps all of [place] on the screen, which can have been turned since. */
+    private fun onScreen(place: Place, above: Float): Float =
+        above.coerceAtMost((scroll.viewportSize - (coordinates[place]?.size?.height ?: 0)).toFloat()).coerceAtLeast(minOf(above, gap))
 
     /**
      * What is at the top of the screen: the last place above it, as its number in [Place.ALL], how far the page is past
@@ -116,13 +138,28 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
         look(now)
     }
 
-    /** Scrolls [place] to [gap] under the bar, then focuses it, for the eye and for the reader. */
-    suspend fun goTo(place: Place) {
-        // A section that was just opened gets its room first.
-        repeat(2) { withFrameNanos {} }
-        scroll.animateScrollTo(scrollFor(place) ?: return, if (animated) tween(250) else snap())
+    /**
+     * Scrolls [place] to [above] under the bar, then focuses it, for the eye and for the reader. In one step with a reader:
+     * TalkBack answers a moving page with a scroll of its own, which would end this one before anything has focus.
+     */
+    suspend fun goTo(place: Place, above: Float = gap) {
+        settle()
+        scroll.animateScrollTo(scrollFor(place, onScreen(place, above)) ?: return, if (animated && !view.context.hasScreenReader) tween(250) else snap())
         // What opened or was drawn on the way can have moved it.
-        scrollFor(place)?.let { scroll.scrollTo(it) }
+        scrollFor(place, onScreen(place, above))?.let { scroll.scrollTo(it) }
+        focusNow(place)
+    }
+
+    /** Focuses [place], which was just added, where it is. */
+    suspend fun focusOn(place: Place) {
+        settle()
+        focusNow(place)
+    }
+
+    /** What was just opened or added gets its room first. */
+    private suspend fun settle() = repeat(2) { withFrameNanos {} }
+
+    private suspend fun focusNow(place: Place) {
         runCatching { focus(place).requestFocus() }
         // The reader can only go to what the scrolled page has on the screen.
         withFrameNanos {}
@@ -133,12 +170,39 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
      * Moves a screen reader, when there is one. Keyboard focus isn't enough: after a window closes, TalkBack goes back
      * to the last element it was on, unless one already has the reader's own focus.
      */
-    private fun moveReaderTo(place: Place) {
+    private suspend fun moveReaderTo(place: Place) {
         val root = (view as? RootForTest)?.semanticsOwner?.unmergedRootSemanticsNode ?: return
         val node = generateSequence(listOf(root)) { level -> level.flatMap { it.children }.ifEmpty { null } }
             .flatten().find { it.config.getOrNull(PlaceKey) == place } ?: return
-        view.accessibilityNodeProvider?.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        fun move() = view.accessibilityNodeProvider?.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        move()
+        if (!view.context.hasScreenReader) return
+        // It can still be answering the scroll, by going to the first thing on the screen.
+        val end = withFrameNanos { it } + ANSWERED
+        while (withFrameNanos { it } < end) {
+            if (view.accessibilityNodeProvider?.createAccessibilityNodeInfo(node.id)?.isAccessibilityFocused == false) move()
+        }
     }
+}
+
+/** How long a screen reader's answer to a scroll can take, in nanoseconds. Android hears of a scroll up to 100ms late. */
+private const val ANSWERED = 300_000_000L
+
+private val Context.accessibility get() = getSystemService(AccessibilityManager::class.java)
+
+/** Whether a screen reader such as TalkBack is on. */
+private val Context.hasScreenReader get() = accessibility.isTouchExplorationEnabled
+
+@Composable
+fun rememberScreenReader(): Boolean {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(context.hasScreenReader) }
+    DisposableEffect(context) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
+        context.accessibility.addTouchExplorationStateChangeListener(listener)
+        onDispose { context.accessibility.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return on
 }
 
 /** Finds a [Place] again among what a screen reader can be on. */
@@ -171,7 +235,7 @@ fun JumpSheet(sections: List<Section>, onClose: () -> Unit, onPick: (Place) -> U
                     group.title, Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp).semantics { heading() },
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                inside.forEach { JumpRow(it.id.title, it) { pick(Place.OfSection(it.id)) } }
+                inside.forEach { JumpRow(it.title, it) { pick(Place.OfSection(it.id)) } }
             }
             JumpRow("Daily readings") { pick(Place.Readings) }
         }

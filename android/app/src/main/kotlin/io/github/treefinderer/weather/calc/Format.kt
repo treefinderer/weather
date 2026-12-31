@@ -13,6 +13,7 @@ const val NONE = "–"
 /** Metric values as text in the user's unit, matching `Wx.fmt` in the website's common.js. */
 object Format {
     private val dayFormat = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+    private val fullDayFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 
     // Math.round matches JavaScript (halves go up); kotlin.math.round doesn't.
     fun whole(value: Double) = Math.round(value).toString()
@@ -45,6 +46,9 @@ object Format {
     /** At most 1 decimal, without a trailing zero. */
     private fun trimmed(value: Double) = BigDecimal.valueOf(Math.round(value * 10), 1).stripTrailingZeros().toPlainString()
 
+    /** 12 is "1.2". */
+    fun tenths(value: Long): String = BigDecimal.valueOf(value, 1).toPlainString()
+
     /** Always 1 decimal. */
     fun oneDecimal(value: Double): String = BigDecimal.valueOf(Math.round(value * 10), 1).toPlainString()
 
@@ -68,6 +72,9 @@ object Format {
 
     /** "Oct 24", in English whatever the phone's language. */
     fun day(date: LocalDate): String = dayFormat.format(date)
+
+    /** "Oct 24, 2026". */
+    fun fullDay(date: LocalDate): String = fullDayFormat.format(date)
 
     /** A chart value: the user's unit to 1 decimal, never -0.0. */
     fun chartValue(celsius: Double?, unit: TemperatureUnit): Double? = celsius?.let { rounded(inUnit(it, unit)) }

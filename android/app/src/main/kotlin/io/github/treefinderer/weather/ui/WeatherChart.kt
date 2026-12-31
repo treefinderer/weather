@@ -52,11 +52,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import io.github.treefinderer.weather.calc.Chart
-import io.github.treefinderer.weather.calc.Format
+import io.github.treefinderer.weather.calc.Mark
 import io.github.treefinderer.weather.calc.Plot
 import io.github.treefinderer.weather.calc.Series
 import io.github.treefinderer.weather.calc.SeriesStyle
+import io.github.treefinderer.weather.calc.WEEK_OF
 import io.github.treefinderer.weather.calc.dateLabels
+import io.github.treefinderer.weather.calc.endsFit
 import java.time.LocalDate
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -76,9 +78,14 @@ private class Look(
 
 private val DASHED = listOf(6.dp, 4.dp)
 
+/** [compared] is the second city's line or bars. Its line is dotted, with triangles where the main one has markers. */
 @Composable
-private fun look(style: SeriesStyle): Look {
+private fun look(style: SeriesStyle, compared: Boolean): Look {
     val colors = WxTheme.colors
+    if (compared) {
+        val bar = style == SeriesStyle.PRECIPITATION || style == SeriesStyle.SNOW
+        return Look(colors.chartCompare, listOf(2.dp, 3.dp), if (style == SeriesStyle.DAYLIGHT) null else Marker.TRIANGLE, bar = bar)
+    }
     return when (style) {
         SeriesStyle.DAY -> Look(colors.chartDay)
         SeriesStyle.NIGHT -> Look(colors.chartNight, DASHED, Marker.SQUARE)
@@ -98,8 +105,8 @@ private fun look(style: SeriesStyle): Look {
 private fun DrawScope.dash(look: Look) =
     if (look.dash.isEmpty()) null else PathEffect.dashPathEffect(look.dash.map { it.toPx() }.toFloatArray())
 
-/** [ring] is a 2dp edge in another colour. A hollow marker is filled with [surface]. */
-private fun DrawScope.marker(shape: Marker, color: Color, at: Offset, across: Dp, ring: Color? = null, surface: Color? = null) {
+/** [ring] is an edge in another colour, [edge] wide. A hollow marker is filled with [surface]. */
+private fun DrawScope.marker(shape: Marker, color: Color, at: Offset, across: Dp, ring: Color? = null, surface: Color? = null, edge: Dp = 2.dp) {
     val half = across.toPx() / 2
     val path = Path().apply {
         val box = Rect(at.x - half, at.y - half, at.x + half, at.y + half)
@@ -122,27 +129,39 @@ private fun DrawScope.marker(shape: Marker, color: Color, at: Offset, across: Dp
         }
     }
     drawPath(path, if (surface != null && ring == null) surface else color)
-    val edge = ring ?: if (surface != null) color else return
-    drawPath(path, edge, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+    val edgeColor = ring ?: if (surface != null) color else return
+    drawPath(path, edgeColor, style = Stroke(edge.toPx(), join = StrokeJoin.Round))
 }
 
 /** A sample of a series, with its marker in the legend and without it on a tile. */
 @Composable
-fun SeriesSample(style: SeriesStyle, modifier: Modifier = Modifier, width: Dp = 26.dp, withMarker: Boolean = true) {
-    val look = look(style)
+fun SeriesSample(style: SeriesStyle, compared: Boolean = false, width: Dp = 26.dp, withMarker: Boolean = true) {
+    val look = look(style, compared)
     val surface = MaterialTheme.colorScheme.surface
-    Canvas(modifier.size(if (look.bar) 12.dp else width, 10.dp)) {
+    Canvas(Modifier.size(if (look.bar) 12.dp else width, 10.dp)) {
         if (look.bar) return@Canvas drawRect(look.color)
         drawLine(look.color, Offset(0f, center.y), Offset(size.width, center.y), look.width.toPx(), pathEffect = dash(look))
         if (withMarker && look.marker != null) marker(look.marker, look.color, center, 6.dp, surface = if (look.hollow) surface else null)
     }
 }
 
-/** A sample of the shortest or longest day's mark. */
+private val Mark.shape: Marker get() = if (highest) Marker.TRIANGLE else Marker.DIAMOND
+
+/** A large gap has a colour of its own. The other marks have their line's. */
 @Composable
-fun MarkSample(highest: Boolean) {
-    val color = WxTheme.colors.chartDaylight
-    Canvas(Modifier.size(12.dp)) { marker(if (highest) Marker.TRIANGLE else Marker.DIAMOND, color, center, 12.dp) }
+private fun markColor(mark: Mark): Color = if (mark.value != null) WxTheme.colors.chartGap else WxTheme.colors.chartDaylight
+
+@Composable
+fun MarkSample(mark: Mark) {
+    val color = markColor(mark)
+    Canvas(Modifier.size(12.dp)) { marker(mark.shape, color, center, 12.dp) }
+}
+
+/** The mark of a day with a large gap, on its button. */
+@Composable
+fun GapSample() {
+    val color = WxTheme.colors.chartGap
+    Canvas(Modifier.size(12.dp)) { marker(Marker.DIAMOND, color, center, 12.dp) }
 }
 
 /** Measures a text only when it is asked for: a year has 365 dates and names 7. */
@@ -158,6 +177,9 @@ private class Widths(private val texts: List<TextLayoutResult>) : AbstractList<F
 }
 
 private val PLOT_GAP = 12.dp
+
+/** Between two dates on the axis. */
+private val LABEL_GAP = 16.dp
 
 /** The height of each plot, by how many the chart has. */
 @Composable
@@ -255,7 +277,6 @@ private class ChartLayout(
     class Place(val plot: Plot, val label: TextLayoutResult?, val labelTop: Float, val top: Float, val ticks: List<TextLayoutResult>)
 
     val dates = chart.dates
-    val dateTexts = Texts(dates.map(Format::day)) { measurer.measure(it, axisStyle) }
     val textHeight = measurer.measure("Dec 28", axisStyle).size.height
     val places: List<Place>
     val height: Float
@@ -278,6 +299,10 @@ private class ChartLayout(
     /** The width of the axis labels, shared so the plots line up. */
     val left = (places.maxOf { place -> place.ticks.maxOfOrNull { it.size.width } ?: 0 }) + 8 * density
     val plotWidth = width - left
+    val dateTexts = dates.indices.map(chart::label).let { labels ->
+        fun texts(of: List<String>) = Texts(of) { measurer.measure(it, axisStyle) }
+        texts(labels).takeIf { endsFit(Widths(it), plotWidth, LABEL_GAP.value * density) } ?: texts(labels.map { it.removePrefix(WEEK_OF) })
+    }
 
     /** Room for a picked marker at either end. Bars have their own space instead. */
     private val inset = 7 * density
@@ -299,16 +324,18 @@ private class ChartLayout(
 @Composable
 private fun Drawing(layout: ChartLayout, picked: Int) {
     val chart = layout.chart
-    val looks = SeriesStyle.entries.associateWith { look(it) }
+    val looks = chart.series.associateWith { look(it.style, it.compared) }
+    val markColors = chart.marks.map { markColor(it) }
     val onSurface = MaterialTheme.colorScheme.onSurface
     val surface = MaterialTheme.colorScheme.surface
     val grid = WxTheme.colors.chartGrid
+    val zero = if (chart.zeroLine) WxTheme.colors.chartText else null
     Canvas(Modifier.fillMaxSize()) {
         layout.places.forEach { place ->
             place.label?.let { drawText(it, topLeft = Offset(0f, place.labelTop)) }
-            gridlines(layout, place, grid)
+            gridlines(layout, place, grid, zero)
         }
-        dateLabels(Widths(layout.dateTexts), layout::x, layout.plotWidth, 16.dp.toPx()).forEach {
+        dateLabels(Widths(layout.dateTexts), layout::x, layout.plotWidth, LABEL_GAP.toPx()).forEach {
             drawText(layout.dateTexts[it.index], topLeft = Offset(layout.left + it.left, layout.height - layout.textHeight))
         }
         fun guide() {
@@ -321,16 +348,19 @@ private fun Drawing(layout: ChartLayout, picked: Int) {
         layout.places.forEach { place ->
             // The first series is drawn last, on top.
             place.plot.series.asReversed().forEach { series ->
-                val look = looks.getValue(series.style)
+                val look = looks.getValue(series)
                 if (look.bar) bars(layout, place, series, look) else line(layout, place, series, look, picked, onSurface, surface)
             }
         }
-        chart.marks.forEach { mark ->
+        val points = chart.marks.map { mark ->
             val place = layout.places.first()
-            val series = place.plot.series.first()
-            val at = Offset(layout.left + layout.x(mark.index), y(layout, place, series.values[mark.index]!!))
-            val color = looks.getValue(series.style).color
-            marker(if (mark.highest) Marker.TRIANGLE else Marker.DIAMOND, color, at, 12.dp, if (mark.index == picked) onSurface else surface)
+            Offset(layout.left + layout.x(mark.index), y(layout, place, mark.value ?: place.plot.series.first().values[mark.index]!!))
+        }
+        chart.marks.forEachIndexed { i, mark ->
+            // Neighbours that would cover each other are smaller, but larger than the line's own markers.
+            val nearest = points.filterIndexed { j, _ -> j != i }.minOfOrNull { (it - points[i]).getDistance() } ?: Float.MAX_VALUE
+            val room = nearest.toDp().coerceIn(8.dp, 12.dp)
+            marker(mark.shape, markColors[i], points[i], room, if (mark.index == picked) onSurface else surface, edge = if (room < 12.dp) 1.dp else 2.dp)
         }
         // Over the bars, which would hide it.
         if (chart.bars) guide()
@@ -343,14 +373,15 @@ private fun y(layout: ChartLayout, place: ChartLayout.Place, value: Double): Flo
     return place.top + layout.plotHeight - ((value - low) / (high - low)).toFloat() * layout.plotHeight
 }
 
-private fun DrawScope.gridlines(layout: ChartLayout, place: ChartLayout.Place, color: Color) {
+private fun DrawScope.gridlines(layout: ChartLayout, place: ChartLayout.Place, color: Color, zero: Color?) {
     val ticks = place.plot.axis
     if (ticks.isEmpty()) return
     // With large text, only as many labels as fit under each other, from the bottom.
     val every = if (ticks.size < 2) 1 else ceil(layout.textHeight / (layout.plotHeight / (ticks.size - 1))).toInt().coerceAtLeast(1)
     ticks.forEachIndexed { i, tick ->
         val line = y(layout, place, tick.value)
-        drawLine(color, Offset(layout.left, line), Offset(size.width, line), 1.dp.toPx())
+        val strong = zero != null && tick.value == 0.0
+        drawLine(if (strong) zero else color, Offset(layout.left, line), Offset(size.width, line), (if (strong) 1.5.dp else 1.dp).toPx())
         val text = place.ticks[i]
         if (i % every == 0) drawText(text, topLeft = Offset(layout.left - 8.dp.toPx() - text.size.width, line - text.size.height / 2f))
     }
@@ -402,7 +433,7 @@ private fun DrawScope.line(layout: ChartLayout, place: ChartLayout.Place, series
         when {
             i == picked -> marker(shape, look.color, at, 12.dp, onSurface)
             sparse -> marker(shape, look.color, at, 8.dp, surface = fill)
-            alone(i) || look.marker != null && dates <= 45 -> marker(shape, look.color, at, 6.dp, surface = fill)
+            alone(i) || look.marker != null && (dates <= 45 || layout.chart.alwaysMarkers) -> marker(shape, look.color, at, 6.dp, surface = fill)
         }
     }
 }

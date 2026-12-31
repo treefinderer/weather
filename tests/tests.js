@@ -6431,18 +6431,20 @@
   async function androidParity() {
     const FIX = await (await fetch("fixtures/android-parity.json", { cache: "no-store" })).json();
     const rowOf = c => ({ id: c.id, name: c.name, admin1: c.admin1, country: c.country, lat: c.lat, lon: c.lon, timezone: c.timezone });
-    const cityOf = chain => FIX.cities.find(c => c.id === (ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id") || [])[1]);
+    // Phase 2 adds cities of its own, some with the same names, so phase 1's expected values stay as they were.
+    const everyCity = FIX.cities.concat(FIX.phase2.cities);
+    const cityOf = chain => everyCity.find(c => c.id === (ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id") || [])[1]);
     const text = (root, sel) => { const e = root.querySelector(sel); return e ? e.textContent : ""; };
     // Compares two lists item by item, so a failure names the first difference.
     const same = (name, actual, expected) => {
       const i = Array.from({ length: Math.max(actual.length, expected.length) }).findIndex((x, n) => JSON.stringify(actual[n]) !== JSON.stringify(expected[n]));
       ok(name, i < 0 && expected.length > 0, "item " + i + ": got " + JSON.stringify(actual[i]) + ", expected " + JSON.stringify(expected[i]));
     };
-    const load = async unit => {
+    const load = async (unit, followed = FIX.cities) => {
       clock.now = Date.parse(FIX.now);
       sb.replies["auth.getSession"] = { data: { session: { user: { id: "u1", email: "ann@example.com" } } }, error: null };
       sb.replies["profiles.select"] = { data: { unit }, error: null };
-      sb.replies["user_cities.select"] = { data: FIX.cities.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: rowOf(c) })), error: null };
+      sb.replies["user_cities.select"] = { data: followed.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: rowOf(c) })), error: null };
       sb.replies["latest_readings.select"] = { data: FIX.cities.flatMap(c => c.latest.map(r => Object.assign({ city_id: c.id }, r))), error: null };
       sb.replies["cities.select"] = chain => ({ data: rowOf(cityOf(chain)), error: null });
       // Like the server, only the asked dates are returned, so the period's own dates are checked too.
@@ -6503,7 +6505,7 @@
     const history = async (c, want) => {
       sb.calls = [];
       win.location.hash = "#history/" + c.id + "/" + want.period + "/" + want.source;
-      await wait(150);
+      await wait(20);
       const asked = sbCalls("readings.select").map(x => x.args[0])[0];
       const temp = liveCharts().find(x => x.canvas.id === "history-temp-chart");
       return {
@@ -6565,6 +6567,90 @@
       }
     }
     same("daylight hours at chosen latitudes", FIX.daylight.map(x => win.Wx.fmtDaylight(win.Wx.daylight(x.lat, x.date))), FIX.daylight.map(x => x.text));
+
+    // Phase 2 of spec 0029: custom ranges, averages, a second city and source agreement.
+    const P2 = FIX.phase2;
+    const nameOf = id => { const c = everyCity.find(x => x.id === id); return c.name + (c.admin1 ? " " + c.admin1 : ""); };
+    const open = async (cityId, period, source, other) => {
+      win.location.hash = "#history/" + cityId + "/" + period + "/" + source + (other ? "/" + other : "");
+      await wait(20);
+    };
+    const shown = id => !$(id).closest("[hidden]");
+    const part = (key, more) => { const { spoken, lines } = cardText(".none", key); return Object.assign({}, more, { spoken, lines }); };
+    // A chart without tooltip texts of its own.
+    const bare = id => {
+      const made = liveCharts().find(x => x.canvas.id === id);
+      return { spoken: made.canvas.getAttribute("aria-label"), lines: made.config.data.datasets.map(d => ({ label: d.label, values: d.data })) };
+    };
+    const averages = () => {
+      if (!shown("history-avg-card")) return { title: "", labels: [], spoken: "", lines: [] };
+      const labels = liveCharts().find(x => x.canvas.id === "history-avg-chart").config.data.labels;
+      return Object.assign({ title: $("history-avg-title").textContent, labels }, bare("history-avg-chart"));
+    };
+    const bySource = () => {
+      const tile = doc.querySelector("#history-stats > .stat-compare");
+      return { message: $("history-compare-msg").textContent, difference: [text(tile, ".stat-value"), text(tile, ".stat-caption")],
+        temperature: bare("history-temp-chart"), wind: part("wind"), humidity: part("humidity") };
+    };
+    const byUnit = () => ({
+      daylight: part("daylight", { message: $("history-daylight-summary").textContent }),
+      sunshine: part("sun", { compare: plain(text($("history-stats"), ".stat-sun-cmp")) }),
+      air: part("air"), uv_pollen: part("uvp"),
+      precip: part("precip", { compare: plain(text($("history-stats"), ".precip-compare")) })
+    });
+    // Every large day's button is pressed, and the table then says which page it turned to and which row it marked.
+    const agreement = () => {
+      const box = $("history-agree-days");
+      const buttons = shown("history-agree-days") ? [...box.querySelectorAll("button[data-date]")] : [];
+      const more = shown("history-agree-days") ? text(box, ".agree-more") : "", first = buttons.filter(b => !b.closest("[hidden]")).length;
+      return Object.assign({
+        tiles: [...$("history-agree-stats").children].map(li => [text(li, ".stat-label"), text(li, ".stat-value"), text(li, ".stat-caption")]),
+        message: shown("history-agree-empty") ? $("history-agree-empty").textContent : text(box, ".chart-empty"),
+        heading: text(box, "h4"), first, more,
+        days: buttons.map(b => { b.click(); return [b.dataset.date, b.textContent, $("history-page-info").textContent, doc.querySelector("tr.is-agree-target").dataset.date]; })
+      }, part("agree"));
+    };
+    const tryRange = async r => {
+      await open(r.city, "7d", "avg");
+      const period = $("history-period");
+      period.value = "custom";
+      period.dispatchEvent(new win.Event("change", { bubbles: true }));
+      $("history-from").value = r.from;
+      $("history-to").value = r.to;
+      $("history-controls").dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+      await wait(20);
+      return { message: $("history-range-msg").textContent, period: win.location.hash.split("/")[2] };
+    };
+    // Compares every part of an expected object, so a failure names the part.
+    const matches = (name, got, want) => same(name, Object.entries(got), Object.keys(got).map(k => [k, want[k]]));
+
+    for (const unit of ["C", "F"]) {
+      await load(unit, everyCity);
+      if (unit === "C") {
+        same("names of cities, some with twins", win.Wx.historyCities().map(c => c.name), P2.labels);
+        for (const r of P2.ranges) matches("range " + nameOf(r.city) + " " + r.from + " to " + r.to, await tryRange(r), r);
+      }
+      for (const want of P2.averages.filter(x => x.unit === unit)) {
+        await open(want.city, want.period, want.source);
+        matches(["averages", nameOf(want.city), want.period, want.source, "°" + unit].join(" "), averages(), want);
+      }
+      for (const pair of P2.compare) {
+        const id = [nameOf(pair.city), "with", nameOf(pair.other), pair.period, "°" + unit].join(" ");
+        for (const want of pair.by_source.filter(x => x.unit === unit)) {
+          await open(pair.city, pair.period, want.source, pair.other);
+          matches(id + " " + want.source, bySource(), want);
+          // The same for every source, so the fixture has these once for each unit.
+          matches(id + " " + want.source + " daily and air", byUnit(), pair.by_unit.find(x => x.unit === unit));
+        }
+      }
+      for (const want of P2.agreement.filter(x => x.unit === unit)) {
+        await open(want.city, want.period, "avg");
+        matches(["agreement", nameOf(want.city), want.period, "°" + unit].join(" "), agreement(), want);
+      }
+    }
+    const exact = win.Wx.sourceGaps(P2.cities[1].readings).filter(x => x.date === "2026-12-26").map(x => x.gap).join() + "|" +
+      P2.agreement[2].days.some(d => d[0] === "2026-12-26");
+    eq("a gap of exactly 3°C isn't a large one", exact, [7.1 - 4.1, 3].join() + "|false");
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],

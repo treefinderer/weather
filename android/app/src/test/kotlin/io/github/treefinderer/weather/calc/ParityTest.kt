@@ -75,7 +75,7 @@ class ParityTest {
                 val range = period.endingOn(todayIn(city.timezone, now))
                 assertEquals(where, LocalDate.parse(expected.string("from")), range.from)
                 assertEquals(where, LocalDate.parse(expected.string("to")), range.to)
-                check(where, expected, historyContent(row.input(period, source, unitOf(expected))))
+                check(where, expected, historyContent(row.input(range, source, unitOf(expected))))
                 checked++
             }
         }
@@ -113,7 +113,7 @@ class ParityTest {
         cities.forEach { row ->
             row.getValue("expected").jsonObject["weather"].objects().forEach { expected ->
                 val period = Period.entries.single { "${it.days}d" == expected.string("period") }
-                val shown = historyContent(row.input(period, SourceChoice.AVERAGE, unitOf(expected)))
+                val shown = historyContent(row.input(period.endingOn(todayIn(row.toCity()!!.timezone, now)), SourceChoice.AVERAGE, unitOf(expected)))
                 names.forEach { (name, id) ->
                     val where = "${row.text("name")} $period ${expected.string("unit")} $name"
                     val section = expected.getValue(name).jsonObject
@@ -131,6 +131,11 @@ class ParityTest {
     private fun check(where: String, expected: JsonObject, shown: Section) {
         assertEquals("$where tiles", expected["tiles"].orEmpty().map { tile -> tile.jsonArray.map { it.jsonPrimitive.content } }, tiles(shown))
         assertEquals("$where message", expected.string("message"), if (shown.id == SectionId.DAYLIGHT) shown.notes.single() else shown.message.orEmpty())
+        checkChart(where, expected, shown)
+    }
+
+    /** The spoken sentence and the lines. Comparing, the app has other plots than the website, so only then in any order. */
+    private fun checkChart(where: String, expected: JsonObject, shown: Section) {
         assertEquals("$where spoken", expected.string("spoken"), shown.chart?.summary.orEmpty())
 
         // The website leaves out a line without a value. The app does too for daily totals, and says a dash elsewhere (design brief 0029).
@@ -143,12 +148,14 @@ class ParityTest {
         val series = chart?.series.orEmpty().map { Triple(it.name, it.values, it.texts) }
         val marks = chart?.marks.orEmpty().map { mark ->
             val at = chart!!.dates.indices.map { it == mark.index }
-            Triple(mark.name, at.mapIndexed { i, on -> if (on) chart.series[0].values[i] else null }, at.map { if (it) mark.name else NONE })
+            Triple(mark.name, at.mapIndexed { i, on -> if (on) mark.value ?: chart.series[0].values[i] else null }, at.map { if (it) mark.name else NONE })
         }
         // Browser and phone calculate daylight within a billionth of an hour of each other, not to the last digit.
         fun List<Triple<String, List<Double?>, List<String?>>>.close() =
             if (shown.id != SectionId.DAYLIGHT) this else map { line -> line.copy(second = line.second.map { it?.let { hours -> Math.round(hours * 1e9) / 1e9 } }) }
-        assertEquals("$where lines", lines.close(), (series + marks).close())
+        val comparing = chart?.series.orEmpty().any { it.compared }
+        fun List<Triple<String, List<Double?>, List<String?>>>.ordered() = if (comparing) sortedBy { it.first } else this
+        assertEquals("$where lines", lines.close().ordered(), (series + marks).close().ordered())
     }
 
     /** The website's tiles, put together from a section's number, captions and facts. */
@@ -158,7 +165,7 @@ class ParityTest {
         val facts = shown.facts.map { listOf(it.label, it.value, it.note!!) }
         val short = shown.facts.map { listOf("${it.label} ${it.value}", it.note!!) }
         return when (shown.id) {
-            SectionId.DAYLIGHT, SectionId.TEMPERATURE -> emptyList()
+            SectionId.DAYLIGHT, SectionId.TEMPERATURE, SectionId.AVERAGES, SectionId.AGREEMENT -> emptyList()
             SectionId.AIR -> listOf(listOf("Air quality peak", key, if (shown.message != null) "Not recorded yet" else at))
             SectionId.UV_POLLEN -> if (shown.message != null) listOf(listOf("UV and pollen peak", key, "Not recorded yet")) else {
                 assertEquals("a line for each type", shown.facts.map { "${it.label} ${it.value}" }, shown.captions.drop(1))
@@ -171,6 +178,139 @@ class ParityTest {
                 listOf(listOf("${shown.captions.first().substringBefore(" · ")} $key", at)) + short
             }
         }
+    }
+
+    // --- Phase 2 ---
+
+    private val phase2 = fixture.getValue("phase2").jsonObject
+    private val everyCity = (cities + phase2["cities"].objects()).associateBy { it.toCity()!!.id }
+    private val cityList = everyCity.values.map { it.toCity()!! }
+
+    private fun JsonObject.city(key: String = "city") = everyCity.getValue(getValue(key).jsonPrimitive.content.toLong())
+    private fun JsonObject.texts(key: String) = getValue(key).jsonArray.map { it.jsonPrimitive.content }
+    private fun JsonObject.source() = SourceChoice.entries.single { (it.provider?.key ?: "avg") == string("source") }
+
+    /** "7d", "12m" or "2026-09-01..2026-12-29", for a city. */
+    private fun JsonObject.range(city: JsonObject): DateRange {
+        val text = string("period")
+        if (".." in text) return text.split("..").let { (from, to) -> DateRange(LocalDate.parse(from), LocalDate.parse(to)) }
+        return Period.entries.single { "${it.days}d" == text || it == Period.YEAR && text == "12m" }.endingOn(todayIn(city.toCity()!!.timezone, now))
+    }
+
+    @Test
+    fun `names of cities, some with twins`() {
+        assertEquals(phase2.texts("labels"), cityList.map { shortName(it, cityList) })
+    }
+
+    @Test
+    fun `custom ranges`() {
+        val ranges = phase2["ranges"].objects()
+        ranges.forEach { expected ->
+            fun date(key: String) = expected.string(key).ifEmpty { null }?.let(LocalDate::parse)
+            val shown = when (val check = checkRange(date("from"), date("to"), todayIn(expected.city().toCity()!!.timezone, now))) {
+                is RangeCheck.Problem -> check.message to "7d"
+                is RangeCheck.Valid -> "" to "${check.range.from}..${check.range.to}"
+            }
+            assertEquals("$expected", expected.string("message") to expected.string("period"), shown)
+        }
+        assertEquals("accepted, and each of the four messages", 5, ranges.map { it.string("message").substringBefore("(") }.distinct().size)
+    }
+
+    @Test
+    fun averages() {
+        val averages = phase2["averages"].objects()
+        averages.forEach { expected ->
+            val where = "${expected.string("period")} ${expected.string("source")} ${expected.string("unit")} averages"
+            val city = expected.city()
+            val shown = historyContent(city.input(expected.range(city), expected.source(), unitOf(expected))).averages
+            assertEquals(where, expected.string("title"), shown?.title.orEmpty())
+            val chart = shown?.chart
+            assertEquals("$where labels", expected.texts("labels"), chart?.dates.orEmpty().indices.map { chart!!.label(it) })
+            assertEquals("$where spoken", expected.string("spoken"), chart?.summary.orEmpty())
+            assertEquals("$where lines", expected["lines"].objects().map { it.string("label") to numbers(it["values"]) }, chart?.series.orEmpty().map { it.name to it.values })
+        }
+        assertEquals("three sources in both units, for none, weeks and months", 30, averages.size)
+    }
+
+    @Test
+    fun `a second city`() {
+        var checked = 0
+        phase2["compare"].objects().forEach { pair ->
+            val main = pair.city()
+            val other = pair.city("other")
+            val range = pair.range(main)
+            fun shown(source: SourceChoice, unit: TemperatureUnit): Pair<Comparison, HistoryContent> {
+                val comparison = comparison(main.toCity()!!, other.toCity()!!, cityList, now, Part.Ready(other.input(range, source, unit).rows))
+                return comparison to historyContent(main.input(range, source, unit).copy(comparison = comparison))
+            }
+            pair["by_source"].objects().forEach { expected ->
+                val where = "${main.text("name")} with ${other.text("name")} ${expected.string("source")} ${expected.string("unit")}"
+                val (comparison, content) = shown(expected.source(), unitOf(expected))
+                assertEquals("$where message", expected.string("message"), comparison.message.orEmpty())
+                assertEquals("$where difference", expected.texts("difference"), content.difference!!.let { listOf(it.value, it.caption) })
+                val temperature = expected.getValue("temperature").jsonObject
+                val chart = content.chart(SectionId.TEMPERATURE)
+                assertEquals("$where spoken", temperature.string("spoken"), chart.summary)
+                assertEquals("$where lines", temperature["lines"].objects().associate { it.string("label") to numbers(it["values"]) }, chart.series.associate { it.name to it.values })
+                checkChart("$where wind", expected.getValue("wind").jsonObject, content.section(SectionId.WIND))
+                checkChart("$where humidity", expected.getValue("humidity").jsonObject, content.section(SectionId.HUMIDITY))
+                checked++
+            }
+            pair["by_unit"].objects().forEach { expected ->
+                SourceChoice.entries.forEach { source ->
+                    val where = "${main.text("name")} with ${other.text("name")} $source ${expected.string("unit")}"
+                    val content = shown(source, unitOf(expected)).second
+                    mapOf(
+                        "daylight" to SectionId.DAYLIGHT, "sunshine" to SectionId.SUNSHINE, "air" to SectionId.AIR,
+                        "uv_pollen" to SectionId.UV_POLLEN, "precip" to SectionId.PRECIPITATION,
+                    ).forEach { (name, id) ->
+                        val part = expected.getValue(name).jsonObject
+                        val section = content.section(id)
+                        checkChart("$where $name", part, section)
+                        part.text("message")?.let { assertEquals("$where $name text", it, section.notes.single()) }
+                        if ("compare" in part) assertEquals("$where $name total", part.string("compare"), section.compared.orEmpty())
+                    }
+                    checked++
+                }
+            }
+        }
+        assertEquals("eight pairs, three sources and both units", 8 * 12, checked)
+    }
+
+    @Test
+    fun `source agreement`() {
+        val agreements = phase2["agreement"].objects()
+        agreements.forEach { expected ->
+            val city = expected.city()
+            val where = "${city.text("name")} ${expected.string("period")} ${expected.string("unit")} agreement"
+            SourceChoice.entries.forEach { source ->
+                val content = historyContent(city.input(expected.range(city), source, unitOf(expected)))
+                val shown = content.agreement!!
+                val section = shown.section
+                val tiles = if (section.message != null) emptyList() else {
+                    listOf(listOf("Average gap", section.key!!, shown.paired!!)) + section.facts.map { listOf(it.label, it.value, it.note!!) }
+                }
+                assertEquals("$where tiles", expected["tiles"].orEmpty().map { tile -> tile.jsonArray.map { it.jsonPrimitive.content } }, tiles)
+                assertEquals("$where message", expected.string("message"), section.message ?: shown.noDays.orEmpty())
+                assertEquals("$where heading", expected.string("heading"), shown.heading.orEmpty())
+                assertEquals("$where first days", expected.string("first").toInt(), shown.newest.size)
+                assertEquals("$where show all", expected.string("more"), shown.showAll.orEmpty())
+                val days = expected["days"].orEmpty().map { day -> day.jsonArray.map { it.jsonPrimitive.content } }
+                assertEquals("$where days", days, shown.days.map { day ->
+                    val page = content.pageOf(day.date)!!
+                    listOf("${day.date}", day.text, content.pageLabel(page), "${content.page(page).single { it.date == day.date }.date}")
+                })
+                assertEquals("$where spoken", expected.string("spoken"), section.chart?.summary.orEmpty())
+                // The website's third line is the marks.
+                val lines = expected["lines"].objects()
+                assertEquals("$where lines", lines.take(2).map { line ->
+                    Triple(line.string("label"), numbers(line["values"]), line.getValue("texts").jsonArray.map { if (it is JsonNull) NONE else it.jsonPrimitive.content })
+                }, section.chart?.series.orEmpty().map { Triple(it.name, it.values, it.texts) })
+                val marks = lines.drop(2).flatMap { line -> numbers(line["values"]).mapIndexedNotNull { i, v -> v?.let { Triple(line.string("label"), i, it) } } }
+                assertEquals("$where marks", marks, section.chart?.marks.orEmpty().map { Triple(it.name, it.index, it.value) })
+            }
+        }
+        assertEquals("both units for nine periods", 18, agreements.size)
     }
 
     @Test
@@ -218,9 +358,8 @@ class ParityTest {
     private fun JsonElement?.orEmpty(): JsonArray = this as? JsonArray ?: JsonArray(emptyList())
 
     /** A city's rows of a period, as the server would send them. */
-    private fun JsonObject.input(period: Period, source: SourceChoice, unit: TemperatureUnit): HistoryInput {
+    private fun JsonObject.input(range: DateRange, source: SourceChoice, unit: TemperatureUnit): HistoryInput {
         val city = toCity()!!
-        val range = period.endingOn(todayIn(city.timezone, now))
         fun <T> rows(key: String, map: (JsonObject) -> T?) =
             this[key].objects().filter { LocalDate.parse(it.string("local_date")) in range.from..range.to }.mapNotNull(map)
         val weather = Weather(
