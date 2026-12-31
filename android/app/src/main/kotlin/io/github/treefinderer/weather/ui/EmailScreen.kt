@@ -113,7 +113,7 @@ private fun ColumnScope.Settings(ui: EmailUi.Ready, actions: EmailActions, savin
     Choice("Send time", hourLabel(form.sendHour), (0..23).map { hour -> hourLabel(hour) to { edit { copy(sendHour = hour) } } }, enabled = open)
     Spacer(Modifier.height(12.dp))
     FieldButton("Timezone", zoneName(form.timezone), actions.onZone, enabled = open)
-    zoneHint(form.timezone, ui.unknownZone, ui.device, ui.phone)?.let {
+    zoneHint(form.timezone, ui.account.settings?.timezone, ui.device, ui.phone)?.let {
         Hint(it.text, Modifier.padding(top = 8.dp))
         if (it.offersDevice) TextAction("Use this device's timezone", actions.onDeviceZone, enabled = open)
     }

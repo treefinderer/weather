@@ -219,18 +219,19 @@ fun zoneList(selected: String, filter: String = "", known: List<String> = TimeZo
 fun zoneName(zone: String) = zone.replace('_', ' ')
 
 /**
- * The line under the timezone, if any, and whether to offer the phone's own instead. [unknown] is a stored one that can't be used,
- * [phone] the phone's own and [device] what the list calls it.
+ * The line under the timezone, if any, and whether to offer the phone's own instead. [stored] is the saved one, which this
+ * phone may not know, [phone] the phone's own and [device] what the list calls it.
  */
 data class ZoneHint(val text: String, val offersDevice: Boolean)
 
-fun zoneHint(selected: String, unknown: String?, device: String?, phone: String): ZoneHint? = when {
+fun zoneHint(selected: String, stored: String?, device: String?, phone: String): ZoneHint? = when {
     device == null -> when {
-        unknown != null -> ZoneHint(EmailText.neitherZone(unknown, phone), false)
-        selected == UTC -> ZoneHint(EmailText.unusableZone(phone), false)
-        else -> null
+        // Chosen by the user, or already saved.
+        selected != UTC || stored == UTC -> null
+        stored != null && !isZone(stored) -> ZoneHint(EmailText.neitherZone(stored, phone), false)
+        else -> ZoneHint(EmailText.unusableZone(phone), false)
     }
-    unknown != null -> ZoneHint(EmailText.unknownZone(unknown), selected != device)
+    selected == device && stored != null && !isZone(stored) -> ZoneHint(EmailText.unknownZone(stored), false)
     // The website can have saved the same zone by an older name.
     (offeredZone(selected) ?: selected) != device -> ZoneHint(EmailText.otherZone(device), true)
     else -> null

@@ -39,10 +39,12 @@ class ZoneTest {
         assertEquals(listOf("Europe/Oslo", "America/Los_Angeles", "UTC", null, null), listOf("Europe/Oslo", "US/Pacific", "GMT", "GMT+05:00", "Etc/GMT+5").map(::offeredZone))
         assertNull(zoneHint("Europe/Oslo", null, "Europe/Oslo", "Europe/Oslo"))
         assertNull("the same by another name", zoneHint("US/Pacific", null, "America/Los_Angeles", "US/Pacific"))
-        assertNull("one was chosen", zoneHint("Asia/Tokyo", null, null, "GMT+05:00"))
+        assertNull("one was chosen", zoneHint("Asia/Tokyo", "Mars/Base", null, "GMT+05:00"))
+        assertNull("UTC was saved", zoneHint("UTC", "UTC", null, "GMT+05:00"))
         assertEquals(ZoneHint("This device's timezone (GMT+05:00) can't be used here. Choose one from the list.", false), zoneHint("UTC", null, null, "GMT+05:00"))
         assertEquals(ZoneHint(EmailText.neitherZone("Mars/Base", "GMT+05:00"), false), zoneHint("UTC", "Mars/Base", null, "GMT+05:00"))
         assertEquals(ZoneHint("This isn't this device's timezone (America/New York).", true), zoneHint("Europe/Oslo", null, "America/New_York", "US/Eastern"))
+        assertEquals("another was chosen", ZoneHint(EmailText.otherZone("Europe/Oslo"), true), zoneHint("Asia/Tokyo", "Mars/Base", "Europe/Oslo", "Europe/Oslo"))
         assertEquals(ZoneHint(EmailText.unknownZone("Mars/Base"), false), zoneHint("Europe/Oslo", "Mars/Base", "Europe/Oslo", "Europe/Oslo"))
     }
 }

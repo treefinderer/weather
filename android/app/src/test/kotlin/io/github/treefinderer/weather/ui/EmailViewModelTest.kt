@@ -213,11 +213,11 @@ class EmailViewModelTest {
         val app = app()
         account.onEmail = { Loaded.Success(Samples.email.copy(settings = Samples.email.settings!!.copy(timezone = "Mars/Base"))) }
         val email = email(app)
-        assertEquals("Europe/Paris" to "Mars/Base", email.ready.form.timezone to email.ready.unknownZone)
+        assertEquals("Europe/Paris" to "Mars/Base", email.ready.form.timezone to email.ready.account.settings!!.timezone)
         account.onWrite = { WriteResult.Success(EmailText.SAVED) }
         email.save()
         advanceUntilIdle()
-        assertNull(email.ready.unknownZone)
+        assertEquals("Europe/Paris", email.ready.account.settings!!.timezone)
     }
 
     @Test

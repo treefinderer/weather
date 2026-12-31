@@ -91,7 +91,15 @@ class EmailChatAppTest {
     private fun SemanticsNodeInteraction.typed() = fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
     private fun key(code: Int) {
+        // The key doesn't wait for what the last tap changes.
+        compose.waitForIdle()
         instrumentation.sendKeyDownUpSync(code)
+        compose.waitForIdle()
+    }
+
+    /** The system's Back reaches the app a moment later, and the dialog comes in its own window. */
+    private fun waitForDialog() {
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
     }
 
@@ -161,6 +169,7 @@ class EmailChatAppTest {
         openEmail()
         row("Daily digest").performScrollTo().performClick()
         key(KeyEvent.KEYCODE_BACK)
+        waitForDialog()
         text(LEAVE).assertIsDisplayed()
         inDialog("Stay").assertIsFocused().performClick()
         text(LEAVE).assertDoesNotExist()
@@ -193,6 +202,8 @@ class EmailChatAppTest {
         row("Weekly digest").performScrollTo().assertIsOn()
         button("Timezone").performScrollTo().performClick()
         field("Search timezones").performTextInput("new york")
+        // On a turned phone the keyboard covers what was found.
+        field("Search timezones").performImeAction()
         compose.waitForIdle()
         button("America/New York").performClick()
         compose.waitForIdle()
@@ -249,6 +260,7 @@ class EmailChatAppTest {
         button("Email notifications").performScrollTo().performClick()
         row("Weekly digest").performScrollTo().assertIsOn()
         key(KeyEvent.KEYCODE_BACK)
+        waitForDialog()
         text(LEAVE).assertIsDisplayed()
     }
 
@@ -326,20 +338,20 @@ class EmailChatAppTest {
         field("Min (°C)").assertIsFocused()
         choose("City", "Lisbon")
         choose("Measure", "Wind")
-        field("Min (m/s)").performScrollTo().performTextInput("2,5")
-        field("Max (m/s)").performScrollTo().performTextInput("12")
+        field("Min (km/h)").performScrollTo().performTextInput("4,5")
+        field("Max (km/h)").performScrollTo().performTextInput("36")
         turn(landscape = true)
-        assertEquals("2,5" to "12", field("Min (m/s)").typed() to field("Max (m/s)").typed())
+        assertEquals("4,5" to "36", field("Min (km/h)").typed() to field("Max (km/h)").typed())
         turn(landscape = false)
-        field("Max (m/s)").performScrollTo().performImeAction()
+        field("Max (km/h)").performScrollTo().performImeAction()
         compose.waitForIdle()
         button("Adding…").assertExists()
-        val range = AlertRange(Samples.lisbon.id, "wind", "outside", "both", 2.5, 12.0)
+        val range = AlertRange(Samples.lisbon.id, "wind", "outside", "both", 1.25, 10.0)
         assertEquals(listOf<Change>(Change.AddAlert(range, setOf(1, 2))), account.writes)
         reply.complete(WriteResult.Success(EmailText.ADDED, AlertRule(3, range)))
         compose.waitForIdle()
         text(EmailText.ADDED).assertIsDisplayed()
-        assertEquals("" to "", field("Min (m/s)").typed() to field("Max (m/s)").typed())
+        assertEquals("" to "", field("Min (km/h)").typed() to field("Max (km/h)").typed())
         described("Back").performClick()
         compose.waitForIdle()
         compose.onAllNodes(hasContentDescription("Delete alert", substring = true)).assertCountEquals(3)
@@ -464,6 +476,9 @@ class EmailChatAppTest {
             val kept = Bundle().also { out -> instrumentation.callActivityOnSaveInstanceState(it, out) }
             listOf("Oslo</b>", "degrees", "A draft").forEach { said -> assertFalse(said, said in contents(kept)) }
         }
+        // The test has stopped this screen by asking for its state.
+        activity.recreate()
+        compose.waitForIdle()
         // Closing and opening it keeps the conversation, and asks for nothing.
         described("Back").performClick()
         more(ChatText.TITLE)
@@ -492,7 +507,8 @@ class EmailChatAppTest {
         question.performTextInput("Second")
         key(KeyEvent.KEYCODE_ENTER)
         described(ChatText.limit(null)).assertIsDisplayed()
-        question.assertIsNotEnabled()
+        // Switched off, it can't be told apart by what it can do.
+        compose.onNode(hasText(ChatText.FIELD)).assertIsNotEnabled()
         button("Send").assertIsNotEnabled()
         text("0 questions left today").assertExists()
         assertEquals(2, backend.assistant.asked.size)

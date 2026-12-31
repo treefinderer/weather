@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import io.github.treefinderer.weather.calc.EmailForm
 import io.github.treefinderer.weather.calc.EmailText
 import io.github.treefinderer.weather.calc.UTC
-import io.github.treefinderer.weather.calc.isZone
 import io.github.treefinderer.weather.calc.offeredZone
 import io.github.treefinderer.weather.calc.toSettings
 import io.github.treefinderer.weather.data.Change
@@ -37,8 +36,6 @@ sealed interface EmailUi {
         /** This phone's own time zone, and its name in the timezone list, or null when it has none there. */
         val phone: String,
         val device: String?,
-        /** A stored time zone that this phone doesn't know, until another is saved or the phone's own chosen. */
-        val unknownZone: String? = null,
         /** Under the cities, when Save sent nothing. New for every press. */
         val citiesError: Message? = null,
     ) : EmailUi {
@@ -91,7 +88,7 @@ class EmailViewModel(private val app: AppViewModel, private val zone: () -> Stri
         val unsaved = app.unsavedEmail.takeIf { it != account.settings }
         app.unsavedEmail = unsaved
         val form = unsaved?.let { EmailForm.of(it, account.cities, device ?: UTC) } ?: saved
-        return EmailUi.Ready(account, form, saved, own, device, account.settings?.timezone?.takeIf { unsaved == null && !isZone(it) })
+        return EmailUi.Ready(account, form, saved, own, device)
     }
 
     private fun EmailUi.Ready.with(change: Change.Email, alert: AlertRule?): EmailUi.Ready = when (change) {
@@ -108,7 +105,7 @@ class EmailViewModel(private val app: AppViewModel, private val zone: () -> Stri
     }
 
     fun useDeviceZone() {
-        if (!isLocked) _ui.update { if (it is EmailUi.Ready && it.device != null) it.copy(form = it.form.copy(timezone = it.device), unknownZone = null) else it }
+        if (!isLocked) _ui.update { if (it is EmailUi.Ready && it.device != null) it.copy(form = it.form.copy(timezone = it.device)) else it }
     }
 
     fun save() {
