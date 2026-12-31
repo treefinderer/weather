@@ -1084,7 +1084,7 @@
     ok("12 --font ends in a generic family", /,\s*(sans-serif|system-ui)\s*$/.test(font.trim()) && /system-ui|-apple-system|Segoe UI/.test(font), font);
     ok("12 reduced-motion rule removes animations and transitions", /prefers-reduced-motion:\s*reduce[\s\S]*?(animation|transition)[^;]*(none|0(\.\d+)?s|0\.01ms)/.test(css));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
     const local = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]+rel="stylesheet"[^>]*\shref)="([^"]+)"/g)].map(m => m[1]).filter(u => !/^https?:/.test(u));
     const vers = local.map(u => (u.match(/\?v=(\d{10})$/) || [])[1]);
     ok("12 every local script and stylesheet has the same ?v= cache-busting query", local.length >= 7 && vers.every(v => v && v === vers[0]), local.join(","));
@@ -1241,7 +1241,7 @@
       ok("12 --seg-track and --seg-hover in " + name, /--seg-track\s*:/.test(b) && /--seg-hover\s*:/.test(b));
     }
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
   }
 
   // History redesign (spec 0007, criteria 2-11; 1 is the suite itself, 12 dark-mode looks are manual)
@@ -1402,9 +1402,9 @@
 
     // 11. Focus
     // Spec 0009 deliberately adds the temperature canvas and the picture viewer's Older and Newer as the only chart-card stops,
-    // and spec 0028 the Which city was it? card's buttons (Play, the answers and Next).
+    // and spec 0028 the Which city was it? card's buttons (Play, the answers and Next), and spec 0030 Make a postcard.
     ok("11 tiles and chart cards are not focusable", [...doc.querySelectorAll("#history-stats, #history-stats li, .chart-card")].every(e => e.tabIndex < 0) &&
-      !doc.querySelector('#history-stats a, #history-stats button, .chart-card a, .chart-card:not(#history-guess-card) button:not(#history-pic-older):not(#history-pic-newer), ' +
+      !doc.querySelector('#history-stats a, #history-stats button, .chart-card a, .chart-card:not(#history-guess-card) button:not(#history-pic-older):not(#history-pic-newer):not(#history-postcard), ' +
         '.chart-card [tabindex]:not([tabindex="-1"]):not(#history-temp-chart)'));
     ok("11 radios are focusable inputs", [...doc.querySelectorAll("#history-source input")].every(r => r.tabIndex === 0 || r.tabIndex === -1) && !doc.querySelector("#history-source [tabindex]"));
 
@@ -1419,7 +1419,7 @@
     const undef = used.filter(n => !new RegExp(n + "\\s*:").test(block(":root {")));
     ok("12 every var() used is defined in :root", undef.length === 0, undef.join(","));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,notifications.js,chat.js,demo.js");
+    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
   }
 
   // City search autocomplete (spec 0008, criteria 1-12; dark-mode and motion looks are manual)
@@ -1619,7 +1619,7 @@
     // 12. No new scripts or external URLs
     const html = await (await fetch("../index.html", { cache: "no-store" })).text();
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].length;
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028)", scripts, 14);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028, postcard.js by 0030)", scripts, 15);
   }
 
   // Satellite pictures (spec 0009). The collector (checks 2 to 5) is covered by logic_test.ts (Deno, run by hand) and a live run.
@@ -1917,7 +1917,7 @@
     }
     ok("12 the new colours use tokens, not literals", !/\.(pic-|history-picture|is-pick)[^{]*\{[^}]*#[0-9a-f]{3,6}/i.test(css.replace(/--[\w-]+\s*:[^;]+;/g, "")));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
-    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028)", scripts.length, 14);
+    eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028, postcard.js by 0030)", scripts.length, 15);
     const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
     eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015; the sea temperature credit, spec 0022)", hosts.join(","),
       "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,github.com,marine.copernicus.eu,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
@@ -2204,7 +2204,7 @@
     }
     ok("6 no external image on Landing", [...doc.querySelectorAll("#screen-landing img")].every(i => /^assets\/([^/]+\.svg|shots\/[^/]+\.jpg)$/.test(i.getAttribute("src")) &&
       (i.getAttribute("srcset") || "").split(",").every(c => !c.trim() || /^assets\/shots\/[^/\s]+\.jpg \d+w$/.test(c.trim()))) && !/<img[^>]+src="https?:/.test(html) && !/srcset="[^"]*https?:/.test(html));
-    eq("6 script tag count unchanged (14: chat.js added by spec 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 14);
+    eq("6 script tag count unchanged (15: chat.js added by spec 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028, postcard.js by 0030)", [...html.matchAll(/<script\b[^>]*src=/g)].length, 15);
     ok("6 no script inside Landing", !doc.querySelector("#screen-landing script") && !/<script\b(?![^>]*src=)/.test(html));
 
     // 7. Phone width: no sideways scroll, image above text, signed out and in
@@ -5056,7 +5056,7 @@
     };
     await open("#history/7/7d/avg", { rows: { 7: [om("2026-10-27"), met("2026-10-27", { temperature_c: 2 })] } });
     let n = neighbours();
-    ok("12 before the card: a picture button or the temperature chart", !!n.before && ["history-pic-newer", "history-pic-older", "history-temp-chart"].includes(n.before.id), n.before && n.before.outerHTML);
+    ok("12 before the card: a picture button or the temperature chart", !!n.before && ["history-postcard", "history-pic-newer", "history-pic-older", "history-temp-chart"].includes(n.before.id), n.before && n.before.outerHTML);
     ok("12 the card starts at the checked radio", !!n.first && n.first.value === "run" && n.first.checked);
     ok("12 after How we count: the first large-gap day", !!n.after && n.after === doc.querySelector("#history-agree-days button"), n.after && n.after.outerHTML);
     await open("#history/7/7d/avg", { rows: { 7: W } });
@@ -6428,6 +6428,304 @@
   // Android parity (specs 0013 and 0029). tests/fixtures/android-parity.json is also read by the app's unit tests, so it isn't inline.
   // Feeds its readings to the real page and compares what the page shows with its expected values, which were taken from
   // the website. When the website's rules change on purpose, update the fixture; the app's tests then fail until it follows.
+  // Postcard from a past day (spec 0030).
+  async function postcard() {
+    const U = { id: "u1", email: "ann@example.com" };
+    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const PARIS = { id: 5, name: "Paris", admin1: "Île-de-France", country: "France", lat: 48.85, lon: 2.35, timezone: "Europe/Paris" };
+    const hr = (slot, d, t, code) => ({ source: "open-meteo", slot, local_date: d, temperature_c: t, feels_like_c: null, humidity_pct: 60,
+      wind_speed_ms: 5, precipitation_mm: 0, weather_code: code });
+    const pic = (date, slot) => ({ city_id: 5, local_date: date, slot, layer: "VIIRS_NOAA20_CorrectedReflectance_TrueColor",
+      bbox: [47.5025, 0.304, 50.1975, 4.396], storage_path: "5/" + date + "/" + slot + ".jpg" });
+    clock.now = Date.UTC(2026, 9, 27, 12);
+    sb.replies["auth.getSession"] = { data: { session: { user: U } }, error: null };
+    sb.replies["user_cities.select"] = { data: [{ city_id: 5, added_at: "2026-10-01T00:00:00Z", cities: PARIS }], error: null };
+    sb.replies["cities.select"] = { data: PARIS, error: null };
+    sb.replies["readings.select"] = pages([hr("day", "2026-10-26", 18, 2), hr("night", "2026-10-26", 9, 0), hr("day", "2026-10-25", 15, 3)]);
+    sb.replies["city_pictures.select"] = { data: [pic("2026-10-26", "day")], error: null };
+    sb.replies["storage.createSignedUrls"] = paths => ({ data: paths.map(p => ({ path: p, signedUrl: PIXEL + "#" + p, error: null })), error: null });
+    await loadPage(1280);
+    win.location.hash = "#history/5/7d/open-meteo"; await wait(150);
+    const txt = id => $(id).textContent;
+    const btn = $("history-postcard"), dlg = $("postcard-dialog");
+    ok("button sits after Newer and is enabled with a selected day", btn.compareDocumentPosition($("history-pic-newer")) & 2 && !btn.disabled);
+    const data = win.Wx.historyPostcard();
+    ok("hook returns the selected day with its picture URL", !!data && data.date === "2026-10-26" && data.slot === "day" && !!data.picture && data.picture.url.startsWith(PIXEL));
+    const ls = win.Wx.postcard.lines(Object.assign({}, data, { drawn: true }), "C");
+    eq("lines: place and date", ls.slice(0, 2).join(" | "), "Paris, Île-de-France, France | Monday, Oct 26, 2026");
+    eq("lines: Day row", ls[2], "Day (12pm) · 18°C · " + win.Wx.condition(2) + " · Wind 18 km/h");
+    ok("lines: credits", ls.includes("Weather: Open-Meteo") && ls.includes("Imagery: NASA GIBS / EOSDIS"));
+    eq("lines: missing Night temperature", win.Wx.postcard.lines(Object.assign({}, data, { night: null }), "F")[3], "Night (12am) · –");
+    eq("file name drops accents", win.Wx.postcard.fileName({ city: { name: "São Paulo" }, date: "2025-12-03" }), "postcard-sao-paulo-2025-12-03.png");
+    btn.click();
+    ok("dialog opens with focus on the line field", dlg.open && doc.activeElement === $("postcard-line") && btn.disabled);
+    await wait(3500);
+    ok("picture drawn: no note, credit in the label", txt("postcard-note") === "" && $("postcard-canvas").getAttribute("aria-label").includes("Imagery: NASA GIBS / EOSDIS"));
+    type($("postcard-line"), "Our first walk by the fjord");
+    eq("counter follows the line", txt("postcard-count"), "27 / 80");
+    ok("no sideways scroll with the dialog open", doc.documentElement.scrollWidth <= doc.documentElement.clientWidth);
+    dlg.dispatchEvent(new win.Event("cancel"));
+    ok("cancel closes, clears the line and returns focus", !dlg.open && $("postcard-line").value === "" && doc.activeElement === btn);
+    // A row without a picture gives the fallback card.
+    $("history-table").querySelector('tbody tr[data-date="2026-10-25"] td[data-slot="day"]').click();
+    btn.click(); await wait(3500);
+    eq("no picture: fallback note", txt("postcard-note"), "No satellite picture for this day, so the postcard has none.");
+    ok("no picture: no NASA credit", !$("postcard-canvas").getAttribute("aria-label").includes("NASA"));
+    dlg.close(); await wait(200);
+    ok("close() from elsewhere also returns focus and re-enables the button", !dlg.open && doc.activeElement === btn && !btn.disabled, [dlg.open, doc.activeElement && doc.activeElement.id, btn.disabled].join());
+    btn.click(); await wait(100);
+    win.location.hash = ""; await wait(150);
+    ok("leaving History closes the dialog", !dlg.open);
+    eq("the 80-unit cut keeps emoji whole", win.Wx.postcard.lines(Object.assign({}, data, { line: "a" + "🌊".repeat(90) }), "C")[4], "a" + "🌊".repeat(39));
+
+    // --- Acceptance criteria (QA) ---
+    const SHOT = "assets/shots/feature-satellite-640.jpg";
+    const NONE_NOTE = "No satellite picture for this day, so the postcard has none.";
+    const FAILED_NOTE = "The satellite picture couldn't be added.";
+    const NASA = "Imagery: NASA GIBS / EOSDIS";
+    const met = (slot, d, t) => Object.assign(hr(slot, d, t, 0), { source: "met-norway" });
+    const ROWS = [hr("day", "2025-12-03", 14, 2), met("day", "2025-12-03", 18), hr("night", "2025-12-03", 6, 0), met("night", "2025-12-03", 8),
+      hr("day", "2025-12-02", 11, 3), hr("night", "2025-12-02", 4, 3), hr("day", "2025-11-30", 9, 3)];
+    let spy;
+    const until = async f => { for (let i = 0; i < 100 && !f(); i++) await wait(100); };
+    const drawnCard = () => until(() => !$("postcard-download").disabled);
+    const label = () => $("postcard-canvas").getAttribute("aria-label");
+    const pictureDraws = () => spy.draws.filter(src => src && !src.includes("pic-marker")).length;
+    const stubNav = (name, value) => Object.defineProperty(win.navigator, name, { configurable: true, writable: true, value });
+    // Spies on the fresh page: drawImage sources, toBlob types, download clicks (not followed) and revoked URLs.
+    const install = () => {
+      spy = { draws: [], blobs: [], downloads: [], revoked: [] };
+      const C = win.CanvasRenderingContext2D.prototype, draw = C.drawImage, toBlob = win.HTMLCanvasElement.prototype.toBlob;
+      C.drawImage = function (img) { spy.draws.push(img.src); return draw.apply(this, arguments); };
+      win.HTMLCanvasElement.prototype.toBlob = function (cb, t) { spy.blobs.push(t); return toBlob.call(this, cb, t); };
+      win.HTMLAnchorElement.prototype.click = function () { spy.downloads.push({ name: this.download, href: this.href }); };
+      const revoke = win.URL.revokeObjectURL;
+      win.URL.revokeObjectURL = u => { spy.revoked.push(u); revoke.call(win.URL, u); };
+    };
+    const openHistory = async (o) => {
+      o = o || {};
+      clock.now = Date.UTC(2025, 11, 4, 12);
+      sb.replies["readings.select"] = pages(ROWS);
+      sb.replies["city_pictures.select"] = { data: [pic("2025-12-03", "day"), pic("2025-12-03", "night"), pic("2025-12-01", "day"), pic("2025-11-30", "day")], error: null };
+      sb.replies["storage.createSignedUrls"] = paths => ({ data: paths.map(p => ({ path: p, signedUrl: SHOT, error: null })), error: null });
+      await loadPage(o.width || 1280);
+      install();
+      win.location.hash = "#history/5/7d/" + (o.source || "open-meteo"); await wait(200);
+    };
+    const cell = (date, slot) => $("history-table").querySelector('tbody tr[data-date="' + date + '"] td[data-slot="' + slot + '"]');
+    const openCard = async () => { $("history-postcard").click(); await drawnCard(); };
+    const closeCard = async () => { $("postcard-dialog").close(); await wait(50); };
+
+    // 1. One local script, no request beyond the picture
+    const html = await (await fetch("../index.html", { cache: "no-store" })).text();
+    const tags = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
+    const at = tags.findIndex(t => t.startsWith("postcard.js?v="));
+    ok("1 one postcard.js tag, after guess.js, same cache-buster", at > 0 && tags.filter(t => t.startsWith("postcard.js")).length === 1 &&
+      tags[at - 1] === "guess.js?" + tags[at].split("?")[1], tags.join());
+    const code = (await (await fetch("../postcard.js", { cache: "no-store" })).text()).split("\n").filter(l => !/^\s*\/\//.test(l)).join("\n");
+    ok("1 postcard.js has no request, Supabase, storage or external URL", !/fetch\(|XMLHttpRequest|sendBeacon|supabase|localStorage|sessionStorage|https?:\/\/|innerHTML/i.test(code));
+
+    // 2 and 6. Night cells of Dec 3, picture drawn
+    await openHistory();
+    cell("2025-12-03", "night").click(); await wait(50);
+    const reqs = mock.requests.length, calls = sb.calls.length;
+    await openCard();
+    ok("2 label has the date with weekday and year", label().includes("Wednesday, Dec 3, 2025"), label());
+    eq("2 the Night selection is what opens", win.Wx.historyPostcard().slot, "night");
+    ok("6 the picture is drawn", pictureDraws() > 0 && spy.draws.some(src => src.endsWith(SHOT)), spy.draws.join());
+    ok("6 NASA credit and empty note", label().includes(NASA) && $("postcard-note").textContent === "", $("postcard-note").textContent);
+    eq("6 canvas size", $("postcard-canvas").getAttribute("width") + "x" + $("postcard-canvas").getAttribute("height"), "1200x1600");
+    ok("1 making a postcard adds no fetch or Supabase call", mock.requests.length === reqs && sb.calls.length === calls, (mock.requests.length - reqs) + " fetch, " + (sb.calls.length - calls) + " Supabase");
+    $("postcard-line").blur(); $("history-postcard").click(); await wait(100);
+    ok("2 a second press does nothing while open", $("history-postcard").disabled && $("postcard-download").disabled === false && doc.activeElement !== $("postcard-line"));
+
+    // 3. Card text
+    const d3 = win.Wx.historyPostcard();
+    const row = (l, t, c) => l + " · " + [win.Wx.fmt.temp(t), win.Wx.condition(c), "Wind " + win.Wx.fmt.wind(5)].join(" · ");
+    eq("3 card text under Open-Meteo in °C", win.Wx.postcard.lines(d3, "C").join("|"), ["Paris, Île-de-France, France", "Wednesday, Dec 3, 2025",
+      row("Day (12pm)", 14, 2), row("Night (12am)", 6, 0), "Weather Insights", "Weather: Open-Meteo"].join("|"));
+    const f = win.Wx.postcard.lines(d3, "F");
+    ok("4 °F and mph", f[2].startsWith("Day (12pm) · 57°F") && f[2].endsWith("mph") && f[3].includes("°F") && f[3].endsWith("mph"), f[2] + " / " + f[3]);
+    eq("4 formatting in °F leaves the page's unit alone", win.Wx.unit, "C");
+
+    // 8. Your line
+    const writes = [];
+    const setItem = win.Storage.prototype.setItem;
+    win.Storage.prototype.setItem = function (k, v) { writes.push(k + "=" + v); return setItem.call(this, k, v); };
+    const hash = win.location.hash, TEXT = "Our first walk by the fjord";
+    eq("8 input is limited to 80", $("postcard-line").getAttribute("maxlength"), "80");
+    type($("postcard-line"), TEXT); await wait(400);
+    ok("8 the redrawn card has the line, with no new picture load", label().includes(TEXT) && label().includes(NASA) && $("postcard-count").textContent === "27 / 80", label());
+    type($("postcard-line"), "x".repeat(85));
+    ok("8 85 pasted characters keep 80", $("postcard-line").value.length === 80 && $("postcard-count").textContent === "80 / 80", $("postcard-line").value.length);
+    eq("8 control characters are removed and the line trimmed", win.Wx.postcard.lines(Object.assign({}, d3, { line: "  a\n\tb\u0007 " }), "C")[4], "a b");
+    type($("postcard-line"), TEXT); await wait(400);
+    const sent = JSON.stringify([writes, mock.requests, sb.calls, Object.keys(win.sessionStorage).map(k => win.sessionStorage.getItem(k)), win.location.href]);
+    ok("8 the line is not stored, sent or put in the URL", !sent.includes("fjord") && win.location.hash === hash);
+    win.Storage.prototype.setItem = setItem;
+
+    // 9. Download
+    spy.blobs.length = 0;
+    $("postcard-download").click(); await until(() => spy.downloads.length); await wait(1200);
+    ok("9 toBlob is asked for a PNG", spy.blobs.length > 0 && spy.blobs.every(t => t === "image/png"), spy.blobs.join());
+    eq("9 downloaded file name", spy.downloads[0] && spy.downloads[0].name, "postcard-paris-2025-12-03.png");
+    ok("9 object URL is revoked", !!spy.downloads[0] && spy.revoked.includes(spy.downloads[0].href));
+    eq("9 Oslo file name", win.Wx.postcard.fileName({ city: { name: "Oslo" }, date: "2025-12-03" }), "postcard-oslo-2025-12-03.png");
+    eq("9 an empty name becomes city", win.Wx.postcard.fileName({ city: { name: "!!!" }, date: "2025-12-03" }), "postcard-city-2025-12-03.png");
+
+    // 11. Keyboard: DOM order, and close() with the line cleared
+    const dlgEl = $("postcard-dialog");
+    eq("11 dialog Tab order", [...dlgEl.querySelectorAll("input, button, a[href], [tabindex]")].map(e => e.id).join(), "postcard-line,postcard-download,postcard-share,postcard-close");
+    ok("11 button follows Newer, and no positive tabindex", !!($("history-pic-newer").compareDocumentPosition($("history-postcard")) & 4) &&
+      ![...doc.querySelectorAll("#history-pic-card [tabindex], #postcard-dialog [tabindex]")].some(e => e.tabIndex > 0));
+    await closeCard();
+    ok("11 close() returns focus and clears the line", !dlgEl.open && doc.activeElement === $("history-postcard") && $("postcard-line").value === "");
+    await openCard();
+    ok("8 reopening starts with an empty line", $("postcard-line").value === "" && $("postcard-count").textContent === "0 / 80" && !label().includes("fjord"));
+    $("postcard-close").click(); await wait(50);
+    ok("11 the Close button closes and returns focus", !dlgEl.open && doc.activeElement === $("history-postcard"));
+
+    // 2 and 5. A date without a picture, a missing Night, and a picture without readings
+    cell("2025-12-02", "day").click(); await openCard();
+    eq("2 readings without a picture row: note", $("postcard-note").textContent, NONE_NOTE);
+    ok("2 readings without a picture row: no NASA credit", !label().includes("NASA"));
+    await closeCard();
+    cell("2025-11-30", "day").click(); await openCard();
+    ok("5 a null Night temperature shows a dash and the card is made", label().includes("Night (12am) · –") && label().includes(NASA), label());
+    await closeCard();
+    cell("2025-12-01", "day").click(); await wait(50);
+    await openCard();
+    ok("5 a picture without readings gives two dash lines", label().includes("Day (12pm) · –. Night (12am) · –") && label().includes("Monday, Dec 1, 2025"), label());
+    await closeCard();
+
+    // 4. Average
+    await openHistory({ source: "avg" });
+    cell("2025-12-03", "day").click(); await openCard();
+    ok("4 Average: Day is the mean of both sources and the credit names both", label().includes("Day (12pm) · " + win.Wx.fmt.temp(16)) &&
+      label().includes("Weather: Open-Meteo and MET Norway"), label());
+
+    // 2. No selection
+    await closeCard();
+    win.Wx.historyPostcard = () => null;
+    doc.dispatchEvent(new win.Event("wx-history-render"));
+    ok("2 with no selection the button is disabled", $("history-postcard").disabled);
+
+    // 7. Fallback cards
+    const fallback = async (name, picture, note, setup) => {
+      await openHistory();
+      const base = win.Wx.historyPostcard();
+      if (picture !== undefined) win.Wx.historyPostcard = () => Object.assign({}, base, { picture });
+      if (setup) setup();
+      const t = win.performance.now();
+      await openCard();
+      const took = win.performance.now() - t;
+      eq("7 " + name + ": note", $("postcard-note").textContent, note);
+      ok("7 " + name + ": 1200 × 1600 card, no NASA credit, well before the timeout", !label().includes("NASA") && label().includes("Weather: Open-Meteo") &&
+        $("postcard-canvas").width === 1200 && $("postcard-canvas").height === 1600 && took < 8000, Math.round(took) + " ms");
+      $("postcard-download").click(); await until(() => spy.downloads.length);
+      ok("7 " + name + ": Download works", spy.downloads.length === 1);
+    };
+    await fallback("picture null", null, NONE_NOTE);
+    await fallback("no signed URL", { url: null, row: {} }, FAILED_NOTE);
+    await fallback("image fails", { url: "assets/shots/missing.jpg", row: {} }, FAILED_NOTE);
+    eq("7 image fails: no picture drawn", pictureDraws(), 0);
+    await fallback("tainted canvas", undefined, FAILED_NOTE, () => {
+      win.CanvasRenderingContext2D.prototype.getImageData = () => { throw new win.DOMException("tainted", "SecurityError"); };
+    });
+
+    // 10. Share
+    let shared = [], rejection = null, can = true, held = null;
+    const stubShare = () => {
+      stubNav("canShare", d => can && !!d.files.length);
+      stubNav("share", d => { shared.push(d); return rejection ? Promise.reject(rejection) : Promise.resolve(); });
+    };
+    await openHistory();
+    stubShare();
+    const realToBlob = win.HTMLCanvasElement.prototype.toBlob;
+    win.HTMLCanvasElement.prototype.toBlob = function (cb) { held = () => realToBlob.call(this, cb, "image/png"); };
+    await openCard();
+    ok("10 Share is hidden before the first PNG exists", !!held && $("postcard-share").hidden);
+    win.HTMLCanvasElement.prototype.toBlob = realToBlob;
+    held(); await until(() => !$("postcard-share").hidden);
+    ok("10 Share shows once the PNG exists", !$("postcard-share").hidden);
+    $("postcard-share").click(); await wait(200);
+    const s = shared[0] || {};
+    ok("10 one share call with one PNG file of the right name", shared.length === 1 && s.files.length === 1 && s.files[0].type === "image/png" &&
+      s.files[0].name === "postcard-paris-2025-12-03.png" && s.files[0].size > 0, shared.length);
+    eq("10 share data is files and title only", Object.keys(s).sort().join() + " / " + s.title, "files,title / Paris, Wednesday, Dec 3, 2025");
+    rejection = new win.DOMException("cancelled", "AbortError");
+    $("postcard-share").click(); await wait(200);
+    eq("10 AbortError shows nothing", $("postcard-note").textContent, "");
+    rejection = new win.Error("nope");
+    $("postcard-share").click(); await wait(200);
+    eq("10 another rejection shows the message", $("postcard-note").textContent, "Couldn't share. Use Download instead.");
+    await closeCard();
+    can = false;
+    await openCard(); await wait(300);
+    ok("10 canShare false: Share stays hidden", $("postcard-share").hidden);
+    await closeCard();
+    stubNav("canShare", undefined);
+    await openCard(); await wait(300);
+    ok("10 without canShare Share stays hidden", $("postcard-share").hidden);
+
+    // 12. 400px, short viewport, dark mode, no Chart.js
+    chart.loaded = false;
+    await openHistory({ width: 400 });
+    const frame = $stage.querySelector("iframe");
+    frame.style.height = "640px";
+    stubShare(); can = true; rejection = null;
+    doc.documentElement.dataset.theme = "dark";
+    await openCard(); await until(() => !$("postcard-share").hidden); await wait(300);
+    const dlg4 = $("postcard-dialog"), de = doc.documentElement;
+    ok("12 a postcard is made with window.Chart undefined", !win.Chart && label().includes(NASA));
+    ok("12 no sideways scroll at 400px", de.scrollWidth <= win.innerWidth, de.scrollWidth + " > " + win.innerWidth);
+    ok("12 dialog fits the width less 32px", dlg4.offsetWidth <= win.innerWidth - 32, dlg4.offsetWidth);
+    ok("12 dialog fits the viewport height", dlg4.offsetHeight <= win.innerHeight, dlg4.offsetHeight + " > " + win.innerHeight);
+    dlg4.scrollTop = 10000;
+    ok("12 the content scrolls inside the dialog", dlg4.scrollHeight > dlg4.clientHeight && dlg4.scrollTop > 0 && dlg4.scrollWidth <= dlg4.clientWidth, dlg4.scrollHeight + " / " + dlg4.clientHeight);
+    ok("12 preview is no wider than the dialog", $("postcard-canvas").offsetWidth <= dlg4.clientWidth);
+    const heights = ["postcard-download", "postcard-share", "postcard-close"].map(id => $(id).offsetHeight);
+    ok("12 buttons are at least 44px tall", heights.every(h => h >= 44), heights.join());
+    const probe = doc.body.appendChild(doc.createElement("div"));
+    probe.style.cssText = "color: var(--text); background-color: var(--surface)";
+    const cs = win.getComputedStyle(dlg4), ps = win.getComputedStyle(probe);
+    ok("12 dark: dialog uses the dark surface and text", cs.backgroundColor === ps.backgroundColor && cs.color === ps.color && ps.backgroundColor === "rgb(28, 28, 30)", cs.backgroundColor + " " + cs.color);
+    eq("12 dark: the card's paper is the dark token", [...$("postcard-canvas").getContext("2d").getImageData(5, 5, 1, 1).data].join(), "30,29,27,255");
+    const css = await (await fetch("../style.css", { cache: "no-store" })).text();
+    ok("12 postcard tokens on :root and both dark blocks", ["paper", "ink", "muted"].every(n => (css.match(new RegExp("--postcard-" + n + ":", "g")) || []).length === 3) &&
+      /@media \(prefers-color-scheme: dark\)[\s\S]*?--postcard-paper:[\s\S]*?:root\[data-theme="dark"\][\s\S]*?--postcard-paper:/.test(css));
+    probe.remove();
+    chart.loaded = true;
+
+    // 11 and 4. Demo mode: a postcard with no Supabase call, then again in °F
+    const DEMO = "https://mock.supabase.co/functions/v1/demo";
+    const URL_ = "https://mock.supabase.co/storage/v1/object/sign/p.jpg?token=t";
+    const reading = (slot, t) => hr(slot, "2026-12-06", t, 3);
+    mock.fetch[DEMO] = u => u.includes("?") ? { readings: [reading("day", 10), reading("night", 4)],
+      pictures: [{ local_date: "2026-12-06", slot: "day", layer: "VIIRS_SNPP_CorrectedReflectance_TrueColor", bbox: [59, 10, 61, 12], url: URL_ }] }
+      : { cities: [{ id: 11, name: "Oslo", admin1: "Oslo", country: "Norway", lat: 59.9, lon: 10.7, timezone: "Europe/Oslo", readings: [reading("day", 10)] }] };
+    clock.now = Date.UTC(2026, 11, 7, 12);
+    sb.replies["auth.getSession"] = { data: { session: null }, error: null };
+    await loadPage(1280);
+    install();
+    $("demo-open").click(); await wait(200);
+    win.location.hash = "#history/11/7d/open-meteo"; await wait(300);
+    const before = sb.calls.length, asked = mock.requests.length;
+    await openCard();
+    eq("11 demo: the card uses the demo's signed URL", win.Wx.historyPostcard().picture.url, URL_);
+    ok("11 demo: postcard made with no Supabase call or fetch", label().includes("Oslo, Oslo, Norway") && label().includes("10°C") &&
+      sb.calls.length === before && mock.requests.length === asked, (sb.calls.length - before) + " / " + label());
+    $("postcard-dialog").dispatchEvent(new win.Event("cancel"));
+    await wait(50);
+    ok("11 demo: cancel closes and returns focus", !$("postcard-dialog").open && doc.activeElement === $("history-postcard"));
+    const radio = doc.querySelector('input[name="demo-unit"][value="F"]');
+    radio.checked = true; radio.dispatchEvent(new win.Event("change", { bubbles: true })); await wait(150);
+    await openCard();
+    ok("4 reopening after a unit change shows °F and mph", label().includes("50°F") && label().includes("mph"), label());
+    await closeCard();
+    clearStore();
+  }
+
   async function androidParity() {
     const FIX = await (await fetch("fixtures/android-parity.json", { cache: "no-store" })).json();
     const rowOf = c => ({ id: c.id, name: c.name, admin1: c.admin1, country: c.country, lat: c.lat, lon: c.lon, timezone: c.timezone });
@@ -6902,7 +7200,7 @@
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity], ["Android parity (0013)", androidParity]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity], ["Postcard (0030)", postcard], ["Android parity (0013)", androidParity]];
 
   async function run() {
     const saved = {};

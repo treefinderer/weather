@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-31
+
+- Android app, stage 4: search for, add and remove cities, change °C/°F, create an account, ask for a password reset email and change your password in the app. The app now changes the same account as the website; each change is sent once, and after a lost connection the app checks before you try again. Reset and confirmation links still open the website. The website is unchanged. ([spec 0029, phase 4](docs/specs/0029-android-parity.md))
+- Android app, stage 3: "Week in a story", "Good days" for a hobby, and the "Which city was it?" game in History, with the same results as the website. The chosen hobby and best score are kept on the phone. The website is unchanged. ([spec 0029, phase 3](docs/specs/0029-android-parity.md))
+- Postcard from a past day: in History, "Make a postcard" in the Satellite pictures card turns the selected day into a 1200×1600 PNG postcard with that day's NASA satellite picture, the city and date, Day and Night temperature, sky words and wind (following the Source and °C/°F switches), and an optional short line you type that is never saved. Download it, or share it where the browser can share files. Days without a usable picture get a card without it. Picture CORS on the live site not yet verified. ([spec 0030](docs/specs/0030-postcard-from-a-past-day.md), [#15](https://github.com/treefinderer/weather/issues/15))
+
+## 2026-12-30
+
+- Android app, stage 2: a custom date range, comparing two cities with a Difference tile, weekly and monthly averages, and source agreement with buttons that open a day in the table. The website is unchanged. ([spec 0029, phase 2](docs/specs/0029-android-parity.md))
+- Android app, first two versions: a native app in `android/` with a Welcome page like the website's, sign in or demo, Your cities, and History with temperature, daylight, sunshine, air quality, UV and pollen, rain and snow, wind, humidity and sea temperature. It shows the same numbers as the website, checked by one shared test file. Installed by hand on the owner's phone, not in any store and not published on the site. The website is unchanged. ([spec 0013](docs/specs/0013-android-app.md), [spec 0029, phase 1](docs/specs/0029-android-parity.md))
+
 ## 2026-12-28
 
 - "Which city was it?" game in History: a card shows one real past reading from your own record (date, Day or Night, temperature, wind, humidity, sky words, no city name) and you pick which of your followed cities it was. Each answer reveals the city with a link to its table row; rounds of 10 cards with a streak and best score kept in this browser. Follows the Source and units switches, works in demo mode, by keyboard (arrows, 1-9, 0) and at 400px. Frontend only. From the daily idea email ([issue #14](https://github.com/treefinderer/weather/issues/14), [spec 0028](docs/specs/0028-which-city-was-it.md))

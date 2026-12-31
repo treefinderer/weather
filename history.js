@@ -7,7 +7,8 @@
 // sea temperature chart and high/low tile for coastal cities (spec 0022), and Wind and Humidity charts and tiles (spec 0024),
 // and a Rain and snow chart with its tiles (spec 0023) and a Sunshine chart with its tiles (spec 0027) from daily totals.
 // Publishes Wx.historyView, Wx.historyValue, Wx.historyShowDay and a wx-history-render event for goodday.js (spec 0025)
-// and story.js (spec 0026), and Wx.historyCities, Wx.historyRowsFor and Wx.historyOpenDay for guess.js (spec 0028).
+// and story.js (spec 0026), and Wx.historyCities, Wx.historyRowsFor and Wx.historyOpenDay for guess.js (spec 0028), and
+// Wx.historyPostcard for postcard.js (spec 0030).
 // Opened by #history/<cityId>/<period>/<source>[/<compareId>] hashes. In demo mode (spec 0017) the city comes from Wx.demo.cities and
 // each period from Wx.demo.history (the demo Edge Function), never from Supabase.
 // Uses Wx.supabase, Wx.user, Wx.unit, Wx.onAccountChange, Wx.fmt, Wx.condition, Wx.pic, Wx.aqi, Wx.uv, Wx.pollen,
@@ -2177,6 +2178,21 @@
     const c = compareShown();
     return { city: { id: city.id, name: shortName(city) }, range: { from: range.from, to: range.to }, source: route.source,
       rows, g: shown.g, compare: c ? { name: c.label, status: cmp.status, g: c.g } : null };
+  };
+  // Spec 0030, for postcard.js: the viewer's selected day as { city, date, slot, source, day, night, picture }, or null when
+  // no content shows or nothing is selected. day and night hold the three card values for the route's source (each may be
+  // null); picture is the selected slot's picture row, or else the same date's other slot, with its signed URL (null when it
+  // has none or the pictures failed), or null. The city's lat and lon place the marker.
+  Wx.historyPostcard = () => {
+    if (!Wx.historyView() || !sel) return null;
+    const rec = shown.g.by[sel.date];
+    const slot = s => ({ temperature_c: value(rec, s, "temperature_c", route.source),
+      wind_speed_ms: value(rec, s, "wind_speed_ms", route.source), weather_code: value(rec, s, "weather_code", route.source) });
+    const day = shown.g.pic[sel.date] || {};
+    const row = day[sel.slot] || day[sel.slot === "day" ? "night" : "day"] || null;
+    const url = row && pics && !pics.failed ? pics.urls[row.storage_path] || null : null;
+    return { city: { id: city.id, name: shortName(city), place: place(city), lat: city.lat, lon: city.lon },
+      date: sel.date, slot: sel.slot, source: route.source, day: slot("day"), night: slot("night"), picture: row ? { url, row } : null };
   };
   // One reading value as the table shows it (before rounding), so goodday.js applies the same Average rule.
   Wx.historyValue = value;
