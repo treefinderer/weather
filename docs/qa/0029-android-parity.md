@@ -281,7 +281,9 @@ Not verified:
 - A real phone. The password and file fixes on Android 8.0 by hand (developer's suite only). Android 9-11 and 13-16.
 - TalkBack on the final build.
 
-### Owner's phone check, phase 5 (PENDING)
+### Owner's phone check, phase 5: confirmed 2026-12-31
+
+The owner checked the final build, answered "It works, merge it", and did not report on each item separately.
 
 1. Install the APK over the one on the phone and sign in.
 2. Open a city card's details: the satellite picture shows.
