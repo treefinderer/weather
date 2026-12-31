@@ -1,6 +1,6 @@
 # 0031 Android app: postcard from a past day
 
-**Status: draft, waiting for the owner.** Brings [spec 0030](0030-postcard-from-a-past-day.md) to the app. The "Rules for every phase" in [spec 0029](0029-android-parity.md) apply.
+**Status: draft, waiting for the owner, with the [design brief](../design/0031-android-postcard.md).** Brings [spec 0030](0030-postcard-from-a-past-day.md) to the app. The "Rules for every phase" in [spec 0029](0029-android-parity.md) apply.
 
 ## Request
 
@@ -35,7 +35,7 @@ In the app's History, the user turns the day shown under Satellite pictures into
 
 ### The screen
 - **Decision: its own screen, not a dialog.** A dialog leaves too little room for the preview and the field with the keyboard open at 200% font.
-- It has a bar with Back and "Postcard", the preview, "Your line (optional)" with its counter, a message line, "Save image" and "Share…". It scrolls, and the field stays above the keyboard.
+- It has a bar with Back, the title "Postcard" under it, the preview, "Your line (optional)" with its counter, "Save image" and "Share…". Drawing messages show in the card's frame, the missing-picture note under the card, and save and share results above the buttons, so none replaces another. It scrolls, and the field stays above the keyboard.
 - **Back** closes the keyboard first, then the screen, without asking. The line is dropped, and History is where it was, with focus on the button.
 - **TalkBack** reads the card's text lines as the preview's description, and speaks messages when they appear.
 
@@ -46,7 +46,7 @@ In the app's History, the user turns the day shown under Satellite pictures into
 - **If Android closes the app in the background,** the line is lost. The screen then says "This postcard is gone. Make it again from History." with a button back.
 
 ### Drawing
-- Drawn off the main thread at the website's sizes and positions, whatever the phone's font size. "Making your postcard…" shows meanwhile, with Save and Share disabled.
+- Drawn off the main thread at the website's sizes and positions, except where the design brief differs for system fonts, whatever the phone's font size. "Making your postcard…" shows meanwhile, with Save and Share disabled.
 - **Colours** are the website's three `--postcard-*` pairs, chosen by the phone's light or dark mode. A unit test compares them with `style.css`.
 - **Font: the phone's system font,** as everywhere in the app. The website uses Inter, so letter shapes and line breaks differ a little between the two cards.
 - **Memory:** a card takes about 7.7 MB and the 512 × 512 picture about 1 MB. At most two cards are in memory at once, and the PNG is made only on Save or Share. If memory runs out or drawing fails: "Couldn't make the postcard." with "Try again".
@@ -75,7 +75,7 @@ In the app's History, the user turns the day shown under Satellite pictures into
 - Closing the share sheet shows nothing. If the file can't be made: "Couldn't share. Use Save image instead."
 
 ### Differences from the website
-- A screen instead of a dialog, "Save image" instead of "Download PNG", and the system font.
+- A screen instead of a dialog, "Save image" instead of "Download PNG", and the system font, in three weights and with smaller minimum text sizes so that long names and credits fit.
 - Share is always offered; the website hides it where the browser can't share files.
 - When the list of pictures couldn't be read, the message is "The satellite picture couldn't be added." The website says there is none for the day.
 
@@ -84,7 +84,7 @@ In the app's History, the user turns the day shown under Satellite pictures into
 - It covers three sources, both units, a missing temperature, wind and sky, a date with only a picture, no picture, control characters, an emoji at the 80-character cut, two cities with one name, and accented, non-Latin and empty file names.
 - Agents use demo mode and fakes only, on Android 17, 12 and 8.0.
 
-## The design brief must settle
+## Settled in the design brief
 
 1. The screen at 320dp and 200% font, with the keyboard open, and in landscape: preview size, and what stays visible while typing.
 2. Button order, emphasis and wrapping, and the place of "Make a postcard" under Older and Newer.
