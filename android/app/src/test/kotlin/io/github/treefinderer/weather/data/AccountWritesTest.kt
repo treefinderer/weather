@@ -21,6 +21,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -45,6 +46,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.PrintStream
+import java.net.ConnectException
 import java.net.UnknownHostException
 import java.time.Instant
 import java.time.LocalDate
@@ -52,6 +54,7 @@ import java.util.logging.Handler
 import java.util.logging.Level
 import java.util.logging.LogRecord
 import java.util.logging.Logger
+import javax.net.ssl.SSLHandshakeException
 
 private const val EMAIL = "test@example.com"
 private const val OLD = "Abcdefghi1"
@@ -72,7 +75,7 @@ class AccountWritesTest {
         private val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val server = MockServer(dispatcher)
         val store = MemoryStore(stored)
-        val backend = SupabaseBackend(server.engine, store.sessions, Instant::now, dispatcher)
+        val backend = SupabaseBackend(server.engine, store.sessions, Instant::now, dispatcher, server.engine)
         val account get() = backend.account
         val writes get() = server.requests.filterNot { it.isRead || it.isRefresh || it.path == "auth/v1/logout" }
         fun answer(reply: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData) { server.respondTo = reply }
@@ -108,6 +111,49 @@ class AccountWritesTest {
             assertEquals("application/json", request.body.contentType.toString())
             assertEquals(parseJson(body), parseJson(request.text))
         }
+    }
+
+    // --- What counts as sent ---
+
+    @Test
+    fun `a gateway without an answer leaves the outcome open`() = runTest {
+        (listOf(408) + (502..504) + (520..527)).forEach { status ->
+            val world = open()
+            world.answer { json("", status) }
+            assertTrue("$status", world.account.write(Change.SetUnit(TemperatureUnit.F)) is WriteResult.Unknown)
+            assertEquals("$status", 1, world.writes.size)
+        }
+        // The server's own answers are failures.
+        listOf(400, 409, 429, 500, 519, 528).forEach { status ->
+            val world = open()
+            world.answer { json("", status) }
+            assertTrue("$status", world.account.write(Change.SetUnit(TemperatureUnit.F)) is WriteResult.Failed)
+        }
+    }
+
+    @Test
+    fun `without a connection nothing was sent`() = runTest {
+        listOf(ConnectException("refused"), SSLHandshakeException("bad certificate"), IOException("wrapped", ConnectException("refused"))).forEach { error ->
+            val world = open()
+            world.answer { throw error }
+            assertTrue("$error", world.account.write(Change.SetUnit(TemperatureUnit.F)) is WriteResult.Failed)
+        }
+    }
+
+    @Test
+    fun `a write goes on when its caller is gone, and the next waits for it`() = runTest {
+        val world = open()
+        var arrived = 0
+        world.answer { delay(1_000); arrived++; json("", 204) }
+        val caller = launch { world.account.write(Change.Remove(oslo)) }
+        advanceTimeBy(500)
+        caller.cancel()
+        runCurrent()
+        assertEquals(WriteResult.Ignored, world.account.write(Change.Remove(oslo)))
+        advanceUntilIdle()
+        assertEquals(1, arrived)
+        assertTrue(world.account.write(Change.Remove(oslo)) is WriteResult.Success)
+        assertEquals(2, world.writes.size)
     }
 
     // --- Cities and the unit ---

@@ -39,8 +39,10 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -102,7 +104,8 @@ internal class SupabaseBackend(
     private val sessions: SessionManager,
     private val now: () -> Instant = Instant::now,
     background: CoroutineDispatcher = Dispatchers.Default,
-    writeEngine: HttpClientEngine = engine,
+    /** One that never sends again by itself. No default, so that nothing takes [engine] for it unnoticed. */
+    writeEngine: HttpClientEngine,
 ) : Backend {
     /** Set from the moment of signing out until it is done: a session that arrives in between isn't stored. */
     @Volatile
@@ -121,6 +124,9 @@ internal class SupabaseBackend(
     /** The writes that are running, each with its generation, so a write left by an earlier account blocks nobody. */
     private val running = ConcurrentHashMap.newKeySet<Pair<Int, String>>()
     private val writer = WriteClient(writeEngine)
+
+    /** Outlives whoever asked: a request on its way can't be taken back, so it goes on to its outcome. */
+    private val writes = CoroutineScope(SupervisorJob() + background)
 
     private val storage = object : SessionManager by sessions {
         override suspend fun saveSession(session: UserSession) {
@@ -290,17 +296,20 @@ internal class SupabaseBackend(
     // --- Writes ---
 
     /**
-     * Runs [write] unless the same [action] is already running. It is handed the generation it belongs to, and its outcome
-     * is dropped when that has passed.
+     * Runs [write] unless the same [action] is already running, also when the caller of that one has gone. It is handed the
+     * generation it belongs to, and its outcome is dropped when that has passed.
      */
     private suspend fun once(action: String, write: suspend (account: Int) -> WriteResult): WriteResult {
         val account = generation.get()
         if (!running.add(account to action)) return WriteResult.Ignored
-        return try {
-            write(account).takeIf { generation.get() == account } ?: WriteResult.Ignored
-        } finally {
-            running.remove(account to action)
+        val result = writes.async {
+            try {
+                write(account)
+            } finally {
+                running.remove(account to action)
+            }
         }
+        return result.await().takeIf { generation.get() == account } ?: WriteResult.Ignored
     }
 
     /** A live session of the account that asked, never of one that signed in since. */

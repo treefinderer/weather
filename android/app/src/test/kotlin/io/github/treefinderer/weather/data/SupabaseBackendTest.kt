@@ -46,7 +46,7 @@ class SupabaseBackendTest {
         private val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val server = MockServer(dispatcher)
         val store = MemoryStore(stored)
-        val backend = SupabaseBackend(server.engine, store.sessions, Instant::now, dispatcher)
+        val backend = SupabaseBackend(server.engine, store.sessions, Instant::now, dispatcher, server.engine)
     }
 
     private fun live() = storedSession(Instant.now().plusSeconds(3000))

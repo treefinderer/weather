@@ -61,7 +61,7 @@ class AppViewModelTest {
     @Test
     fun `each sign-in failure shows its message and frees the button`() = test {
         val server = MockServer(dispatcher)
-        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         assertEquals(Session.SignedOut, app.session.value)
 
@@ -90,7 +90,7 @@ class AppViewModelTest {
     @Test
     fun `the button stays busy until 20 seconds have passed`() = test {
         val server = MockServer(dispatcher).apply { respondTo = { awaitCancellation() } }
-        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         app.signIn("person@example.com", "Secret12345")
         advanceTimeBy(19_900)
@@ -102,7 +102,7 @@ class AppViewModelTest {
     @Test
     fun `a double tap sends one request`() = test {
         val server = MockServer(dispatcher).apply { respondTo = { if ("token" in it.url.encodedPath) json(sessionJson()) else json("[]") } }
-        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         repeat(2) { app.signIn(" person@example.com ", "Secret12345") }
         advanceUntilIdle()
@@ -129,7 +129,7 @@ class AppViewModelTest {
         val server = MockServer(dispatcher).apply { respondTo = { throw IOException("offline") } }
         val store = MemoryStore(storedSession(Instant.now().minusSeconds(60)))
         val seen = mutableListOf<Session>()
-        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { app.session.collect { seen += it } }
         advanceUntilIdle()
         assertFalse(Session.SignedOut in seen)
@@ -143,7 +143,7 @@ class AppViewModelTest {
             respondTo = { if (it.isRefresh) json("""{"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token"}""", 400) else json("[]") }
         }
         val store = MemoryStore(storedSession(Instant.now().minusSeconds(60)))
-        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         assertEquals(Session.SignedOut, app.session.value)
         assertEquals("Please sign in again.", app.signIn.value.errorText)
@@ -154,7 +154,7 @@ class AppViewModelTest {
     fun `sign-out returns to Sign in at once and drops the data, even when its request fails`() = test {
         val server = MockServer(dispatcher)
         val store = MemoryStore(storedSession(Instant.now().plusSeconds(3000)))
-        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         assertTrue(app.cities.value.list != null)
         server.respondTo = { awaitCancellation() }
