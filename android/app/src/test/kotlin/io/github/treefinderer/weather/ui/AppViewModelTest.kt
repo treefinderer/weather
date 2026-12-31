@@ -343,6 +343,79 @@ class AppViewModelTest {
         assertEquals("the same session goes on", 0, restored.pictures.clears)
     }
 
+    // --- Postcards (spec 0031) ---
+
+    private fun TestScope.withFiles(files: FakePostcardFiles, backend: FakeBackend = FakeBackend().apply { hasSession = true }) =
+        AppViewModel(backend, SavedStateHandle(), FakeSections(), FakeMemory(), files).also { advanceUntilIdle() }
+
+    @Test
+    fun `the shared postcard goes at every end of a session, and when none is restored`() = test {
+        val files = FakePostcardFiles()
+        val app = withFiles(files, FakeBackend())
+        assertEquals(1, files.clears)
+        app.openDemo()
+        advanceUntilIdle()
+        assertEquals(1, files.clears)
+        app.exitDemo()
+        assertEquals(2, files.clears)
+        app.signIn("a@example.com", "x")
+        advanceUntilIdle()
+        app.signOut()
+        assertEquals("before the server has answered", 3, files.clears)
+        advanceUntilIdle()
+        app.signIn("a@example.com", "x")
+        advanceUntilIdle()
+        app.sessionEnded()
+        assertEquals(4, files.clears)
+
+        val restored = FakePostcardFiles()
+        withFiles(restored)
+        assertEquals("the same session goes on", 0, restored.clears)
+    }
+
+    @Test
+    fun `a document that nobody waits for is deleted`() = test {
+        val files = FakePostcardFiles()
+        val postcards = withFiles(files).postcards
+        postcards.documentChosen(null)
+        postcards.documentChosen("content://after a restart")
+        val got = mutableListOf<String?>()
+        val wait: (String?) -> Unit = { got += it }
+        postcards.awaitDocument(wait)
+        postcards.documentChosen("content://wanted")
+        postcards.awaitDocument(wait)
+        postcards.stopWaiting(wait)
+        postcards.documentChosen("content://the screen is gone")
+        advanceUntilIdle()
+        assertEquals(listOf<String?>("content://wanted"), got)
+        assertEquals(listOf("content://after a restart", "content://the screen is gone"), files.discarded)
+    }
+
+    @Test
+    fun `a session's end stops a save, and keeps nothing for the next one`() = test {
+        val files = FakePostcardFiles()
+        val app = withFiles(files)
+        var stopped = false
+        var done = false
+        files.onSave = { try { awaitCancellation() } finally { stopped = true } }
+        app.postcards.save("content://a", { true }) { done = true }
+        app.postcards.awaitDocument { error("too late") }
+        advanceUntilIdle()
+        app.signOut()
+        advanceUntilIdle()
+        assertTrue(stopped)
+        assertFalse(done)
+        assertNull(app.postcards.take())
+        app.postcards.documentChosen("content://late")
+        app.openDemo()
+        advanceUntilIdle()
+        assertEquals(listOf("content://late"), files.discarded)
+        files.onSave = { true }
+        app.postcards.save("content://b", { true }) { done = it }
+        advanceUntilIdle()
+        assertTrue("the next session can save", done)
+    }
+
     @Test
     fun `a card keeps its picture when a refresh can't read it`() = test {
         val backend = FakeBackend().apply { hasSession = true }

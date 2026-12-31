@@ -405,6 +405,45 @@ class HistoryViewModelTest {
         assertNull(history.ui.value.viewer)
     }
 
+    // --- Postcard (spec 0031) ---
+
+    @Test
+    fun `a postcard is the viewer's step, waits for the pictures, and stays as it was made`() = test {
+        backend.account.onWeather = { request ->
+            flow {
+                emit(Samples.weather(request.from, request.to).copy(pictures = Part.Loading))
+                delay(1_000)
+                emit(Samples.weather(request.from, request.to))
+            }
+        }
+        val app = app()
+        val history = HistoryViewModel(app, Samples.oslo.id, SavedStateHandle())
+        testScheduler.advanceTimeBy(500)
+        assertFalse(history.ui.value.postcardReady)
+        assertNull(history.postcard())
+        advanceUntilIdle()
+        assertTrue(history.ui.value.postcardReady)
+        val made = history.postcard()!!
+        val before = made.words("", drawn = true).all
+        val step = history.ui.value.viewer!!.step
+        assertEquals("postcard-oslo-${step.date}.png", made.fileName)
+        history.selectStep(history.ui.value.viewer!!.older!!, StepFrom.VIEWER)
+        history.setSource(SourceChoice.MET_NORWAY)
+        app.setUnit(TemperatureUnit.F)
+        advanceUntilIdle()
+        assertEquals(before, made.words("", drawn = true).all)
+        assertFalse(before == history.postcard()!!.words("", drawn = true).all)
+
+        backend.account.onWeather = { flowOf(Samples.weather(it.from, it.to).copy(pictures = Part.Failed)) }
+        history.refresh()
+        advanceUntilIdle()
+        assertTrue("without a picture there is still a postcard", history.ui.value.postcardReady)
+        app.signOut()
+        advanceUntilIdle()
+        assertFalse(history.ui.value.postcardReady)
+        assertNull(history.postcard())
+    }
+
     // --- Optional parts (spec 0029) ---
 
     private val HistoryUi.weather get() = content!!.sections.associateBy { it.id }

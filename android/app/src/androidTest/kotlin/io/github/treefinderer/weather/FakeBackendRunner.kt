@@ -16,6 +16,10 @@ import coil3.decode.DataSource
 import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
 import coil3.serviceLoaderEnabled
+import io.github.treefinderer.weather.calc.PostcardColors
+import io.github.treefinderer.weather.calc.PostcardWords
+import io.github.treefinderer.weather.calc.Spot
+import io.github.treefinderer.weather.ui.PostcardArtist
 import java.io.IOException
 import java.time.Instant
 
@@ -26,6 +30,16 @@ class FakeBackendApplication : WeatherApplication() {
             field = value.also { it.pictures.onLoader = { it.pictures.loaderOf(this) } }
         }
     override val now = { Instant.parse("2026-12-29T10:30:00Z") }
+
+    /** Called before each postcard is drawn, away from the main thread. It can wait, or fail. */
+    @Volatile
+    var onDraw: (PostcardWords) -> Unit = {}
+    override val postcardArtist = object : PostcardArtist(this@FakeBackendApplication) {
+        override fun draw(card: Bitmap, words: PostcardWords, picture: Bitmap?, spot: Spot?, colors: PostcardColors) {
+            onDraw(words)
+            super.draw(card, words, picture, spot, colors)
+        }
+    }
 }
 
 /** Every picture is blue by day and grey by night, and lighter in the north west. */

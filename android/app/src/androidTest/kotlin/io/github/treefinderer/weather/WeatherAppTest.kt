@@ -1883,7 +1883,10 @@ class WeatherAppTest {
         assertAllNamed("History")
         button("Jump to").performClick()
         assertAllNamed("Jump to")
-        pressBack()
+        sheetRow("Satellite pictures").performScrollTo().performClick()
+        button("Make a postcard").performScrollTo().performClick()
+        assertAllNamed("Postcard")
+        described("Back").performClick()
         described("More options").performClick()
         assertAllNamed("More menu")
     }
