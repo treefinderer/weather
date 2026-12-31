@@ -52,6 +52,7 @@ import io.github.treefinderer.weather.calc.Fact
 import io.github.treefinderer.weather.calc.HistoryContent
 import io.github.treefinderer.weather.calc.Moment
 import io.github.treefinderer.weather.calc.NONE
+import io.github.treefinderer.weather.calc.PostcardText
 import io.github.treefinderer.weather.calc.Section
 import io.github.treefinderer.weather.calc.SectionGroup
 import io.github.treefinderer.weather.calc.SectionId
@@ -72,6 +73,7 @@ fun Sections(
     content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, days: DayLinks,
     /** The way back to the table row that opened the picture viewer, for a screen reader. */
     wayBack: (@Composable () -> Unit)?,
+    onPostcard: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     ui.sections.groupBy { it.id.group }.forEach { (group, inside) ->
@@ -96,7 +98,9 @@ fun Sections(
                         val points = if (section.id != SectionId.TEMPERATURE || viewer == null) null else PointPick(viewer.step, content.steps) { actions.selectStep(it, StepFrom.CHART) }
                         if (explore != null && group == SectionGroup.EXPLORE) ExploreContent(section.id, explore, ui.city?.id, actions, fit, places, days)
                         else if (section.id == SectionId.PICTURES) viewer?.let {
-                            PictureViewer(it, ui.city, fit == Fit.STACKED, speaks = ui.stepFrom == StepFrom.VIEWER, wayBack) { step -> actions.selectStep(step, StepFrom.VIEWER) }
+                            PictureViewer(it, ui.city, fit == Fit.STACKED, speaks = ui.stepFrom == StepFrom.VIEWER, wayBack, { modifier ->
+                                OutlinedAction(PostcardText.MAKE, onPostcard, modifier.place(places, Place.PostcardButton), enabled = ui.postcardReady)
+                            }) { step -> actions.selectStep(step, StepFrom.VIEWER) }
                         }
                         else SectionContent(section, chart?.let { ui.chartDate(section.id, it) }, { actions.selectChartDate(section.id, it) }, fit, points, speaks = points == null || ui.stepFrom == StepFrom.CHART) {
                             if (points != null && SectionId.PICTURES in ui.openSections) {

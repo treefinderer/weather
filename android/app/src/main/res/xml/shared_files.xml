@@ -1,0 +1,4 @@
+<!-- The only folder that anything can be shared from (data/PostcardFiles.kt). -->
+<paths>
+    <cache-path name="postcards" path="postcards/" />
+</paths>

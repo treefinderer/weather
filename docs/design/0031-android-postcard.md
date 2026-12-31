@@ -66,7 +66,7 @@ Same 1200 × 1600 layout, sizes, colours and wrapping as 0030, except for what f
 - **Android 8.0 and 8.1** can't ask for a weight by number: use the default typeface for 400, `sans-serif-medium` for 500, and the default typeface in bold for 700. From Android 9, ask by number.
 - The phone's font size and "Bold text" settings don't change the card.
 
-**Fixed baselines,** because fonts differ in height: place 1217, date 1262, Day 1321, Night 1365, your line 1422 and 1464, footer 1556. A row that shrinks keeps its baseline. They are worked out from 0030's tops and Inter's proportions, so compare one app card with a website card; a few pixels' difference is fine.
+**Fixed baselines,** because fonts differ in height: place 1217, date 1262, Day 1321, Night 1365, your line 1422 and 1464, footer 1556. A row that shrinks keeps its baseline. Measured in Chrome (2026-12-31), the website's are 1216.8, 1262.0, 1321.2, 1365.2, 1421.6 and 1463.6, and 1556, so these are its own to the pixel. On Android 17 the same card's lines of text are at most 1px higher or lower than the website's.
 
 **For wider fonts,** which some phones use:
 - **Values column:** starts at x 300, or 24px after the wider of the two labels if that is further right. Both rows start at the same x.

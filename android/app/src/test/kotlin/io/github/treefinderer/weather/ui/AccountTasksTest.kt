@@ -3,6 +3,7 @@ package io.github.treefinderer.weather.ui
 import androidx.lifecycle.SavedStateHandle
 import io.github.treefinderer.weather.FakeBackend
 import io.github.treefinderer.weather.FakeMemory
+import io.github.treefinderer.weather.FakePostcardFiles
 import io.github.treefinderer.weather.FakeSections
 import io.github.treefinderer.weather.Samples
 import io.github.treefinderer.weather.calc.CityText
@@ -50,7 +51,7 @@ class AccountTasksTest {
 
     private fun TestScope.app(signedIn: Boolean = true): AppViewModel {
         backend.hasSession = signedIn
-        return AppViewModel(backend, SavedStateHandle(), FakeSections(), FakeMemory()).also { advanceUntilIdle() }
+        return AppViewModel(backend, SavedStateHandle(), FakeSections(), FakeMemory(), FakePostcardFiles()).also { advanceUntilIdle() }
     }
 
     private fun AppViewModel.task(id: TaskId) = tasks.all.value[id]

@@ -6,20 +6,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -76,10 +73,7 @@ import io.github.treefinderer.weather.calc.ChatText
 fun ChatScreen(ui: ChatUi, field: TextFieldValue, onType: (TextFieldValue) -> Unit, onSend: () -> Unit, onBack: () -> Unit) {
     var height by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).onSizeChanged { height = it.height }) {
-        // On a turned phone the keyboard leaves room for the field or for the bar.
-        val room = with(LocalDensity.current) { (height - WindowInsets.ime.getBottom(this)).toDp() }
-        if (height == 0 || room >= 200.dp) TopBar(BarActions(onBack = onBack))
-        else Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
+        YieldingTopBar(BarActions(onBack = onBack), height)
         BoxWithConstraints(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),

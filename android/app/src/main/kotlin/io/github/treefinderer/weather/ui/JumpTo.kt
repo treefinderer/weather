@@ -77,6 +77,9 @@ sealed interface Place {
     /** The button in [date]'s table row that shows its picture. */
     data class PictureButton(val date: LocalDate) : Place
 
+    /** The button that makes a postcard of the viewer's step. */
+    data object PostcardButton : Place
+
     /** The game's card, and what it says after an answer or instead of a card. */
     data object GameCard : Place
     data object GameResult : Place

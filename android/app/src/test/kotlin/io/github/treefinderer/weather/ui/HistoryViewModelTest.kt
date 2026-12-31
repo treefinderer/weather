@@ -3,6 +3,7 @@ package io.github.treefinderer.weather.ui
 import androidx.lifecycle.SavedStateHandle
 import io.github.treefinderer.weather.FakeBackend
 import io.github.treefinderer.weather.FakeMemory
+import io.github.treefinderer.weather.FakePostcardFiles
 import io.github.treefinderer.weather.FakeSections
 import io.github.treefinderer.weather.Samples
 import io.github.treefinderer.weather.calc.Activity
@@ -68,7 +69,7 @@ class HistoryViewModelTest {
 
     private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher, testBody = body)
 
-    private fun TestScope.app() = AppViewModel(backend, SavedStateHandle(), sections, memory) { now }.also { advanceUntilIdle() }
+    private fun TestScope.app() = AppViewModel(backend, SavedStateHandle(), sections, memory, FakePostcardFiles()) { now }.also { advanceUntilIdle() }
 
     private fun TestScope.history(app: AppViewModel = app(), saved: SavedStateHandle = SavedStateHandle()) =
         HistoryViewModel(app, Samples.oslo.id, saved).also { advanceUntilIdle() }
@@ -187,7 +188,7 @@ class HistoryViewModelTest {
     fun `after a restart it waits for the list and restores the period, source and page`() = test {
         val saved = SavedStateHandle(mapOf("period" to "QUARTER", "source" to "OPEN_METEO", "page" to 2))
         backend.account.onCities = { delay(1_000); Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
-        val app = AppViewModel(backend, SavedStateHandle(), sections, memory) { now }
+        val app = AppViewModel(backend, SavedStateHandle(), sections, memory, FakePostcardFiles()) { now }
         testScheduler.advanceTimeBy(100)
         val history = history(app, saved)
         val ui = history.ui.value
@@ -781,7 +782,7 @@ class HistoryViewModelTest {
         val kept = SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) })
         backend.account.onCities = { delay(1_000); Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
         requests.clear()
-        val app = AppViewModel(backend, SavedStateHandle(), sections, memory) { now }
+        val app = AppViewModel(backend, SavedStateHandle(), sections, memory, FakePostcardFiles()) { now }
         testScheduler.advanceTimeBy(100)
         val ui = history(app, kept).ui.value
         assertEquals(DateRange(today.minusDays(70), today), ui.custom)

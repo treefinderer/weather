@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
@@ -61,14 +62,16 @@ import io.github.treefinderer.weather.calc.Tile
 import io.github.treefinderer.weather.model.Period
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.SourceChoice
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.ZoneId
 
 private const val LOAD_FAILED = "Couldn't load the history. Check your connection and try again."
 
 @Composable
-fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, demo: DemoControls?, onOtherCity: (Long, LocalDate) -> Unit) {
+fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, demo: DemoControls?, onPostcard: () -> Boolean, onOtherCity: (Long, LocalDate) -> Unit) {
     val scroll = rememberScrollState()
     val gap = with(LocalDensity.current) { 8.dp.toPx() }
     val view = LocalView.current
@@ -82,6 +85,16 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
         val date = openedDay?.let(LocalDate::parse) ?: return@LaunchedEffect
         openedDay = null
         places.focusOn(Place.dayButton(SectionId.GAME, date))
+    }
+    // Back from the postcard, its button has. After a restart the button comes with the pictures.
+    var madePostcard by rememberSaveable { mutableStateOf(false) }
+    val postcardReady by rememberUpdatedState(ui.postcardReady)
+    LaunchedEffect(Unit) {
+        if (!madePostcard) return@LaunchedEffect
+        madePostcard = false
+        val before = scroll.value
+        withTimeoutOrNull(10_000) { snapshotFlow { postcardReady }.first { it } }
+        if (scroll.value == before) places.focusOn(Place.PostcardButton)
     }
     LaunchedEffect(ui.goToMarked) {
         if (!ui.goToMarked) return@LaunchedEffect
@@ -173,7 +186,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
                         onOtherCity(city, date)
                     },
                 )
-                Sections(content, ui, actions, fit, places, days, wayBack.takeIf { inRow && back?.section == null })
+                Sections(content, ui, actions, fit, places, days, wayBack.takeIf { inRow && back?.section == null }) { madePostcard = onPostcard() || madePostcard }
                 Spacer(Modifier.height(20.dp))
                 val onPicture = { date: LocalDate ->
                     actions.showPicture(date, places.above(Place.PictureButton(date)))

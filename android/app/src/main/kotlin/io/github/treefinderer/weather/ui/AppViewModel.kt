@@ -10,6 +10,7 @@ import io.github.treefinderer.weather.data.Backend
 import io.github.treefinderer.weather.data.Change
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.data.PlaceSearch
+import io.github.treefinderer.weather.data.PostcardFiles
 import io.github.treefinderer.weather.data.SignInResult
 import io.github.treefinderer.weather.data.SignUpResult
 import io.github.treefinderer.weather.data.WeatherRepository
@@ -86,6 +87,7 @@ class AppViewModel(
     private val sections: OpenSections,
     /** The chosen activity and the game's score. They outlive both too. */
     val memory: ExploreMemory,
+    postcardFiles: PostcardFiles,
     val now: () -> Instant = Instant::now,
 ) : ViewModel() {
     private val _openSections = MutableStateFlow(sections.read())
@@ -137,6 +139,9 @@ class AppViewModel(
     /** One conversation, which every screen and a turned phone keep, and which a new session starts afresh. */
     val chat = Chat(viewModelScope, backend.assistant, now, ::sessionEnded)
 
+    /** The open session's postcards, and their way to a file. */
+    val postcards = Postcards(viewModelScope, postcardFiles)
+
     /** Loads the open session's pictures. Ask once for each session: after it, it loads nothing. */
     val pictureLoader: ImageLoader get() = backend.pictures.loader
     val email: String? get() = backend.email()
@@ -155,6 +160,7 @@ class AppViewModel(
             } else {
                 // What an earlier session left when the app was closed.
                 backend.pictures.clear()
+                postcards.end()
                 _session.value = Session.SignedOut
             }
         }
@@ -323,6 +329,7 @@ class AppViewModel(
         _signIn.value = SignInUi(error = error, errorText = error?.text.orEmpty())
         _session.value = Session.SignedOut
         backend.pictures.clear()
+        postcards.end()
     }
 
     fun city(id: Long): City? = _cities.value.list?.cities?.find { it.city.id == id }?.city

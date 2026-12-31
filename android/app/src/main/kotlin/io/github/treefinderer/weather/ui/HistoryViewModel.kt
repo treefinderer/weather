@@ -16,6 +16,7 @@ import io.github.treefinderer.weather.calc.HistoryContent
 import io.github.treefinderer.weather.calc.HistoryInput
 import io.github.treefinderer.weather.calc.Moment
 import io.github.treefinderer.weather.calc.PickedDay
+import io.github.treefinderer.weather.calc.Postcard
 import io.github.treefinderer.weather.calc.RangeCheck
 import io.github.treefinderer.weather.calc.Section
 import io.github.treefinderer.weather.calc.SectionId
@@ -27,6 +28,7 @@ import io.github.treefinderer.weather.calc.defaultStep
 import io.github.treefinderer.weather.calc.endingOn
 import io.github.treefinderer.weather.calc.explore
 import io.github.treefinderer.weather.calc.historyContent
+import io.github.treefinderer.weather.calc.postcard
 import io.github.treefinderer.weather.calc.shortName
 import io.github.treefinderer.weather.calc.todayIn
 import io.github.treefinderer.weather.calc.viewer
@@ -99,6 +101,8 @@ data class HistoryUi(
     /** The picture viewer on its step, which the temperature chart and the table show too. Null when there is no step. */
     val viewer: Viewer? = null,
     val stepFrom: StepFrom = StepFrom.ELSEWHERE,
+    /** The [viewer]'s step can go on a postcard: it is known which pictures there are, or that nobody knows. */
+    val postcardReady: Boolean = false,
     /** Set while "Back to ..." shows. */
     val wayBack: WayBack? = null,
     /** All the days with a large gap show, not only the newest. */
@@ -233,7 +237,7 @@ class HistoryViewModel(
         other = Part.Loading
         endGame()
         clearMark()
-        _ui.update { it.copy(comparison = null, status = status, refreshing = false, refreshFailed = false, content = null, explore = null, viewer = null) }
+        _ui.update { it.copy(comparison = null, status = status, refreshing = false, refreshFailed = false, content = null, explore = null, viewer = null, postcardReady = false) }
     }
 
     fun setPeriod(period: Period) {
@@ -402,7 +406,16 @@ class HistoryViewModel(
         val pictures = rows?.rows?.weather?.pictures ?: Part.Loading
         val now = step?.takeIf { stepChosen && it in steps } ?: defaultStep(steps, pictures).also { stepChosen = false }
         step = now
-        return copy(viewer = now?.let { viewer(steps, it, pictures, today()) })
+        return copy(viewer = now?.let { viewer(steps, it, pictures, today()) }, postcardReady = now != null && pictures !is Part.Loading)
+    }
+
+    /** The viewer's step as it is now, for a postcard that nothing changes later. */
+    fun postcard(): Postcard? {
+        val ui = _ui.value
+        val rows = rows ?: return null
+        val city = ui.city ?: return null
+        val step = ui.viewer?.step?.takeIf { ui.postcardReady } ?: return null
+        return postcard(rows.rows, ui.source, unit, step, city, shortName(city, listed.orEmpty()))
     }
 
     private fun clearMark() = _ui.update { it.copy(marked = null, wayBack = null) }

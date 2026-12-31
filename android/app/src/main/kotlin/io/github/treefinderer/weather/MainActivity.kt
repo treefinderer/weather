@@ -18,7 +18,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) holdAutomaticFocus()
         val application = application as WeatherApplication
-        setContent { WeatherApp(viewModel { AppViewModel(application.backend, createSavedStateHandle(), application.openSections, application.exploreMemory, application.now) }) }
+        // Opened afresh. Not at every start of the app: Android also starts it just to hand over the shared postcard.
+        if (savedInstanceState == null) application.postcardFiles.clear()
+        setContent {
+            WeatherApp(
+                viewModel {
+                    AppViewModel(application.backend, createSavedStateHandle(), application.openSections, application.exploreMemory, application.postcardFiles, application.now)
+                },
+                application.postcardArtist,
+            )
+        }
     }
 
     /**

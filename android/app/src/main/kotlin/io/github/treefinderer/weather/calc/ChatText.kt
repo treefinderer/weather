@@ -27,21 +27,21 @@ object ChatText {
     }
 
     fun left(questions: Int) = "$questions ${if (questions == 1) "question" else "questions"} left today"
-
-    /**
-     * What the field has when [text] would replace [before]: one line, and of the new part only what still fits, as a
-     * browser's `maxlength` does it. Never half of a character that is two in Java.
-     */
-    fun question(before: String, text: String): String {
-        val line = text.replace(LINE_BREAKS, " ")
-        if (line.length <= QUESTION_LENGTH) return line
-        var start = line.commonPrefixWith(before).length
-        if (start > 0 && line[start - 1].isHighSurrogate()) start--
-        var after = line.substring(start).commonSuffixWith(before.substring(start)).length
-        if (after > 0 && line[line.length - after].isLowSurrogate()) after--
-        val new = line.substring(start, line.length - after).take((QUESTION_LENGTH - start - after).coerceAtLeast(0))
-        return line.take(start) + (if (new.lastOrNull()?.isHighSurrogate() == true) new.dropLast(1) else new) + line.takeLast(after)
-    }
-
-    private val LINE_BREAKS = Regex("[\r\n]+")
 }
+
+/**
+ * What a field has when [text] would replace [before]: one line, and of the new part only what still fits in [length], as a
+ * browser's `maxlength` does it. Never half of a character that is two in Java.
+ */
+fun oneLine(before: String, text: String, length: Int): String {
+    val line = text.replace(LINE_BREAKS, " ")
+    if (line.length <= length) return line
+    var start = line.commonPrefixWith(before).length
+    if (start > 0 && line[start - 1].isHighSurrogate()) start--
+    var after = line.substring(start).commonSuffixWith(before.substring(start)).length
+    if (after > 0 && line[line.length - after].isLowSurrogate()) after--
+    val new = line.substring(start, line.length - after).take((length - start - after).coerceAtLeast(0))
+    return line.take(start) + (if (new.lastOrNull()?.isHighSurrogate() == true) new.dropLast(1) else new) + line.takeLast(after)
+}
+
+private val LINE_BREAKS = Regex("[\r\n]+")
