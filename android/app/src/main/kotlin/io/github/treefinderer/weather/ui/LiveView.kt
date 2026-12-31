@@ -2,6 +2,7 @@ package io.github.treefinderer.weather.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.http.SslError
 import android.view.ViewGroup
@@ -162,6 +163,17 @@ internal fun playerView(context: Context, address: String, onLink: (String) -> U
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
     }
     webViewClient = object : WebViewClient() {
+        /** [address] as the WebView writes it, which can differ in capitals or a last slash. */
+        private var own: String? = null
+
+        // A form that is posted never gets to shouldOverrideUrlLoading. The first page is always the one asked for below.
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            if (own == null) own = url
+            if (url == own) return
+            view.stopLoading()
+            onFailed()
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val target = request.url.toString()
             if (!request.isForMainFrame || target == address) return false

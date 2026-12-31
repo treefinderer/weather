@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -19,8 +20,12 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.DatePicker
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -99,6 +104,7 @@ import io.github.treefinderer.weather.model.Weather
 import io.github.treefinderer.weather.model.Webcam
 import io.github.treefinderer.weather.ui.OpenSections
 import io.github.treefinderer.weather.ui.WelcomeContent
+import io.github.treefinderer.weather.ui.playerView
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -1106,6 +1112,44 @@ class WeatherAppTest {
         }
         assertEquals(setOf<String?>("https://link.invalid/x"), opened.toSet())
         assertEquals(1, players().size)
+    }
+
+    /** Android doesn't ask before a form is posted. The pages are the test's own: no address here exists or is reached. */
+    @Test
+    fun aPageThatPostsItselfAwayHasFailed() {
+        needsWebView()
+        start()
+        val started = mutableListOf<String>()
+        var ready = 0
+        var failed = 0
+        lateinit var view: WebView
+        fun open(page: String) = activity.onActivity {
+            // As stored, but not as a WebView writes it.
+            view = playerView(it, "https://PLAYER.invalid", { link -> opened += link }, { ready++ }) { failed++ }
+            val real = view.webViewClient
+            view.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+                    WebResourceResponse("text/html", "utf-8", (if (request.url.host == "player.invalid") page else "<p>Elsewhere</p>").byteInputStream())
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = real.shouldOverrideUrlLoading(view, request)
+                override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                    started += url
+                    real.onPageStarted(view, url, favicon)
+                }
+                override fun onPageFinished(view: WebView, url: String) = real.onPageFinished(view, url)
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) = real.onReceivedError(view, request, error)
+            }
+        }
+        open("<p>The player</p>")
+        compose.waitUntil(20_000) { ready == 1 }
+        assertEquals("its own address is no other page", listOf("https://player.invalid/") to 0, started to failed)
+        activity.onActivity { view.destroy() }
+
+        started.clear()
+        open("<body onload='document.forms[0].submit()'><form method=post target=_top action='https://elsewhere.invalid/x'></form>")
+        compose.waitUntil(20_000) { failed > 0 }
+        assertEquals(listOf("https://player.invalid/", "https://elsewhere.invalid/x"), started)
+        assertEquals(emptyList<String>(), opened)
+        activity.onActivity { view.destroy() }
     }
 
     @Test
