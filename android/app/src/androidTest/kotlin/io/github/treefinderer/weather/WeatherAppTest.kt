@@ -1185,9 +1185,11 @@ class WeatherAppTest {
                 override fun onPageFinished(view: WebView, url: String) = real.onPageFinished(view, url)
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) = real.onReceivedError(view, request, error)
             }
+            // The first request can already be on its way, past the pages above. This one takes its place.
+            view.loadUrl("https://PLAYER.invalid")
         }
         open("<p>The player</p>")
-        compose.waitUntil(20_000) { ready == 1 }
+        compose.waitUntil(20_000) { ready > 0 && started.isNotEmpty() }
         assertEquals("its own address is no other page", listOf("https://player.invalid/") to 0, started to failed)
         activity.onActivity { view.destroy() }
 
