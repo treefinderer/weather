@@ -1,6 +1,8 @@
 package io.github.treefinderer.weather.ui
 
+import android.content.Context
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -20,8 +22,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -36,6 +41,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -132,10 +138,13 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
         look(now)
     }
 
-    /** Scrolls [place] to [above] under the bar, then focuses it, for the eye and for the reader. */
+    /**
+     * Scrolls [place] to [above] under the bar, then focuses it, for the eye and for the reader. In one step with a reader:
+     * TalkBack answers a moving page with a scroll of its own, which would end this one before anything has focus.
+     */
     suspend fun goTo(place: Place, above: Float = gap) {
         settle()
-        scroll.animateScrollTo(scrollFor(place, onScreen(place, above)) ?: return, if (animated) tween(250) else snap())
+        scroll.animateScrollTo(scrollFor(place, onScreen(place, above)) ?: return, if (animated && !view.context.hasScreenReader) tween(250) else snap())
         // What opened or was drawn on the way can have moved it.
         scrollFor(place, onScreen(place, above))?.let { scroll.scrollTo(it) }
         focusNow(place)
@@ -161,12 +170,39 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
      * Moves a screen reader, when there is one. Keyboard focus isn't enough: after a window closes, TalkBack goes back
      * to the last element it was on, unless one already has the reader's own focus.
      */
-    private fun moveReaderTo(place: Place) {
+    private suspend fun moveReaderTo(place: Place) {
         val root = (view as? RootForTest)?.semanticsOwner?.unmergedRootSemanticsNode ?: return
         val node = generateSequence(listOf(root)) { level -> level.flatMap { it.children }.ifEmpty { null } }
             .flatten().find { it.config.getOrNull(PlaceKey) == place } ?: return
-        view.accessibilityNodeProvider?.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        fun move() = view.accessibilityNodeProvider?.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        move()
+        if (!view.context.hasScreenReader) return
+        // It can still be answering the scroll, by going to the first thing on the screen.
+        val end = withFrameNanos { it } + ANSWERED
+        while (withFrameNanos { it } < end) {
+            if (view.accessibilityNodeProvider?.createAccessibilityNodeInfo(node.id)?.isAccessibilityFocused == false) move()
+        }
     }
+}
+
+/** How long a screen reader's answer to a scroll can take, in nanoseconds. Android hears of a scroll up to 100ms late. */
+private const val ANSWERED = 300_000_000L
+
+private val Context.accessibility get() = getSystemService(AccessibilityManager::class.java)
+
+/** Whether a screen reader such as TalkBack is on. */
+private val Context.hasScreenReader get() = accessibility.isTouchExplorationEnabled
+
+@Composable
+fun rememberScreenReader(): Boolean {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(context.hasScreenReader) }
+    DisposableEffect(context) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
+        context.accessibility.addTouchExplorationStateChangeListener(listener)
+        onDispose { context.accessibility.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return on
 }
 
 /** Finds a [Place] again among what a screen reader can be on. */

@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -49,7 +50,16 @@ import java.time.LocalDate
 
 /** Dates that open to show their other fields. [marked] stands out. [stacked] puts labels and values on lines of their own. */
 @Composable
-fun ReadingsTable(rows: List<TableRow>, open: Set<LocalDate>, marked: LocalDate?, onToggle: (LocalDate) -> Unit, stacked: Boolean, places: Places) = Column {
+fun ReadingsTable(
+    rows: List<TableRow>,
+    open: Set<LocalDate>,
+    marked: LocalDate?,
+    onToggle: (LocalDate) -> Unit,
+    stacked: Boolean,
+    places: Places,
+    /** Goes under the marked row's date. */
+    wayBack: (@Composable () -> Unit)? = null,
+) = Column {
     if (!stacked) {
         val header = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
         // Each row says its slots itself.
@@ -60,7 +70,7 @@ fun ReadingsTable(rows: List<TableRow>, open: Set<LocalDate>, marked: LocalDate?
         val isOpen = row.date in open && !row.isEmpty
         if (row.date == marked) {
             CompositionLocalProvider(LocalRippleConfiguration provides NoFocusFill) {
-                DateRow(row, isOpen, { onToggle(row.date) }, stacked, Modifier.place(places, Place.MarkedRow), isMarked = true)
+                DateRow(row, isOpen, { onToggle(row.date) }, stacked, Modifier.place(places, Place.MarkedRow), isMarked = true, wayBack)
             }
         } else {
             DateRow(row, isOpen, { onToggle(row.date) }, stacked)
@@ -69,7 +79,7 @@ fun ReadingsTable(rows: List<TableRow>, open: Set<LocalDate>, marked: LocalDate?
 }
 
 @Composable
-private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacked: Boolean, modifier: Modifier = Modifier, isMarked: Boolean = false) = Column(
+private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacked: Boolean, modifier: Modifier = Modifier, isMarked: Boolean = false, wayBack: (@Composable () -> Unit)? = null) = Column(
     Modifier.fillMaxWidth().then(if (isMarked) Modifier.mark(WxTheme.colors.softFill, WxTheme.colors.chartGap) else Modifier),
 ) {
     val date = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (isMarked) FontWeight.Bold else FontWeight.Medium)
@@ -103,6 +113,7 @@ private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacke
             }
         }
     }
+    if (wayBack != null) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { wayBack() }
     AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) {
         if (stacked) {
             Column(Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp)) {

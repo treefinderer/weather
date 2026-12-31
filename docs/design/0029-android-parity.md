@@ -92,13 +92,15 @@ A late or failed section never covers or delays the others. The Sea temperature 
 
 - A text button "Jump to" with a small down arrow, in History's top bar before Refresh. It shows once History has content. If it doesn't fit on one line, show a list icon named "Jump to".
 - It opens a bottom sheet titled "Jump to": "Period and source" first, then every section on the page under its group heading, name left and key number right, 48dp min rows, then "Daily readings". The sheet scrolls and closes with Back, a tap outside or Escape.
-- Choosing one closes the sheet, opens that section (and remembers it as open), scrolls its header to 8dp under the top bar and moves focus to it. The scroll takes 250ms, or is instant when animations are off.
+- Choosing one closes the sheet, opens that section (and remembers it as open), scrolls its header to 8dp under the top bar and moves focus to it. The scroll takes 250ms. It is instant when animations are off or a screen reader is on, because TalkBack answers a moving page with a scroll of its own, which would stop the jump.
 
 ### Back to a card (from phase 2)
 
 - After a control opens a table row, an outlined button with `surface` fill and a 3dp shadow is pinned 16dp above the bottom edge, centred: "Back to Source agreement" (or the section it came from). It wraps at large text. The page gets the same extra space at its end, so nothing stays covered.
+- **With a screen reader on**, the same button isn't pinned: it stands in the marked row, right under its date, so it is the next stop after the row. Pinned, it would be the last stop on the page.
 - Pressing it, or system Back **while it shows**, returns to the earlier scroll position and puts focus on the control that was used. The next Back leaves History as usual.
 - It goes away when used, or when the period, source, compared city or table page changes, or after another jump.
+- **Keyboard:** what gets focus scrolls clear of this button and of the system's navigation bar.
 - **Marked row:** the row opens, with `softFill`, a 4dp `chartGap` bar on its left edge and its date in 700. Focus moves to the row. It stays marked after going back, until one of the changes above or the next mark.
 
 ### One chart component
@@ -319,7 +321,7 @@ The website's front page at phone width, in native parts. One vertical scroll.
 Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "Oslo · Day (12pm)", and on Sunshine "Oslo · Sunshine", as in the website's tooltip (its legend says only "Oslo"). A plot that has both a slot and a unit joins them: "Day (12pm), km/h". Two cities with the same name get their country or region, as on the website, and a second city's daylight shows before its readings arrive, because it needs only its latitude.
 
 - **Averages:** a section "Weekly averages" or "Monthly averages", only for periods over 31 days. Caption "Day and night temperature", no key number. The same lines as the temperature chart, markers always shown, labels as the website's ("Week of Oct 5"), and the readout "12.3°C".
-- **Source agreement:** key number "Average gap", caption "Average gap · 2 days over 3°C", or "Average gap · No day over 3°C". Open: the website's hint; facts Largest gap and Warmer source; legend; one plot with a 1.5dp `chartText` line at 0, axis "+2°" and "−2°"; and 12dp `chartGap` diamonds with a card-colour ring on large days. Then "Days over 3°C" (a heading) and a wrapping row of outlined 48dp buttons, "◆ Oct 24 · 3.6°C", the 10 newest, then "Show all 14". Each has the TalkBack hint "Double-tap to show this day in the table". The readout doesn't name the diamond: the website's tooltip leaves it out too. Tapping the chart only selects a date; the buttons jump, so a tap never throws you down the page.
+- **Source agreement:** key number "Average gap", caption "Average gap · 2 days over 3°C", or "Average gap · No day over 3°C". Open: the website's hint; facts Largest gap and Warmer source; legend; one plot with a 1.5dp `chartText` line at 0, axis "+2°" and "−2°"; and 12dp `chartGap` diamonds with a card-colour ring on large days, down to 8dp with a thinner ring where neighbours would cover each other. Then "Days over 3°C" (a heading) and a wrapping row of outlined 48dp buttons, "◆ Oct 24 · 3.6°C", the 10 newest, then "Show all 14". Each has the TalkBack hint "Double-tap to show this day in the table". The readout doesn't name the diamond: the website's tooltip leaves it out too. Tapping the chart only selects a date; the buttons jump, so a tap never throws you down the page.
 - No large day, or no paired reading: the website's two messages.
 
 ## 6. Phase 3: story, good days and the game

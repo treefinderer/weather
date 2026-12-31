@@ -2,11 +2,14 @@ package io.github.treefinderer.weather.ui
 
 import android.animation.ValueAnimator
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -325,7 +329,22 @@ private fun MoreMenu(onAbout: () -> Unit, leaveLabel: String, onLeave: () -> Uni
     }
 }
 
+/** Scrolls what gets focus clear of the system's bars and keyboard, and of the lowest [covered] pixels above them, with room for its ring. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun focusAbove(covered: Int): BringIntoViewSpec {
+    val density = LocalDensity.current
+    val bottom = WindowInsets.safeDrawing.getBottom(density) + covered + with(density) { 4.dp.toPx() }
+    return remember(bottom) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+                super.calculateScrollDistance(offset, size, containerSize - bottom)
+        }
+    }
+}
+
 /** A screen: a pinned bar over one vertical scroll with a centred content column, and what is [pinned] over its bottom edge. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Page(
     bar: BarActions,
@@ -341,16 +360,22 @@ fun Page(
             // Includes the keyboard, so a focused field scrolls clear of it.
             val inside = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             var covered by remember { mutableIntStateOf(0) }
-            BoxWithConstraints(
-                contentAlignment = Alignment.TopCenter,
-                modifier = Modifier.fillMaxSize().verticalScroll(scroll).then(inside).padding(horizontal = 16.dp),
-            ) {
-                val column = min(this.maxWidth, maxWidth)
-                Column(Modifier.widthIn(max = maxWidth).fillMaxWidth()) {
-                    content(Fit.of(column, LocalDensity.current.fontScale))
-                    Spacer(Modifier.height(32.dp))
-                    // The end of the page can still scroll clear of what is pinned.
-                    if (pinned != null) Spacer(Modifier.height(with(LocalDensity.current) { covered.toDp() }))
+            val under = if (pinned != null) covered else 0
+            val usual = LocalBringIntoViewSpec.current
+            CompositionLocalProvider(LocalBringIntoViewSpec provides focusAbove(under)) {
+                BoxWithConstraints(
+                    contentAlignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize().verticalScroll(scroll).then(inside).padding(horizontal = 16.dp),
+                ) {
+                    val column = min(this.maxWidth, maxWidth)
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides usual) {
+                        Column(Modifier.widthIn(max = maxWidth).fillMaxWidth()) {
+                            content(Fit.of(column, LocalDensity.current.fontScale))
+                            Spacer(Modifier.height(32.dp))
+                            // The end of the page can still scroll clear of what is pinned.
+                            Spacer(Modifier.height(with(LocalDensity.current) { under.toDp() }))
+                        }
+                    }
                 }
             }
             if (pinned != null) {

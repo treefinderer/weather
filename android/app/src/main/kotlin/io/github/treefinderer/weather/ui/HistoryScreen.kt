@@ -104,8 +104,10 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
         scope.launch { places.goTo(Place.GapDay(back.date), back.above) }
     }
     BackHandler(enabled = back != null, onBack = ::goBack)
-    val pinned: (@Composable () -> Unit)? = if (back == null) null else ({ OutlinedAction("Back to ${back.section.title}", ::goBack, pinned = true) })
-    Page(bar.copy(onJump = if (loaded != null) ({ choosing = true }) else null), scroll, pinned = pinned) { fit ->
+    // Pinned, it is the last stop of a screen reader. So there it goes under its row's date, as the next stop.
+    val inRow = rememberScreenReader()
+    val wayBack: (@Composable () -> Unit)? = if (back == null) null else ({ OutlinedAction("Back to ${back.section.title}", ::goBack, pinned = !inRow) })
+    Page(bar.copy(onJump = if (loaded != null) ({ choosing = true }) else null), scroll, pinned = wayBack.takeIf { !inRow }) { fit ->
         Spacer(Modifier.onGloballyPositioned { places.top = it })
         Spacer(Modifier.height(16.dp))
         if (onExitDemo != null) DemoBanner(fit, onExitDemo)
@@ -162,7 +164,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onE
                     scope.launch { places.goTo(Place.MarkedRow) }
                 }
                 Spacer(Modifier.height(20.dp))
-                Readings(content, ui, actions, fit, places)
+                Readings(content, ui, actions, fit, places, wayBack.takeIf { inRow })
             }
         }
     }
@@ -375,7 +377,7 @@ internal fun rowDescription(row: TableRow) =
     "${row.label}. ${Slot.DAY.label} ${spoken(row.day.temperature)}. ${Slot.NIGHT.label} ${spoken(row.night.temperature)}"
 
 @Composable
-private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places) {
+private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, wayBack: (@Composable () -> Unit)?) {
     val scope = rememberCoroutineScope()
     // A new page starts at its heading, for the eye and for the reader.
     fun turnTo(page: Int) {
@@ -386,7 +388,7 @@ private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryVie
     WxCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 12.dp)) {
             CardTitle("Daily readings", Modifier.padding(horizontal = 12.dp).place(places, Place.Readings).focusable())
-            ReadingsTable(content.page(ui.page), ui.openDates, ui.marked, actions::toggleDate, stacked = fit == Fit.STACKED, places)
+            ReadingsTable(content.page(ui.page), ui.openDates, ui.marked, actions::toggleDate, stacked = fit == Fit.STACKED, places, wayBack)
         }
     }
     Text(

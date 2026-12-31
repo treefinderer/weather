@@ -9,9 +9,12 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import android.widget.DatePicker
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.node.RootForTest
@@ -19,6 +22,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -496,16 +501,21 @@ class WeatherAppTest {
 
     /** Asks the screen itself: Compose tells Android about the reader's focus only when a real screen reader is on. */
     private fun assertReaderOn(name: String, element: SemanticsNodeInteraction) {
-        fun composeView(view: View): View? =
-            if (view is RootForTest) view else (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::composeView)
         fun isOn(): Boolean {
             val id = element.fetchSemanticsNode().id
             var on = false
-            activity.onActivity { on = composeView(it.window.decorView)!!.accessibilityNodeProvider.createAccessibilityNodeInfo(id)?.isAccessibilityFocused == true }
+            onReadersView { on = createAccessibilityNodeInfo(id)?.isAccessibilityFocused == true }
             return on
         }
         compose.waitUntil("the reader is on $name", 5_000) { isOn() }
         element.assertIsDisplayed()
+    }
+
+    /** The app's screen as a screen reader has it. */
+    private fun onReadersView(body: AccessibilityNodeProvider.() -> Unit) {
+        fun composeView(view: View): View? =
+            if (view is RootForTest) view else (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::composeView)
+        activity.onActivity { composeView(it.window.decorView)!!.accessibilityNodeProvider.body() }
     }
 
     @Test
@@ -1020,14 +1030,59 @@ class WeatherAppTest {
         assertTrue(end <= button("Back to Source agreement").getUnclippedBoundsInRoot().top)
     }
 
+    /** Nor may the system's bar, which is under it. */
+    @Test
+    fun thePinnedButtonNeverHidesWhatTheKeyboardIsOn() {
+        openAgreement()
+        gapButton(today.minusDays(3)).performScrollTo().performClick()
+        compose.waitForIdle()
+        val back = button("Back to Source agreement")
+        repeat(20) {
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+            compose.waitForIdle()
+            val focused = compose.onNode(isFocused()).getUnclippedBoundsInRoot()
+            assertTrue("Tab $it: $focused", focused.bottom <= back.getUnclippedBoundsInRoot().top)
+        }
+    }
+
     @Test
     fun theTableJumpAndTheWayBackMoveTheScreenReader() = withTouchExploration {
         openAgreement()
         val day = today.minusDays(9)
         gapButton(day).performScrollTo().performClick()
         assertReaderOn("the marked row", tableRow(day))
+        // The way back is the next stop, before the row's fields. The newest date is open too, above it.
+        val back = button("Back to Source agreement").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(back.top >= tableRow(day).getUnclippedBoundsInRoot().bottom)
+        assertTrue(back.bottom <= compose.onAllNodesWithContentDescription("Feels like. Day", substring = true)[1].getUnclippedBoundsInRoot().top)
         button("Back to Source agreement").performClick()
         assertReaderOn("the day's button", gapButton(day))
+    }
+
+    /**
+     * TalkBack takes a page that scrolls for one that a finger moved: once the button it was on is gone, it brings the
+     * first row it finds onto the screen and goes there. The jump still has to end on its own row.
+     */
+    @Test
+    fun aScreenReaderThatAnswersTheScrollStillEndsOnTheMarkedRow() = withTouchExploration {
+        openAgreement()
+        button("Show all 12").performScrollTo().performClick()
+        compose.waitForIdle()
+        gapButton(far).performScrollTo()
+        val before = scrolled()
+        compose.mainClock.autoAdvance = false
+        gapButton(far).performClick()
+        var frames = 0
+        while (scrolled() < before + 1_000 && frames++ < 60) compose.mainClock.advanceTimeByFrame()
+        // What "show on screen" does, and then the reader's own move.
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1f) }
+        compose.mainClock.advanceTimeByFrame()
+        val rows = (0L..30L).map { tableRow(today.minusDays(31 + it)).fetchSemanticsNode().id }
+        var moved = false
+        onReadersView { moved = rows.any { performAction(it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) } }
+        assertTrue(moved)
+        compose.mainClock.autoAdvance = true
+        assertReaderOn("the marked row", tableRow(far))
     }
 
     // --- Every screen ---

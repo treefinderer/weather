@@ -105,8 +105,8 @@ private fun look(style: SeriesStyle, compared: Boolean): Look {
 private fun DrawScope.dash(look: Look) =
     if (look.dash.isEmpty()) null else PathEffect.dashPathEffect(look.dash.map { it.toPx() }.toFloatArray())
 
-/** [ring] is a 2dp edge in another colour. A hollow marker is filled with [surface]. */
-private fun DrawScope.marker(shape: Marker, color: Color, at: Offset, across: Dp, ring: Color? = null, surface: Color? = null) {
+/** [ring] is an edge in another colour, [edge] wide. A hollow marker is filled with [surface]. */
+private fun DrawScope.marker(shape: Marker, color: Color, at: Offset, across: Dp, ring: Color? = null, surface: Color? = null, edge: Dp = 2.dp) {
     val half = across.toPx() / 2
     val path = Path().apply {
         val box = Rect(at.x - half, at.y - half, at.x + half, at.y + half)
@@ -129,8 +129,8 @@ private fun DrawScope.marker(shape: Marker, color: Color, at: Offset, across: Dp
         }
     }
     drawPath(path, if (surface != null && ring == null) surface else color)
-    val edge = ring ?: if (surface != null) color else return
-    drawPath(path, edge, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+    val edgeColor = ring ?: if (surface != null) color else return
+    drawPath(path, edgeColor, style = Stroke(edge.toPx(), join = StrokeJoin.Round))
 }
 
 /** A sample of a series, with its marker in the legend and without it on a tile. */
@@ -352,11 +352,15 @@ private fun Drawing(layout: ChartLayout, picked: Int) {
                 if (look.bar) bars(layout, place, series, look) else line(layout, place, series, look, picked, onSurface, surface)
             }
         }
-        chart.marks.forEachIndexed { i, mark ->
+        val points = chart.marks.map { mark ->
             val place = layout.places.first()
-            val value = mark.value ?: place.plot.series.first().values[mark.index]!!
-            val at = Offset(layout.left + layout.x(mark.index), y(layout, place, value))
-            marker(mark.shape, markColors[i], at, 12.dp, if (mark.index == picked) onSurface else surface)
+            Offset(layout.left + layout.x(mark.index), y(layout, place, mark.value ?: place.plot.series.first().values[mark.index]!!))
+        }
+        chart.marks.forEachIndexed { i, mark ->
+            // Neighbours that would cover each other are smaller, but larger than the line's own markers.
+            val nearest = points.filterIndexed { j, _ -> j != i }.minOfOrNull { (it - points[i]).getDistance() } ?: Float.MAX_VALUE
+            val room = nearest.toDp().coerceIn(8.dp, 12.dp)
+            marker(mark.shape, markColors[i], points[i], room, if (mark.index == picked) onSurface else surface, edge = if (room < 12.dp) 1.dp else 2.dp)
         }
         // Over the bars, which would hide it.
         if (chart.bars) guide()
