@@ -41,6 +41,23 @@ data class City(
     val place: String get() = listOf(name, admin1, country).filterNot { it.isNullOrEmpty() }.joinToString(", ")
 }
 
+/** A search result that can be added: Open-Meteo gives each place an id, which is also the city's id in the app. */
+data class Place(
+    val id: Long,
+    val name: String,
+    val admin1: String?,
+    val country: String?,
+    val lat: Double,
+    val lon: Double,
+    val timezone: String,
+) {
+    /** "Oslo, Norway": what follows the name, to tell two places with one name apart. */
+    val region: String get() = listOf(admin1, country).filterNot { it.isNullOrEmpty() }.joinToString(", ")
+    val label: String get() = asCity().place
+
+    fun asCity() = City(id, name, admin1, country, timezone, lat)
+}
+
 /** One stored reading. Values are metric, and any can be missing. */
 data class Reading(
     val provider: Provider,

@@ -20,7 +20,12 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.request.SelectRequestBuilder
+import io.github.treefinderer.weather.calc.AccountText
+import io.github.treefinderer.weather.calc.CityText
+import io.github.treefinderer.weather.calc.emailProblem
+import io.github.treefinderer.weather.calc.passwordProblem
 import io.github.treefinderer.weather.model.CardWeather
+import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.CityWithLatest
 import io.github.treefinderer.weather.model.HistoryRows
@@ -31,6 +36,7 @@ import io.github.treefinderer.weather.model.Weather
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -45,9 +51,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import java.time.Instant
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 /** How long the app waits for any reply. */
@@ -68,11 +80,17 @@ private const val MAX_PAGES = 10
 /** The most a sign-out may take once it is its turn. A sign-in waits for it, so it is shorter than [REPLY_TIMEOUT]. */
 private val SIGN_OUT_TIMEOUT = 10.seconds
 
+private val REDIRECT = "redirect_to" to SupabaseConfig.WEBSITE
+
+/** Supabase Auth's codes, sent with a 403, for a token whose session is gone. */
+private val ENDED_CODES = setOf("session_not_found", "session_expired", "bad_jwt")
+private val SESSION_JSON = Json { ignoreUnknownKeys = true }
+
 /** A session this close to its end is refreshed before it is used. */
 private const val REFRESH_SECONDS_BEFORE_END = 60L
 
 fun createBackend(context: Context): Backend =
-    SupabaseBackend(OkHttp.create(), SessionStore.inPreferences(context.applicationContext))
+    SupabaseBackend(OkHttp.create(), SessionStore.inPreferences(context.applicationContext), writeEngine = writeEngine())
 
 /**
  * supabase-kt with its background session handling turned off. Left on, it reads and refreshes the session by itself,
@@ -84,6 +102,7 @@ internal class SupabaseBackend(
     private val sessions: SessionManager,
     private val now: () -> Instant = Instant::now,
     background: CoroutineDispatcher = Dispatchers.Default,
+    writeEngine: HttpClientEngine = engine,
 ) : Backend {
     /** Set from the moment of signing out until it is done: a session that arrives in between isn't stored. */
     @Volatile
@@ -92,6 +111,16 @@ internal class SupabaseBackend(
     /** Counts refreshes that got no usable reply, so callers that waited for one don't each wait for their own. */
     @Volatile
     private var failedRefreshes = 0
+
+    /**
+     * Counts sign-ins and sign-outs. A write belongs to the number it started with: once that has changed, it isn't sent,
+     * its late reply shows nothing, and no session it got is stored.
+     */
+    private val generation = AtomicInteger()
+
+    /** The writes that are running, each with its generation, so a write left by an earlier account blocks nobody. */
+    private val running = ConcurrentHashMap.newKeySet<Pair<Int, String>>()
+    private val writer = WriteClient(writeEngine)
 
     private val storage = object : SessionManager by sessions {
         override suspend fun saveSession(session: UserSession) {
@@ -117,7 +146,8 @@ internal class SupabaseBackend(
     private val sessionLock = Mutex()
 
     override val demo: WeatherRepository = DemoRepository(engine)
-    override val account: WeatherRepository = AccountRepository()
+    override val account: AccountRepository = SignedInRepository()
+    override val places: PlaceSearch = OpenMeteoPlaces(engine)
 
     override suspend fun restoreSession(): Boolean = sessionLock.withLock {
         // supabase-kt marks itself signed out once it has started, which mustn't happen after the session is in place.
@@ -134,6 +164,7 @@ internal class SupabaseBackend(
                     this.password = password
                 }
             }
+            generation.incrementAndGet()
         }
         SignInResult.Success
     } catch (e: RestException) {
@@ -168,6 +199,7 @@ internal class SupabaseBackend(
 
     override suspend fun signOut() = withContext(NonCancellable) {
         signingOut = true
+        generation.incrementAndGet()
         // Off the disk first, so the session is gone even if the app is closed during the call.
         runCatching { sessions.deleteSession() }
         // One lock for all of it: a sign-in made meanwhile comes after, and keeps its session.
@@ -255,8 +287,264 @@ internal class SupabaseBackend(
         return Loaded.Failed
     }
 
-    /** The signed-in user's own rows, protected by RLS. Only selects. */
-    private inner class AccountRepository : WeatherRepository {
+    // --- Writes ---
+
+    /**
+     * Runs [write] unless the same [action] is already running. It is handed the generation it belongs to, and its outcome
+     * is dropped when that has passed.
+     */
+    private suspend fun once(action: String, write: suspend (account: Int) -> WriteResult): WriteResult {
+        val account = generation.get()
+        if (!running.add(account to action)) return WriteResult.Ignored
+        return try {
+            write(account).takeIf { generation.get() == account } ?: WriteResult.Ignored
+        } finally {
+            running.remove(account to action)
+        }
+    }
+
+    /** A live session of the account that asked, never of one that signed in since. */
+    private suspend fun sessionOf(account: Int): Loaded<UserSession> {
+        when (val state = freshen()) {
+            is Loaded.Success -> Unit
+            is Loaded.Failed, is Loaded.SessionEnded, is Loaded.Gone -> return state
+        }
+        return sessionLock.withLock {
+            auth.currentSessionOrNull()?.takeIf { generation.get() == account }?.let { Loaded.Success(it) } ?: Loaded.SessionEnded
+        }
+    }
+
+    /**
+     * After a refused token: true when the session has ended. Otherwise it was refreshed, for the user's next try. The
+     * write itself isn't sent again.
+     */
+    private suspend fun hasEnded(refused: UserSession) = freshen(rejected = refused.accessToken) is Loaded.SessionEnded
+
+    /** Keeps a session from a sign-in or sign-up reply. Call it with [sessionLock] held. Not cancellable, as for a refresh. */
+    private suspend fun keep(session: UserSession) = withContext(NonCancellable) { auth.importSession(session, autoRefresh = false) }
+
+    override fun email(): String? = auth.currentSessionOrNull()?.user?.email
+
+    override suspend fun signUp(email: String, password: String, confirm: String): SignUpResult {
+        val address = email.trim()
+        (emailProblem(address) ?: passwordProblem(password, confirm))?.let { return SignUpResult.Done(WriteResult.Failed(it)) }
+        var signedIn = false
+        val result = once("sign up") { account ->
+            sessionLock.withLock {
+                val reply = writer.auth(HttpMethod.Post, "signup", REDIRECT, buildJsonObject {
+                    put("email", address)
+                    put("password", password)
+                    putJsonObject("data") {}
+                    putJsonObject("gotrue_meta_security") {}
+                })
+                when {
+                    reply is Reply.Lost -> WriteResult.Unknown("${AccountText.NETWORK} ${AccountText.ACCOUNT_MAY_EXIST}")
+                    reply !is Reply.Answered || !reply.ok -> authFailure(reply)
+                    else -> {
+                        val session = reply.session()
+                        if (session != null && generation.get() == account) {
+                            keep(session)
+                            generation.incrementAndGet()
+                            signedIn = true
+                        }
+                        WriteResult.Success(AccountText.CHECK_EMAIL)
+                    }
+                }
+            }
+        }
+        return if (signedIn) SignUpResult.SignedIn else SignUpResult.Done(result)
+    }
+
+    override suspend fun resendConfirmation(email: String): WriteResult {
+        val address = email.trim()
+        emailProblem(address)?.let { return WriteResult.Failed(it) }
+        return once("resend") {
+            val reply = writer.auth(HttpMethod.Post, "resend", REDIRECT, buildJsonObject {
+                put("email", address)
+                put("type", "signup")
+                putJsonObject("gotrue_meta_security") {}
+            })
+            when {
+                reply is Reply.Lost -> WriteResult.Unknown(AccountText.NETWORK)
+                reply is Reply.Answered && reply.ok -> WriteResult.Success(AccountText.RESENT)
+                else -> authFailure(reply)
+            }
+        }
+    }
+
+    override suspend fun requestReset(email: String): WriteResult {
+        val address = email.trim()
+        emailProblem(address)?.let { return WriteResult.Failed(it) }
+        return once("reset") {
+            val reply = writer.auth(HttpMethod.Post, "recover", REDIRECT, buildJsonObject {
+                put("email", address)
+                putJsonObject("gotrue_meta_security") {}
+            })
+            when (reply) {
+                is Reply.Lost -> WriteResult.Unknown(AccountText.NETWORK)
+                is Reply.NotSent -> WriteResult.Failed(AccountText.NETWORK)
+                // The same for every answer, so it doesn't tell whether the address has an account.
+                is Reply.Answered -> WriteResult.Success(AccountText.RESET_SENT)
+            }
+        }
+    }
+
+    /**
+     * The new session replaces the old one before the password changes, because the server then ends every session but the
+     * one that asked. A lost reply so leaves the phone with the session that works either way.
+     */
+    override suspend fun changePassword(current: String, password: String, confirm: String): WriteResult {
+        if (current.isEmpty()) return WriteResult.Failed(AccountText.CURRENT_NEEDED)
+        passwordProblem(password, confirm)?.let { return WriteResult.Failed(it) }
+        return once("change password") { account ->
+            // One lock for the check and its session: a sign-out made meanwhile comes after, and ends both on the server.
+            val session = sessionLock.withLock {
+                val email = auth.currentSessionOrNull()?.takeIf { generation.get() == account }?.user?.email
+                    ?: return@once WriteResult.SessionEnded
+                val reply = writer.auth(HttpMethod.Post, "token", "grant_type" to "password", buildJsonObject {
+                    put("email", email)
+                    put("password", current)
+                    putJsonObject("gotrue_meta_security") {}
+                })
+                if (reply !is Reply.Answered) return@once WriteResult.Failed(AccountText.NETWORK)
+                if (!reply.ok) return@once if (reply.isWrongPassword) WriteResult.Failed(AccountText.WRONG_CURRENT) else authFailure(reply)
+                val session = reply.session() ?: return@once WriteResult.Failed(AccountText.NETWORK)
+                if (generation.get() != account) return@once WriteResult.Ignored
+                keep(session)
+                session
+            }
+            if (generation.get() != account) return@once WriteResult.Ignored
+            val reply = writer.auth(HttpMethod.Put, "user", null, buildJsonObject { put("password", password) }, session.accessToken)
+            when {
+                reply is Reply.Lost -> WriteResult.Unknown("${AccountText.NETWORK} ${AccountText.PASSWORD_MAY_HAVE_CHANGED}")
+                reply is Reply.Answered && reply.ok -> WriteResult.Success(AccountText.PASSWORD_CHANGED)
+                reply is Reply.Answered && (reply.status == 401 || reply.code in ENDED_CODES) && hasEnded(session) -> WriteResult.SessionEnded
+                else -> authFailure(reply)
+            }
+        }
+    }
+
+    /** The website shows the server's own words, and its connection message when there are none. */
+    private fun authFailure(reply: Reply) = WriteResult.Failed((reply as? Reply.Answered)?.message ?: AccountText.NETWORK)
+
+    private val Reply.Answered.isWrongPassword: Boolean
+        get() = code == "invalid_credentials" || message?.contains("invalid login credentials", ignoreCase = true) == true
+
+    /** The session in an auth reply. Null without one, or when it is incomplete. */
+    private fun Reply.Answered.session(): UserSession? =
+        runCatching { SESSION_JSON.decodeFromJsonElement(UserSession.serializer(), body!!) }.getOrNull()
+            ?.takeIf { it.accessToken.isNotEmpty() && it.refreshToken.isNotEmpty() && it.user != null }
+
+    private val Change.action: String
+        get() = when (this) {
+            is Change.Add -> "add"
+            is Change.Remove -> "remove ${city.id}"
+            is Change.SetUnit -> "unit"
+        }
+
+    private val Change.done: String
+        get() = when (this) {
+            is Change.Add -> CityText.added(place.name)
+            is Change.Remove -> CityText.removed(city.name)
+            is Change.SetUnit -> AccountText.UNIT_SAVED
+        }
+
+    /** The website's message for a change that didn't happen. [reply] is null when the server didn't hear of it. */
+    private fun Change.failure(reply: Reply.Answered?): WriteResult = WriteResult.Failed(
+        when (this) {
+            is Change.Add -> when {
+                reply?.code == "23505" -> CityText.alreadyListed(place.name)
+                reply?.message?.contains("city_limit") == true -> CityText.LIMIT
+                else -> CityText.ADD_FAILED
+            }
+            is Change.Remove -> CityText.REMOVE_FAILED
+            is Change.SetUnit -> if (reply == null) AccountText.NETWORK else AccountText.UNIT_FAILED
+        },
+    )
+
+    private suspend fun send(change: Change, userId: String, token: String): Reply = when (change) {
+        is Change.Add -> writer.rest(HttpMethod.Post, "rpc/follow_city", emptyList(), buildJsonObject {
+            val place = change.place
+            put("p_id", place.id)
+            put("p_name", place.name)
+            put("p_admin1", place.admin1)
+            put("p_country", place.country.orEmpty())
+            put("p_lat", place.lat)
+            put("p_lon", place.lon)
+            put("p_timezone", place.timezone)
+        }, token)
+        is Change.Remove ->
+            writer.rest(HttpMethod.Delete, "user_cities", listOf("user_id" to "eq.$userId", "city_id" to "eq.${change.city.id}"), null, token)
+        is Change.SetUnit -> writer.rest(HttpMethod.Post, "profiles", emptyList(), buildJsonObject {
+            put("id", userId)
+            put("unit", change.unit.name)
+        }, token, prefer = "resolution=merge-duplicates")
+    }
+
+    /** The signed-in user's own rows, protected by RLS. */
+    private inner class SignedInRepository : AccountRepository {
+        override suspend fun write(change: Change): WriteResult = once(change.action) { account ->
+            val session = when (val state = sessionOf(account)) {
+                is Loaded.Success -> state.value
+                is Loaded.SessionEnded -> return@once WriteResult.SessionEnded
+                is Loaded.Failed, is Loaded.Gone -> return@once change.failure(null)
+            }
+            val userId = session.user?.id ?: return@once change.failure(null)
+            when (val reply = send(change, userId, session.accessToken)) {
+                is Reply.NotSent -> change.failure(null)
+                is Reply.Lost -> WriteResult.Unknown(CityText.CHECKING)
+                is Reply.Answered -> when {
+                    reply.ok -> WriteResult.Success(change.done)
+                    reply.status == 401 && hasEnded(session) -> WriteResult.SessionEnded
+                    else -> change.failure(reply)
+                }
+            }
+        }
+
+        // The same turn as the write, so nothing can be sent while its outcome is being checked.
+        override suspend fun check(change: Change): WriteResult = once(change.action) {
+            val happened = when (change) {
+                is Change.Add -> isFollowed(change.place.id)
+                is Change.Remove -> isFollowed(change.city.id).map { !it }
+                is Change.SetUnit -> savedUnit().map { it == change.unit }
+            }
+            when (happened) {
+                is Loaded.Success -> if (happened.value) WriteResult.Success(change.done) else change.failure(null)
+                is Loaded.SessionEnded -> WriteResult.SessionEnded
+                is Loaded.Failed, is Loaded.Gone -> WriteResult.Unknown(CityText.CHECK_FAILED)
+            }
+        }
+
+        private fun <T, R> Loaded<T>.map(transform: (T) -> R): Loaded<R> = when (this) {
+            is Loaded.Success -> Loaded.Success(transform(value))
+            is Loaded.Failed -> Loaded.Failed
+            is Loaded.SessionEnded -> Loaded.SessionEnded
+            is Loaded.Gone -> Loaded.Gone
+        }
+
+        private suspend fun isFollowed(cityId: Long): Loaded<Boolean> =
+            authorized { userId -> select("user_cities", "city_id") { filter { eq("user_id", userId) } } }
+                .map { rows -> rows.any { it.long("city_id") == cityId } }
+
+        override fun latest(city: City): Flow<Loaded<CityWithLatest>> = channelFlow {
+            var card = CityWithLatest(city, emptyList())
+            send(Loaded.Success(card))
+            val lock = Mutex()
+            fun read(table: String, columns: String, place: (List<JsonObject>) -> CityWithLatest) = launch {
+                val rows = authorized { select(table, "city_id, $columns") { filter { eq("city_id", city.id) } } }
+                if (rows is Loaded.SessionEnded) return@launch send(rows)
+                if (rows !is Loaded.Success) return@launch
+                lock.withLock {
+                    card = place(rows.value)
+                    send(Loaded.Success(card))
+                }
+            }
+            read("latest_readings", READING_COLUMNS) { rows -> card.copy(latest = rows.mapNotNull { it.toReading() }) }
+            read("latest_air_quality", AIR_COLUMNS) { rows -> card.copy(weather = card.weather.copy(air = Latest(rows.firstOrNull()?.toAir()))) }
+            read("latest_sea_temperature", SEA_COLUMNS) { rows -> card.copy(weather = card.weather.copy(sea = Latest(rows.firstOrNull()?.toSea()))) }
+            read("latest_sunshine", SUNSHINE_COLUMNS) { rows -> card.copy(weather = card.weather.copy(sunshine = Latest(rows.firstOrNull()?.toSunshine()))) }
+        }
+
         private suspend fun select(table: String, columns: String, query: SelectRequestBuilder.() -> Unit = {}) =
             parseJson(client.postgrest.from(table).select(Columns.raw(columns), query).data).objects()
 
@@ -311,11 +599,11 @@ internal class SupabaseBackend(
         }
 
         /** °F only when the profile says so; a missing row or a failed read means °C. */
-        private suspend fun unit(): TemperatureUnit {
-            val rows = authorized { userId -> select("profiles", "unit") { filter { eq("id", userId) } } }
-            val unit = (rows as? Loaded.Success)?.value?.firstOrNull()?.text("unit")
-            return if (unit == "F") TemperatureUnit.F else TemperatureUnit.C
-        }
+        private suspend fun unit(): TemperatureUnit = (savedUnit() as? Loaded.Success)?.value ?: TemperatureUnit.C
+
+        private suspend fun savedUnit(): Loaded<TemperatureUnit> =
+            authorized { userId -> select("profiles", "unit") { filter { eq("id", userId) } } }
+                .map { rows -> if (rows.firstOrNull()?.text("unit") == "F") TemperatureUnit.F else TemperatureUnit.C }
 
         /** The optional reads start after the readings, for the same reason as in [cities]. */
         override fun history(cityId: Long, from: LocalDate, to: LocalDate): Flow<Loaded<HistoryRows>> = channelFlow {

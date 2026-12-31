@@ -4,10 +4,15 @@ import io.github.treefinderer.weather.calc.Activity
 import io.github.treefinderer.weather.calc.ExploreMemory
 import io.github.treefinderer.weather.calc.GameScore
 import io.github.treefinderer.weather.calc.SectionId
+import io.github.treefinderer.weather.data.AccountRepository
 import io.github.treefinderer.weather.data.Backend
+import io.github.treefinderer.weather.data.Change
 import io.github.treefinderer.weather.data.Loaded
+import io.github.treefinderer.weather.data.PlaceSearch
 import io.github.treefinderer.weather.data.SignInResult
+import io.github.treefinderer.weather.data.SignUpResult
 import io.github.treefinderer.weather.data.WeatherRepository
+import io.github.treefinderer.weather.data.WriteResult
 import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.AirReading
 import io.github.treefinderer.weather.model.CardWeather
@@ -19,6 +24,7 @@ import io.github.treefinderer.weather.model.DailySunshine
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
+import io.github.treefinderer.weather.model.Place
 import io.github.treefinderer.weather.model.Provider
 import io.github.treefinderer.weather.model.Reading
 import io.github.treefinderer.weather.model.SeaReading
@@ -34,7 +40,7 @@ import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
 /** Made-up data, answered as each test sets it. */
-class FakeRepository : WeatherRepository {
+open class FakeRepository : WeatherRepository {
     data class HistoryRequest(val cityId: Long, val from: LocalDate, val to: LocalDate)
 
     var onCities: suspend () -> Loaded<CityList> = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
@@ -72,9 +78,46 @@ class FakeRepository : WeatherRepository {
     }
 }
 
+/** The signed-in account. Every write works unless a test says otherwise. */
+class FakeAccount : FakeRepository(), AccountRepository {
+    var onWrite: suspend (Change) -> WriteResult = { WriteResult.Success("Done") }
+    var onCheck: suspend (Change) -> WriteResult = { WriteResult.Success("Done") }
+    val writes = mutableListOf<Change>()
+    val checks = mutableListOf<Change>()
+
+    override suspend fun write(change: Change): WriteResult {
+        writes += change
+        return onWrite(change)
+    }
+
+    override suspend fun check(change: Change): WriteResult {
+        checks += change
+        return onCheck(change)
+    }
+
+    override fun latest(city: City) = flow {
+        emit(Loaded.Success(CityWithLatest(city, emptyList())))
+        emit(Loaded.Success(CityWithLatest(city, emptyList(), onCardWeather(city))))
+    }
+}
+
 class FakeBackend : Backend {
-    override val account = FakeRepository()
+    override val account = FakeAccount()
     override val demo = FakeRepository()
+    var onFind: suspend (String) -> List<Place>? = { emptyList() }
+    val searches = mutableListOf<String>()
+    override val places = object : PlaceSearch {
+        override suspend fun find(query: String): List<Place>? {
+            searches += query
+            return onFind(query)
+        }
+    }
+    var email: String? = "test@example.com"
+    var onSignUp: suspend () -> SignUpResult = { SignUpResult.Done(WriteResult.Success("Done")) }
+
+    /** Resend, reset request and change password, by name. */
+    var onAccountWrite: suspend (String) -> WriteResult = { WriteResult.Success("Done") }
+    val accountWrites = mutableListOf<String>()
     var hasSession = false
     var onSignIn: suspend () -> SignInResult = { SignInResult.Success }
     var signInRequests = 0
@@ -90,6 +133,22 @@ class FakeBackend : Backend {
     override suspend fun signOut() {
         signOutRequests++
     }
+
+    override fun email() = email
+
+    override suspend fun signUp(email: String, password: String, confirm: String): SignUpResult {
+        accountWrites += "sign up"
+        return onSignUp()
+    }
+
+    private suspend fun accountWrite(name: String): WriteResult {
+        accountWrites += name
+        return onAccountWrite(name)
+    }
+
+    override suspend fun resendConfirmation(email: String) = accountWrite("resend")
+    override suspend fun requestReset(email: String) = accountWrite("reset")
+    override suspend fun changePassword(current: String, password: String, confirm: String) = accountWrite("change password")
 }
 
 object Samples {
