@@ -31,6 +31,11 @@ internal class CachedPictures(private val context: Context, engine: HttpClientEn
     private var disk: DiskCache? = null
     private var current: ImageLoader? = null
 
+    init {
+        // The WebView can't forget the player's address while it runs, so the next start does the rest.
+        PlayerFiles.clear(context)
+    }
+
     override val loader: ImageLoader
         @Synchronized get() = current ?: create().also { current = it }
 
@@ -55,6 +60,7 @@ internal class CachedPictures(private val context: Context, engine: HttpClientEn
         current = null
         disk = null
         root.deleteRecursively()
+        PlayerFiles.clear(context)
     }
 }
 

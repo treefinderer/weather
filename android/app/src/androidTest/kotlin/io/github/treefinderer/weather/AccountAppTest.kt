@@ -3,6 +3,7 @@ package io.github.treefinderer.weather
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.util.SparseArray
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -366,6 +367,31 @@ class AccountAppTest {
         described("Back").performClick()
         compose.waitForIdle()
         assertFalse("only that screen", isPrivate())
+    }
+
+    /** Recent apps show the screen itself when they open over it. The notification shade takes the window's focus as they do. */
+    @Test
+    fun shownPasswordsAreHiddenWhenAnotherWindowIsInUse() {
+        fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+        startAtSignUp()
+        field("Password").performTextInput("Abcdefghi1")
+        field("Confirm password").performTextInput("Abcdefghi2")
+        repeat(2) { compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick() }
+        assertEquals("Abcdefghi1" to "Abcdefghi2", field("Password").typed() to field("Confirm password").typed())
+        try {
+            shell("cmd statusbar expand-notifications")
+            compose.waitUntil(5_000) { field("Password").typed() == "•".repeat(10) }
+            assertEquals("•".repeat(10), field("Confirm password").typed())
+            assertTrue("still private", isPrivate())
+        } finally {
+            shell("cmd statusbar collapse")
+        }
+        compose.waitUntil(5_000) { !isPrivate() }
+        // It stays hidden, and nothing that was typed is lost.
+        assertEquals("•".repeat(10), field("Password").typed())
+        repeat(2) { compose.onAllNodes(hasContentDescription("Show password"))[0].performScrollTo().performClick() }
+        assertEquals("Abcdefghi1" to "Abcdefghi2", field("Password").typed() to field("Confirm password").typed())
+        assertTrue(isPrivate())
     }
 
     private fun isPrivate(): Boolean {

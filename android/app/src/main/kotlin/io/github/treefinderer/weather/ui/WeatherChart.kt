@@ -345,8 +345,12 @@ private class ChartLayout(
         return dates[index.coerceIn(dates.indices)]
     }
 
-    /** The one of [steps] whose point is nearest to [at], in any direction. */
-    fun pointAt(at: Offset, steps: List<Moment>): Moment? = places.first().let { place ->
+    /**
+     * The one of [steps] whose point is nearest to [at], in any direction, in the plot that was touched. Halfway through
+     * the space between two plots the next one begins, so its label is part of it.
+     */
+    fun pointAt(at: Offset, steps: List<Moment>): Moment? = places.filter { place -> place.plot.series.any { it.slot != null } }.let { own ->
+        val place = own.withIndex().lastOrNull { (i, place) -> i > 0 && at.y >= (own[i - 1].top + plotHeight + place.labelTop) / 2 }?.value ?: own.firstOrNull() ?: return null
         place.plot.series.filter { it.slot != null }.flatMap { series ->
             series.values.mapIndexedNotNull { i, value ->
                 value?.let { Moment(dates[i], series.slot!!) to (Offset(left + x(i), y(this, place, it)) - at).getDistanceSquared() }

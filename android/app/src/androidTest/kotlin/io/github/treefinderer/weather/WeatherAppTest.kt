@@ -92,6 +92,7 @@ import io.github.treefinderer.weather.calc.Moment
 import io.github.treefinderer.weather.calc.PictureText
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Loaded
+import io.github.treefinderer.weather.data.PlayerFiles
 import io.github.treefinderer.weather.data.SignInResult
 import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.AirReading
@@ -938,6 +939,52 @@ class WeatherAppTest {
         row("Satellite pictures").assertIsFocused().assertIsDisplayed()
     }
 
+    /** Comparing draws day and night apart. A tap on a night point has to pick the night there too. */
+    @Test
+    fun aNightPointIsPickedWhileComparing() {
+        openViewer()
+        compare("Lisbon, Portugal")
+        chart().performScrollTo()
+        chart().performTouchInput { click(Offset(right - 12.dp.toPx(), height * 0.8f)) }
+        compose.waitForIdle()
+        val picked = row("Satellite pictures").spoken()
+        assertTrue("a tap on the night plot picked $picked", picked.startsWith("Satellite pictures. Night (12am)"))
+    }
+
+    /** Each plot, its label, and the space between them. The readout, the ring's step, the picture and the table agree. */
+    @Test
+    fun aTapWhileComparingStaysInItsOwnPlot() {
+        openViewer()
+        compare("Lisbon, Portugal")
+        fun tap(high: Float, x: Float? = null) {
+            chart().performScrollTo().performTouchInput { click(Offset(x ?: (right - 12.dp.toPx()), height * high)) }
+            compose.waitForIdle()
+        }
+        fun picked() = row("Satellite pictures").spoken().removePrefix("Satellite pictures. ")
+        for ((high, slot) in listOf(0.2f to Slot.DAY, 0.8f to Slot.NIGHT, 0.44f to Slot.DAY, 0.53f to Slot.NIGHT, 0.99f to Slot.NIGHT, 0f to Slot.DAY)) {
+            tap(high)
+            // Far from the line, another date's point can be nearer.
+            assertTrue("at $high: ${picked()}", picked().startsWith(slot.label))
+            described("${picked()}. Oslo").assertExists()
+        }
+        // Further left, on a date with a picture.
+        tap(0.8f)
+        compose.waitUntil(5_000) {
+            chart().performScrollTo().performTouchInput { click(Offset(width * 0.8f, height * 0.8f)) }
+            compose.waitForIdle()
+            picked().startsWith("Night")
+        }
+        val date = picked().substringAfter(", ")
+        val at = (0L..29L).map { today.minusDays(it) }.single { Format.day(it) == date }
+        viewerSays(Moment(at, Slot.NIGHT))
+        described("Night (12am), $date. Oslo").assertExists()
+        assertTrue("$at", tableRowState(at).endsWith("Selected"))
+    }
+
+    private fun tableRowState(date: LocalDate) = compose.onNode(
+        SemanticsMatcher("$date") { node -> node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith("${Format.day(date)}. ") } == true },
+    ).state().orEmpty()
+
     @Test
     fun atTheEndsTheFocusGoesToTheOtherButton() {
         openViewer()
@@ -1139,9 +1186,11 @@ class WeatherAppTest {
                 override fun onPageFinished(view: WebView, url: String) = real.onPageFinished(view, url)
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) = real.onReceivedError(view, request, error)
             }
+            // The first request can already be on its way, past the pages above. This one takes its place.
+            view.loadUrl("https://PLAYER.invalid")
         }
         open("<p>The player</p>")
-        compose.waitUntil(20_000) { ready == 1 }
+        compose.waitUntil(20_000) { ready > 0 && started.isNotEmpty() }
         assertEquals("its own address is no other page", listOf("https://player.invalid/") to 0, started to failed)
         activity.onActivity { view.destroy() }
 
@@ -1151,6 +1200,37 @@ class WeatherAppTest {
         assertEquals(listOf("https://player.invalid/", "https://elsewhere.invalid/x"), started)
         assertEquals(emptyList<String>(), opened)
         activity.onActivity { view.destroy() }
+
+        // Moving about inside its own page is not leaving it: the address changes and the player stays.
+        ready = 0
+        failed = 0
+        open("<p>The player</p><script>onload = () => setTimeout(() => { history.pushState(null, '', '/live?at=1'); location.hash = 'now' }, 100)</script>")
+        compose.waitUntil(20_000) {
+            var at: String? = null
+            activity.onActivity { at = view.url }
+            at == "https://player.invalid/live?at=1#now"
+        }
+        SystemClock.sleep(500)
+        instrumentation.waitForIdleSync()
+        assertEquals(0, failed)
+        assertEquals(emptyList<String>(), opened)
+        activity.onActivity { view.destroy() }
+    }
+
+    @Test
+    fun whatThePlayerSavedGoesOnceItIsClosed() {
+        needsWebView()
+        startWithCamera(camera("<p>Made up</p>"))
+        liveButton("Live view").performScrollTo().performClick()
+        compose.waitUntil(20_000) { players().size == 1 }
+        val cookies = CookieManager.getInstance()
+        cookies.setCookie("https://player.invalid", "a=1")
+        assertEquals("a=1", cookies.getCookie("https://player.invalid"))
+        PlayerFiles.clear(instrumentation.targetContext)
+        compose.waitForIdle()
+        assertEquals("not under an open player", "a=1", cookies.getCookie("https://player.invalid"))
+        liveButton("Hide live view").performScrollTo().performClick()
+        compose.waitUntil(5_000) { cookies.getCookie("https://player.invalid") == null }
     }
 
     @Test

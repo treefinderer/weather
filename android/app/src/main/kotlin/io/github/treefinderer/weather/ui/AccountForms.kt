@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -54,6 +55,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import io.github.treefinderer.weather.R
 import io.github.treefinderer.weather.calc.AccountText
 
@@ -181,11 +185,21 @@ private fun NewPasswords(
     // They start hidden, also after a rotation.
     var shown by remember { mutableStateOf(emptySet<String>()) }
     fun onShow(name: String) { shown = if (name in shown) shown - name else shown + name }
-    if (shown.isNotEmpty()) PrivateScreen()
-    PasswordField(label, password, onPassword, label in shown, { onShow(label) }, locked, HINT, ImeAction.Next, next(focus))
+    // Recent apps show the screen itself, not a picture of it, when they open over it. So a password is hidden as soon as
+    // the window isn't the one in use. The keyboard doesn't take that away, and what was typed stays.
+    val isResumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val inUse = LocalWindowInfo.current.isWindowFocused && isResumed
+    // Until the window is in use again it stays private: the hidden password may not be drawn yet.
+    var stayPrivate by remember { mutableStateOf(false) }
+    LaunchedEffect(inUse) {
+        stayPrivate = !inUse && shown.isNotEmpty()
+        if (!inUse) shown = emptySet()
+    }
+    if (shown.isNotEmpty() || stayPrivate) PrivateScreen()
+    PasswordField(label, password, onPassword, inUse && label in shown, { onShow(label) }, locked, HINT, ImeAction.Next, next(focus))
     // At a large text size the raised label takes two lines.
     Spacer(Modifier.height(with(LocalDensity.current) { 12.sp.toDp() }))
-    PasswordField(confirmLabel, confirm, onConfirm, confirmLabel in shown, { onShow(confirmLabel) }, locked, null, ImeAction.Done, KeyboardActions(onDone = { onDone() }))
+    PasswordField(confirmLabel, confirm, onConfirm, inUse && confirmLabel in shown, { onShow(confirmLabel) }, locked, null, ImeAction.Done, KeyboardActions(onDone = { onDone() }))
 }
 
 /** While this is on the screen, Android keeps it out of recent apps, screenshots and recordings. */
