@@ -382,7 +382,7 @@ Legend and readout name each line as the website does: "Lisbon · Day (12pm)", "
 - **Sign in** loses the "Opens the website…" paragraph and its line. "Please confirm your email first." is followed by an outlined "Resend confirmation email".
 - **Success** replaces the form with the message in `ok`. For the reset it is followed by "The link opens the website, where you choose a new password."
 
-**On another screen.** Leaving a screen doesn't stop what it sent. The outcome then shows in a card over the lower edge of whichever screen is open, with a "Close" cross, and goes when that screen is left. An outcome that couldn't be checked also stays on its own screen.
+**On another screen.** Leaving a screen doesn't stop what it sent. The outcome then shows in a card under whichever screen is open, which gets that much shorter, so nothing is covered, with a "Close" cross, and goes when that screen is left. An outcome that couldn't be checked also stays on its own screen.
 
 **Writing states, for phases 4 and 6**
 

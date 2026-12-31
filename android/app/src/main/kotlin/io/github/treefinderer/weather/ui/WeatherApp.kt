@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -205,19 +209,25 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
 }
 
 @Composable
-private fun Screens(nav: NavHostController, start: String, tasks: AccountTasks, builder: NavGraphBuilder.() -> Unit) = Box(Modifier.fillMaxSize()) {
-    if (animated) {
-        NavHost(nav, start, builder = builder)
-    } else {
-        NavHost(nav, start, enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None }, builder = builder)
-    }
+private fun Screens(nav: NavHostController, start: String, tasks: AccountTasks, builder: NavGraphBuilder.() -> Unit) = Column(Modifier.fillMaxSize()) {
     val entry by nav.currentBackStackEntryAsState()
     val all by tasks.all.collectAsStateWithLifecycle()
-    val screen = entry?.destination?.route ?: return@Box
-    LaunchedEffect(screen, all) { tasks.shownOn(screen) }
-    val notices = all.keys.filter { screen !in it.screens }.mapNotNull { id -> all.messageOn(screen, id)?.let { id to it } }
-    Column(
-        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
+    val screen = entry?.destination?.route
+    LaunchedEffect(screen, all) { if (screen != null) tasks.shownOn(screen) }
+    val notices = if (screen == null) emptyList() else {
+        all.keys.filter { screen !in it.screens }.mapNotNull { id -> all.messageOn(screen, id)?.let { id to it } }
+    }
+    // The screen gets shorter while a notice shows, so nothing on it is ever covered. The system's bar is then under the notice.
+    val taken = if (notices.isEmpty()) WindowInsets(0) else WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+    Box(Modifier.weight(1f).consumeWindowInsets(taken)) {
+        if (animated) {
+            NavHost(nav, start, builder = builder)
+        } else {
+            NavHost(nav, start, enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None }, builder = builder)
+        }
+    }
+    if (notices.isNotEmpty()) Column(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(16.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
     ) {
         notices.forEach { (id, message) -> Notice(message, { tasks.check(id) }, { tasks.dismiss(id) }) }

@@ -19,8 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.treefinderer.weather.R
@@ -51,9 +53,10 @@ fun SettingsScreen(
     Text(UNIT, Modifier.padding(top = 24.dp, bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
     // The choice shows at once. When it can't be saved, the old one comes back.
     val open = (saving?.change as? Change.SetUnit)?.unit?.takeIf { saving.busy }
-    UnitSegments(open ?: unit, onUnit, enabled = unit != null && saving?.busy != true && saving?.unresolved != true)
+    // Not switched off meanwhile, which would take the focus away. A press sends nothing while one is on its way or still open.
+    UnitSegments(open ?: unit, onUnit, enabled = unit != null)
     if (saving?.busy == true && message == null) {
-        Text("Saving…", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = muted)
+        Text("Saving…", Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = muted)
     }
     message?.let { Outcome(it, onCheck, Modifier.padding(top = 8.dp)) }
     WxCard(Modifier.fillMaxWidth().padding(top = 24.dp)) {

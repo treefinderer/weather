@@ -201,6 +201,10 @@ class AccountAppTest {
         reply.complete(WriteResult.Success(CityText.added("Paris")))
         compose.waitForIdle()
         text("Added Paris.").assertIsDisplayed()
+        // The page's last button can still be seen whole.
+        val last = button("CC BY 4.0").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(last.boundsInRoot.bottom <= text("Added Paris.").fetchSemanticsNode().boundsInRoot.top)
+        assertEquals(last.size.height.toFloat(), last.boundsInRoot.height, 1f)
         described("Close").performClick()
         text("Added Paris.").assertDoesNotExist()
         described("Back").performClick()
@@ -276,8 +280,11 @@ class AccountAppTest {
         text("test@example.com", substring = true).assertIsDisplayed()
         button("°C").assertIsSelected()
         button("°F").performClick()
-        button("°F").assertIsSelected().assertIsNotEnabled()
+        button("°F").assertIsSelected().assertIsEnabled()
         text("Saving…").assertIsDisplayed()
+        // Presses meanwhile send nothing.
+        listOf("°C", "°F").forEach { button(it).performClick() }
+        assertEquals(1, backend.account.writes.size)
         reply.complete(WriteResult.Success(AccountText.UNIT_SAVED))
         compose.waitForIdle()
         text("Saved").assertIsDisplayed()

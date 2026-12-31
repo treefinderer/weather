@@ -190,7 +190,8 @@ class AppViewModel(
 
     /** Saved for an account. The demo's is never sent. */
     fun setUnit(unit: TemperatureUnit) {
-        if (isAccount) return if (unit != this.unit) send(Change.SetUnit(unit)) else Unit
+        // One that couldn't be read may be another than the one on show.
+        if (isAccount) return if (unit != this.unit || _cities.value.list?.unitRead == false) send(Change.SetUnit(unit)) else Unit
         demoUnit = unit
         _cities.update { it.copy(list = it.list?.copy(unit = unit)) }
     }
@@ -224,7 +225,7 @@ class AppViewModel(
     private fun CityList.with(change: Change): CityList = when (change) {
         is Change.Add -> if (cities.any { it.city.id == change.place.id }) this else copy(cities = cities + CityWithLatest(change.place.asCity(), emptyList()))
         is Change.Remove -> copy(cities = cities.filter { it.city.id != change.city.id })
-        is Change.SetUnit -> copy(unit = change.unit)
+        is Change.SetUnit -> copy(unit = change.unit, unitRead = true)
     }
 
     /** Sign in was opened from Welcome: messages from an earlier try don't come along. */
@@ -300,7 +301,10 @@ class AppViewModel(
                     when (reply) {
                         is Loaded.Success -> {
                             tasks.listLoaded(reply.value)
-                            val list = sinceLoad.fold(reply.value) { list, change -> list.with(change) }
+                            // A unit that couldn't be read stays what it was.
+                            val before = _cities.value.list?.takeIf { !reply.value.unitRead }
+                            val read = if (before == null) reply.value else reply.value.copy(unit = before.unit, unitRead = before.unitRead)
+                            val list = sinceLoad.fold(read) { list, change -> list.with(change) }
                             _cities.update { CitiesUi((if (open.demo) list.copy(unit = demoUnit) else list).keeping(it.list)) }
                         }
                         is Loaded.SessionEnded -> sessionEnded()

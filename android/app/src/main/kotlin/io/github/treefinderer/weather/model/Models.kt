@@ -128,4 +128,5 @@ data class CardWeather(
 
 data class CityWithLatest(val city: City, val latest: List<Reading>, val weather: CardWeather = CardWeather())
 
-data class CityList(val unit: TemperatureUnit, val cities: List<CityWithLatest>)
+/** [unitRead] is false when the unit couldn't be read, and [unit] is only °C for want of it. */
+data class CityList(val unit: TemperatureUnit, val cities: List<CityWithLatest>, val unitRead: Boolean = true)

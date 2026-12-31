@@ -52,6 +52,11 @@ fun SignUpScreen(task: Task?, onSubmit: (email: String, password: String, confir
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     val submit = { onSubmit(email, password, confirm) }
+    LaunchedEffect(task?.message) {
+        if (task?.message?.tone != Tone.OK) return@LaunchedEffect
+        password = ""
+        confirm = ""
+    }
     Form("Create an account", task, "Create account", "Creating account…", submit, onBack, links = {
         Text("Already have an account?", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextAction("Sign in", onSignIn)
@@ -81,6 +86,11 @@ fun ChangePasswordScreen(task: Task?, onSubmit: (current: String, password: Stri
     val submit = { onSubmit(current, password, confirm) }
     val message = task?.message
     LaunchedEffect(message) {
+        if (message?.tone == Tone.OK) {
+            current = ""
+            password = ""
+            confirm = ""
+        }
         if (message?.text != AccountText.WRONG_CURRENT) return@LaunchedEffect
         current = ""
         currentFocus.requestFocus()

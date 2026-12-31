@@ -583,7 +583,7 @@ internal class SupabaseBackend(
         }
 
         private suspend fun loadCities(): Loaded<CityList> = coroutineScope {
-            val unit = async { unit() }
+            val unit = async { savedUnit() }
             val followed = async {
                 authorized { userId ->
                     select("user_cities", "city_id, added_at, cities(id, name, admin1, country, lat, lon, timezone)") {
@@ -595,21 +595,24 @@ internal class SupabaseBackend(
             val latest = async { authorized { select("latest_readings", "city_id, $READING_COLUMNS") } }
             val cityRows = followed.await()
             val readingRows = latest.await()
-            val chosenUnit = unit.await()
+            val unitReply = unit.await()
             when {
                 cityRows is Loaded.Success && readingRows is Loaded.Success -> {
                     val byCity = readingRows.value.groupBy({ it.long("city_id") }, { it.toReading() })
                     val cities = cityRows.value.mapNotNull { (it["cities"] as? JsonObject)?.toCity() }
-                    Loaded.Success(CityList(chosenUnit, cities.map { CityWithLatest(it, byCity[it.id].orEmpty().filterNotNull()) }))
+                    Loaded.Success(
+                        CityList(
+                            (unitReply as? Loaded.Success)?.value ?: TemperatureUnit.C,
+                            cities.map { CityWithLatest(it, byCity[it.id].orEmpty().filterNotNull()) }, unitRead = unitReply is Loaded.Success,
+                        ),
+                    )
                 }
                 cityRows is Loaded.SessionEnded || readingRows is Loaded.SessionEnded -> Loaded.SessionEnded
                 else -> Loaded.Failed
             }
         }
 
-        /** °F only when the profile says so; a missing row or a failed read means °C. */
-        private suspend fun unit(): TemperatureUnit = (savedUnit() as? Loaded.Success)?.value ?: TemperatureUnit.C
-
+        /** °F only when the profile says so. A missing row means °C. */
         private suspend fun savedUnit(): Loaded<TemperatureUnit> =
             authorized { userId -> select("profiles", "unit") { filter { eq("id", userId) } } }
                 .map { rows -> if (rows.firstOrNull()?.text("unit") == "F") TemperatureUnit.F else TemperatureUnit.C }

@@ -143,7 +143,7 @@ class AccountTasks(
     private fun Change.isIn(list: CityList): Boolean = when (this) {
         is Change.Add -> list.cities.any { it.city.id == place.id }
         is Change.Remove -> list.cities.none { it.city.id == city.id }
-        is Change.SetUnit -> list.unit == unit
+        is Change.SetUnit -> list.unitRead && list.unit == unit
     }
 
     /** The session changed. */

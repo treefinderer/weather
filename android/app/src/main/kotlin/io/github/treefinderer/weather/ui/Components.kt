@@ -502,7 +502,7 @@ fun Outcome(message: Message, onCheck: () -> Unit, modifier: Modifier = Modifier
     }
 }
 
-/** An [Outcome] on a screen it doesn't belong to, over the page's lower edge. */
+/** An [Outcome] on a screen it doesn't belong to, under the page. */
 @Composable
 fun Notice(message: Message, onCheck: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) = Surface(
     modifier.widthIn(max = 640.dp).fillMaxWidth(),

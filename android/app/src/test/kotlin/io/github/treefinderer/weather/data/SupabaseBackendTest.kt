@@ -349,7 +349,10 @@ class SupabaseBackendTest {
         val world = World(this, live())
         world.backend.restoreSession()
         world.server.respondTo = { if ("profiles" in it.url.encodedPath) json("{}", 500) else json("[]") }
-        assertEquals(TemperatureUnit.C, (world.backend.account.cities().last() as Loaded.Success).value.unit)
+        suspend fun list() = (world.backend.account.cities().last() as Loaded.Success).value
+        assertEquals(TemperatureUnit.C to false, list().run { unit to unitRead })
+        world.server.respondTo = { json("[]") }
+        assertEquals(TemperatureUnit.C to true, list().run { unit to unitRead })
         world.server.respondTo = { if ("latest_readings" in it.url.encodedPath) json("{}", 500) else json("[]") }
         assertEquals(Loaded.Failed, world.backend.account.cities().last())
     }

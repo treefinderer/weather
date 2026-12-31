@@ -133,6 +133,37 @@ class AccountTasksTest {
     }
 
     @Test
+    fun `a list without the saved unit tells nothing about it`() = test {
+        account.onCities = { Loaded.Success(CityList(TemperatureUnit.F, Samples.cities)) }
+        val app = app()
+        account.onWrite = { WriteResult.Unknown("lost") }
+        account.onCheck = { WriteResult.Unknown(CityText.CHECK_FAILED) }
+        app.setUnit(TemperatureUnit.C)
+        advanceUntilIdle()
+        account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities, unitRead = false)) }
+        app.loadCities()
+        advanceUntilIdle()
+        assertTrue(app.task(TaskId.SetUnit)!!.unresolved)
+        assertEquals("the last known one stays", TemperatureUnit.F, app.cities.value.list!!.unit)
+        account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
+        app.loadCities()
+        advanceUntilIdle()
+        assertNull(app.task(TaskId.SetUnit))
+        assertEquals(TemperatureUnit.C, app.cities.value.list!!.unit)
+    }
+
+    @Test
+    fun `a unit that was never read can be set to the one on show`() = test {
+        account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities, unitRead = false)) }
+        val app = app()
+        repeat(2) {
+            app.setUnit(TemperatureUnit.C)
+            advanceUntilIdle()
+        }
+        assertEquals(listOf<Change>(Change.SetUnit(TemperatureUnit.C)), account.writes)
+    }
+
+    @Test
     fun `another session starts without the last one's open and running changes`() = test {
         val app = app()
         account.onWrite = { WriteResult.Unknown("lost") }

@@ -104,7 +104,7 @@ fun SignInScreen(
         Spacer(Modifier.height(16.dp))
         FilledAction(
             if (ui.signingIn) "Signing in…" else "Sign in",
-            { onSignIn(email, password) }, Modifier.fillMaxWidth(), busy = ui.signingIn,
+            { onSignIn(email, password) }, Modifier.fillMaxWidth(), busy = ui.busy,
         )
         HorizontalDivider(Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
