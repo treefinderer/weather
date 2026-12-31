@@ -7,12 +7,16 @@ import io.github.treefinderer.weather.model.DailyPrecipitation
 import io.github.treefinderer.weather.model.DailySunshine
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
+import io.github.treefinderer.weather.model.Picture
+import io.github.treefinderer.weather.model.Pictures
 import io.github.treefinderer.weather.model.SeaReading
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -25,8 +29,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
-import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DemoRepositoryTest {
@@ -111,7 +113,9 @@ class DemoRepositoryTest {
         val all = weather(
             ""","air":[{"slot":"day","local_date":"2026-12-29","european_aqi":32,"pm2_5_ugm3":8.4,"uv_index":1.5,"birch_pollen":240}],
                 "sea":[{"slot":"night","local_date":"2026-12-29","sea_surface_temperature_c":7.6}],
-                "precip":[{"local_date":"2026-12-28","precip_mm":1.25,"snow_cm":null}],"sunshine":[{"local_date":"2026-12-28","sunshine_s":3600}]""",
+                "precip":[{"local_date":"2026-12-28","precip_mm":1.25,"snow_cm":null}],"sunshine":[{"local_date":"2026-12-28","sunshine_s":3600}],
+                "pictures":[{"slot":"night","local_date":"2026-12-28","layer":"Brightness_Temp","bbox":[58,8,61,13],"url":"https://example.com/a?token=1"},
+                    {"slot":"day","local_date":"2026-12-28","layer":"TrueColor","bbox":null,"url":"http://example.com/b"},{"slot":"day","local_date":"x"}]""",
         )
         assertEquals(
             Weather(
@@ -119,10 +123,15 @@ class DemoRepositoryTest {
                 Part.Ready(listOf(SeaReading(Slot.NIGHT, day, 7.6))),
                 Part.Ready(listOf(DailyPrecipitation(day.minusDays(1), 1.25, null))),
                 Part.Ready(listOf(DailySunshine(day.minusDays(1), 3600.0))),
+                // The reply has no file names, so the pictures get names of their own, with the city in them.
+                Part.Ready(Pictures(listOf(
+                    Picture(Slot.NIGHT, day.minusDays(1), "Brightness_Temp", listOf(58.0, 8.0, 61.0, 13.0), "demo/5/2026-12-28/night", "https://example.com/a?token=1"),
+                    Picture(Slot.DAY, day.minusDays(1), "TrueColor", null, "demo/5/2026-12-28/day", null),
+                ))),
             ),
             all,
         )
-        val missing = Weather(Part.Failed, Part.NotOffered, Part.NotOffered, Part.NotOffered)
+        val missing = Weather(Part.Failed, Part.NotOffered, Part.NotOffered, Part.NotOffered, Part.Ready(Pictures(emptyList())))
         assertEquals(missing, weather(""))
         assertEquals(missing, weather(""","air":null,"sea":null,"precip":null,"sunshine":null"""))
     }
@@ -135,11 +144,15 @@ class DemoRepositoryTest {
             server.respondTo = { json("""{"cities":[{"id":5,"name":"Oslo","country":"Norway","lat":59.9,"timezone":"Europe/Oslo","readings":[]$fields}]}""") }
             return (demo.cities().single() as Loaded.Success).value.cities.single().also { assertEquals(59.9, it.city.lat) }.weather
         }
-        assertEquals(CardWeather(), card(""))
-        assertEquals(CardWeather(Latest(null), Latest(null), Latest(null)), card(""","air":null,"sea":null,"sunshine":null"""))
+        assertEquals(CardWeather(picture = Part.Ready(null)), card(""))
+        assertEquals(CardWeather(Latest(null), Latest(null), Latest(null), Part.Ready(null)), card(""","air":null,"sea":null,"sunshine":null,"picture":null"""))
         assertEquals(
-            CardWeather(Latest(null), Latest(null), Latest(DailySunshine(day, 60.0))),
-            card(""","air":null,"sea":null,"sunshine":{"local_date":"2026-12-29","sunshine_s":60}"""),
+            CardWeather(
+                Latest(null), Latest(null), Latest(DailySunshine(day, 60.0)),
+                Part.Ready(Picture(Slot.DAY, day, "TrueColor", listOf(58.0, 8.0, 61.0, 13.0), "demo/5/2026-12-29/day", "https://example.com/a")),
+            ),
+            card(""","air":null,"sea":null,"sunshine":{"local_date":"2026-12-29","sunshine_s":60},
+                "picture":{"slot":"day","local_date":"2026-12-29","layer":"TrueColor","bbox":[58,8,61,13],"url":"https://example.com/a"}"""),
         )
     }
 }

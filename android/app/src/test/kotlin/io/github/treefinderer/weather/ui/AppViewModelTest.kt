@@ -3,6 +3,7 @@ package io.github.treefinderer.weather.ui
 import androidx.lifecycle.SavedStateHandle
 import io.github.treefinderer.weather.FakeBackend
 import io.github.treefinderer.weather.FakeMemory
+import io.github.treefinderer.weather.FakePictures
 import io.github.treefinderer.weather.FakeSections
 import io.github.treefinderer.weather.Samples
 import io.github.treefinderer.weather.data.Loaded
@@ -15,7 +16,10 @@ import io.github.treefinderer.weather.data.sessionJson
 import io.github.treefinderer.weather.data.storedSession
 import io.github.treefinderer.weather.model.CardWeather
 import io.github.treefinderer.weather.model.CityList
+import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.TemperatureUnit
+import java.io.IOException
+import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,8 +43,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.IOException
-import java.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModelTest {
@@ -61,7 +63,7 @@ class AppViewModelTest {
     @Test
     fun `each sign-in failure shows its message and frees the button`() = test {
         val server = MockServer(dispatcher)
-        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher, writeEngine = server.engine, pictures = FakePictures()), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         assertEquals(Session.SignedOut, app.session.value)
 
@@ -90,7 +92,7 @@ class AppViewModelTest {
     @Test
     fun `the button stays busy until 20 seconds have passed`() = test {
         val server = MockServer(dispatcher).apply { respondTo = { awaitCancellation() } }
-        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher, writeEngine = server.engine, pictures = FakePictures()), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         app.signIn("person@example.com", "Secret12345")
         advanceTimeBy(19_900)
@@ -102,7 +104,7 @@ class AppViewModelTest {
     @Test
     fun `a double tap sends one request`() = test {
         val server = MockServer(dispatcher).apply { respondTo = { if ("token" in it.url.encodedPath) json(sessionJson()) else json("[]") } }
-        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, MemoryStore().sessions, background = dispatcher, writeEngine = server.engine, pictures = FakePictures()), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         repeat(2) { app.signIn(" person@example.com ", "Secret12345") }
         advanceUntilIdle()
@@ -129,7 +131,7 @@ class AppViewModelTest {
         val server = MockServer(dispatcher).apply { respondTo = { throw IOException("offline") } }
         val store = MemoryStore(storedSession(Instant.now().minusSeconds(60)))
         val seen = mutableListOf<Session>()
-        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher, writeEngine = server.engine, pictures = FakePictures()), SavedStateHandle(), FakeSections(), FakeMemory())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { app.session.collect { seen += it } }
         advanceUntilIdle()
         assertFalse(Session.SignedOut in seen)
@@ -143,7 +145,7 @@ class AppViewModelTest {
             respondTo = { if (it.isRefresh) json("""{"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token"}""", 400) else json("[]") }
         }
         val store = MemoryStore(storedSession(Instant.now().minusSeconds(60)))
-        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher, writeEngine = server.engine, pictures = FakePictures()), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         assertEquals(Session.SignedOut, app.session.value)
         assertEquals("Please sign in again.", app.signIn.value.errorText)
@@ -154,7 +156,7 @@ class AppViewModelTest {
     fun `sign-out returns to Sign in at once and drops the data, even when its request fails`() = test {
         val server = MockServer(dispatcher)
         val store = MemoryStore(storedSession(Instant.now().plusSeconds(3000)))
-        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher, writeEngine = server.engine), SavedStateHandle(), FakeSections(), FakeMemory())
+        val app = AppViewModel(SupabaseBackend(server.engine, store.sessions, background = dispatcher, writeEngine = server.engine, pictures = FakePictures()), SavedStateHandle(), FakeSections(), FakeMemory())
         advanceUntilIdle()
         assertTrue(app.cities.value.list != null)
         server.respondTo = { awaitCancellation() }
@@ -232,12 +234,12 @@ class AppViewModelTest {
     }
 
     @Test
-    fun `coming back reloads only after more than an hour`() = test {
+    fun `coming back reloads only after more than 50 minutes`() = test {
         var time = Instant.parse("2026-12-29T10:00:00Z")
         val backend = FakeBackend().apply { hasSession = true }
         val app = AppViewModel(backend, SavedStateHandle(), FakeSections(), FakeMemory()) { time }
         advanceUntilIdle()
-        time = time.plusSeconds(3600)
+        time = time.plusSeconds(3000)
         app.citiesShown()
         advanceUntilIdle()
         assertEquals(1, backend.account.citiesRequests)
@@ -289,6 +291,48 @@ class AppViewModelTest {
         advanceUntilIdle()
         assertEquals(2, backend.account.citiesRequests)
         assertEquals(Samples.cardWeather(Samples.oslo), app.cities.value.list!!.cities.first().weather)
+    }
+
+    @Test
+    fun `kept pictures go at every end of a session, and when none is restored`() = test {
+        val backend = FakeBackend()
+        val app = signedOut(backend)
+        assertEquals("left from before the app was closed", 1, backend.pictures.clears)
+        app.openDemo()
+        advanceUntilIdle()
+        assertEquals(1, backend.pictures.clears)
+        app.exitDemo()
+        assertEquals(2, backend.pictures.clears)
+        app.signIn("a@example.com", "x")
+        advanceUntilIdle()
+        app.signOut()
+        assertEquals("before the server has answered", 3, backend.pictures.clears)
+        advanceUntilIdle()
+        app.signIn("a@example.com", "x")
+        advanceUntilIdle()
+        app.sessionEnded()
+        assertEquals(4, backend.pictures.clears)
+
+        val restored = FakeBackend().apply { hasSession = true }
+        signedOut(restored)
+        assertEquals("the same session goes on", 0, restored.pictures.clears)
+    }
+
+    @Test
+    fun `a card keeps its picture when a refresh can't read it`() = test {
+        val backend = FakeBackend().apply { hasSession = true }
+        val app = signedOut(backend)
+        fun picture() = app.cities.value.list!!.cities[0].weather.picture
+        val before = picture()
+        assertTrue((before as Part.Ready).value != null)
+        backend.account.onCardWeather = { Samples.cardWeather(it).copy(picture = Part.Failed) }
+        app.loadCities()
+        advanceUntilIdle()
+        assertEquals(before, picture())
+        backend.account.onCardWeather = { Samples.cardWeather(it).copy(picture = Part.Ready(null)) }
+        app.loadCities()
+        advanceUntilIdle()
+        assertEquals("a newer answer counts", Part.Ready(null), picture())
     }
 
     @Test

@@ -7,20 +7,26 @@ import io.github.treefinderer.weather.FakeSections
 import io.github.treefinderer.weather.Samples
 import io.github.treefinderer.weather.calc.Activity
 import io.github.treefinderer.weather.calc.DateRange
+import io.github.treefinderer.weather.calc.Format
+import io.github.treefinderer.weather.calc.Moment
+import io.github.treefinderer.weather.calc.SectionGroup
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Loaded
-import io.github.treefinderer.weather.model.CityList
-import io.github.treefinderer.weather.model.Slot
-import io.github.treefinderer.weather.model.SeaReading
-import io.github.treefinderer.weather.model.AirReading
 import io.github.treefinderer.weather.model.AirPeriod
+import io.github.treefinderer.weather.model.AirReading
+import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.DailySunshine
 import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Period
+import io.github.treefinderer.weather.model.Pictures
 import io.github.treefinderer.weather.model.Place
+import io.github.treefinderer.weather.model.SeaReading
+import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.SourceChoice
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
+import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -43,8 +49,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.time.Instant
-import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryViewModelTest {
@@ -193,9 +197,9 @@ class HistoryViewModelTest {
     }
 
     @Test
-    fun `coming back reloads only after more than an hour`() = test {
+    fun `coming back reloads only after more than 50 minutes`() = test {
         val history = history()
-        now = now.plusSeconds(3600)
+        now = now.plusSeconds(3000)
         history.shown()
         advanceUntilIdle()
         assertEquals(1, requests.size)
@@ -203,6 +207,162 @@ class HistoryViewModelTest {
         history.shown()
         advanceUntilIdle()
         assertEquals(2, requests.size)
+    }
+
+    // --- The picture viewer, linked to the chart and the table (spec 0029, phase 5) ---
+
+    private val HistoryUi.step get() = viewer?.step
+
+    /** The samples' newest finished day, which has pictures. */
+    private val pictured = generateSequence(today.minusDays(1)) { it.minusDays(1) }.first { it.dayOfMonth % 7 != 0 && it.dayOfMonth !in 10..12 }
+
+    @Test
+    fun `the viewer opens on the newest picture, and follows late ones only until the user chose a step`() = test {
+        val all = Samples.weather(today.minusDays(29), today)
+        backend.account.onWeather = { flow { delay(1_000); emit(all) } }
+        val history = HistoryViewModel(app(), Samples.oslo.id, SavedStateHandle())
+        testScheduler.advanceTimeBy(500)
+        assertEquals("no picture is known yet", Moment(today, Slot.DAY), history.ui.value.step)
+        assertNull(history.ui.value.viewer!!.message)
+        assertEquals(listOf(SectionId.TEMPERATURE, SectionId.PICTURES), history.ui.value.sections.map { it.id }.filter { it.group == SectionGroup.TEMPERATURE }.take(2))
+        advanceUntilIdle()
+        assertEquals(Moment(pictured, Slot.DAY), history.ui.value.step)
+        assertEquals(listOf("Day (12pm), ${Format.day(pictured)}"), history.ui.value.sections.single { it.id == SectionId.PICTURES }.captions)
+
+        val other = HistoryViewModel(app(), Samples.oslo.id, SavedStateHandle())
+        testScheduler.advanceTimeBy(500)
+        other.selectStep(Moment(today, Slot.NIGHT), StepFrom.CHART)
+        advanceUntilIdle()
+        assertEquals("the user's own", Moment(today, Slot.NIGHT), other.ui.value.step)
+        assertEquals("The satellite picture for Night (12am), Dec 29 is saved after midnight, city time.", other.ui.value.viewer!!.message)
+    }
+
+    @Test
+    fun `a step stays with another source, and starts again with another period`() = test {
+        val history = history()
+        val step = Moment(today.minusDays(4), Slot.NIGHT)
+        history.selectStep(step, StepFrom.VIEWER)
+        assertEquals(StepFrom.VIEWER, history.ui.value.stepFrom)
+        history.setSource(SourceChoice.MET_NORWAY)
+        assertEquals(step, history.ui.value.step)
+        history.selectStep(Moment(today.plusDays(1), Slot.DAY), StepFrom.CHART)
+        assertEquals("not one of the steps", step, history.ui.value.step)
+        history.setPeriod(Period.WEEK)
+        assertNull("no old picture under a new period", history.ui.value.viewer)
+        advanceUntilIdle()
+        assertEquals(Moment(pictured, Slot.DAY), history.ui.value.step)
+    }
+
+    @Test
+    fun `opening a row selects its date and keeps the slot when it can`() = test {
+        val history = history()
+        history.selectStep(Moment(today, Slot.NIGHT), StepFrom.CHART)
+        val row = today.minusDays(3)
+        history.toggleDate(row)
+        assertEquals(Moment(row, Slot.NIGHT) to StepFrom.ELSEWHERE, history.ui.value.run { step to stepFrom })
+        history.toggleDate(today)
+        assertEquals("closing one selects nothing", row, history.ui.value.step?.date)
+
+        // A date with only one of the two.
+        val only = today.minusDays(5)
+        backend.account.onHistory = { Loaded.Success(Samples.readings(it.from, it.to).filter { r -> r.date != only || r.slot == Slot.DAY }) }
+        backend.account.onWeather = { flowOf(Samples.weather(it.from, it.to).copy(pictures = Part.Ready(Pictures(emptyList())))) }
+        history.setPeriod(Period.WEEK)
+        advanceUntilIdle()
+        history.selectStep(Moment(today, Slot.NIGHT), StepFrom.CHART)
+        history.toggleDate(only)
+        assertEquals(Moment(only, Slot.DAY), history.ui.value.step)
+    }
+
+    @Test
+    fun `a row shows its picture, and the way back is to that row`() = test {
+        val history = history()
+        history.selectStep(Moment(today, Slot.NIGHT), StepFrom.CHART)
+        val night = Samples.picture(Samples.oslo, pictured, Slot.DAY)
+        backend.account.onWeather = { flowOf(Samples.weather(it.from, it.to).copy(pictures = Part.Ready(Pictures(listOf(night))))) }
+        history.refresh()
+        advanceUntilIdle()
+        assertEquals("a refresh keeps the step", Moment(today, Slot.NIGHT), history.ui.value.step)
+        history.showPicture(pictured, 40f)
+        advanceUntilIdle()
+        val ui = history.ui.value
+        assertEquals("the slot that has the picture", Moment(pictured, Slot.DAY), ui.step)
+        assertTrue(SectionId.PICTURES in ui.openSections)
+        assertEquals(WayBack(null, pictured, 40f) to "Daily readings", ui.wayBack to ui.wayBack?.title)
+        history.refresh()
+        advanceUntilIdle()
+        assertNotNull("the row is still there", history.ui.value.wayBack)
+        history.setSource(SourceChoice.OPEN_METEO)
+        assertNull(history.ui.value.wayBack)
+    }
+
+    @Test
+    fun `a refresh that can't read or sign the pictures keeps the earlier ones`() = test {
+        val history = history()
+        val before = history.ui.value.viewer?.picture
+        assertNotNull(before)
+        val works = backend.account.onWeather
+        val unsigned = Pictures(listOf(Samples.picture(Samples.oslo, pictured, Slot.DAY).copy(address = null)), failed = true)
+        for (part in listOf(Part.Failed, Part.Ready(unsigned))) {
+            backend.account.onWeather = { flowOf(Weather(), Samples.weather(it.from, it.to).copy(pictures = part)) }
+            history.refresh()
+            advanceUntilIdle()
+            assertEquals(before, history.ui.value.viewer?.picture)
+            assertTrue(history.ui.value.refreshFailed)
+        }
+        backend.account.onWeather = works
+        history.refresh()
+        advanceUntilIdle()
+        assertFalse(history.ui.value.refreshFailed)
+
+        // With nothing to keep, it says so.
+        backend.account.onWeather = { flowOf(Samples.weather(it.from, it.to).copy(pictures = Part.Ready(unsigned))) }
+        history.setPeriod(Period.WEEK)
+        advanceUntilIdle()
+        assertEquals("Picture unavailable" to null, history.ui.value.viewer?.run { message to picture })
+    }
+
+    @Test
+    fun `choosing a step gets new addresses once the old ones have nearly ended`() = test {
+        val history = history()
+        history.selectStep(Moment(today, Slot.DAY), StepFrom.CHART)
+        advanceUntilIdle()
+        assertEquals(1, requests.size)
+        now = now.plusSeconds(3001)
+        history.selectStep(Moment(pictured, Slot.DAY), StepFrom.CHART)
+        assertTrue(history.ui.value.refreshing)
+        history.selectStep(Moment(pictured, Slot.NIGHT), StepFrom.CHART)
+        advanceUntilIdle()
+        assertEquals("one load for both", 2, requests.size)
+        assertEquals(Moment(pictured, Slot.NIGHT), history.ui.value.step)
+    }
+
+    @Test
+    fun `pictures are asked for only for the city on show`() = test {
+        val history = history()
+        history.setComparison(Samples.lisbon.id)
+        advanceUntilIdle()
+        assertEquals(mapOf(Samples.oslo.id to true, Samples.lisbon.id to false), requests.associate { it.cityId to it.pictures })
+    }
+
+    @Test
+    fun `a late reply with an earlier period's pictures is ignored, and signing out leaves none`() = test {
+        val app = app()
+        val history = history(app)
+        backend.account.onWeather = { request ->
+            flow {
+                if (request.from == today.minusDays(89)) withContext(NonCancellable) { delay(5_000) }
+                emit(Samples.weather(request.from, request.to))
+            }
+        }
+        history.setPeriod(Period.QUARTER)
+        testScheduler.advanceTimeBy(100)
+        history.setPeriod(Period.WEEK)
+        advanceUntilIdle()
+        assertTrue(history.ui.value.content!!.steps.all { it.date >= today.minusDays(6) })
+        app.signOut()
+        advanceUntilIdle()
+        assertNull(history.ui.value.viewer)
     }
 
     // --- Optional parts (spec 0029) ---

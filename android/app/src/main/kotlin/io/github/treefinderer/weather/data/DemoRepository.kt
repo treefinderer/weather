@@ -6,6 +6,8 @@ import io.github.treefinderer.weather.model.CityWithLatest
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
+import io.github.treefinderer.weather.model.Picture
+import io.github.treefinderer.weather.model.Pictures
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
 import io.ktor.client.HttpClient
@@ -28,7 +30,8 @@ internal class DemoRepository(engine: HttpClientEngine) : WeatherRepository {
 
     override fun cities() = flow { emit(loadCities()) }
 
-    override fun history(cityId: Long, from: LocalDate, to: LocalDate) = flow { emit(loadHistory(cityId, from, to)) }
+    /** The reply has its pictures either way. */
+    override fun history(cityId: Long, from: LocalDate, to: LocalDate, pictures: Boolean) = flow { emit(loadHistory(cityId, from, to)) }
 
     private suspend fun loadCities(): Loaded<CityList> {
         val reply = get() ?: return Loaded.Failed
@@ -41,11 +44,15 @@ internal class DemoRepository(engine: HttpClientEngine) : WeatherRepository {
     /** A field that isn't there is a read that failed on the server. One that is null is a city without a row. */
     private fun JsonObject.toCardWeather(): CardWeather {
         fun <T> latest(key: String, read: (JsonObject) -> T?) = if (key in this) Latest((this[key] as? JsonObject)?.let(read)) else null
-        return CardWeather(latest("air") { it.toAir() }, latest("sea") { it.toSea() }, latest("sunshine") { it.toSunshine() })
+        val picture = Part.Ready((this["picture"] as? JsonObject)?.toDemoPicture(long("id")))
+        return CardWeather(latest("air") { it.toAir() }, latest("sea") { it.toSea() }, latest("sunshine") { it.toSunshine() }, picture)
     }
 
+    /** The reply has addresses that already work, and no file names. */
+    private fun JsonObject.toDemoPicture(cityId: Long?): Picture? = toPicture { date, slot -> "demo/$cityId/$date/${slot.key}" }
+
     /** Without its list, air has failed, and the other parts show nothing, as in `loadDemo` in the website's history.js. */
-    private fun JsonObject.toWeather(): Weather {
+    private fun JsonObject.toWeather(cityId: Long): Weather {
         fun <T> part(key: String, read: (JsonObject) -> T?) =
             if (this[key] is JsonArray) Part.Ready(this[key].objects().mapNotNull(read)) else Part.NotOffered
         return Weather(
@@ -53,6 +60,7 @@ internal class DemoRepository(engine: HttpClientEngine) : WeatherRepository {
             sea = part("sea") { it.toSea() },
             precipitation = part("precip") { it.toPrecipitation() },
             sunshine = part("sunshine") { it.toSunshine() },
+            pictures = Part.Ready(Pictures(this["pictures"].objects().mapNotNull { it.toDemoPicture(cityId) })),
         )
     }
 
@@ -61,7 +69,7 @@ internal class DemoRepository(engine: HttpClientEngine) : WeatherRepository {
         val readings = reply.body?.get("readings") as? JsonArray
         return when {
             reply.status == 404 -> Loaded.Gone
-            reply.status == 200 && readings != null -> Loaded.Success(HistoryRows(readings.toReadings(), reply.body.toWeather()))
+            reply.status == 200 && readings != null -> Loaded.Success(HistoryRows(readings.toReadings(), reply.body.toWeather(cityId)))
             else -> Loaded.Failed
         }
     }

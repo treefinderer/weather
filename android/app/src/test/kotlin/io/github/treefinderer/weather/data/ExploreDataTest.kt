@@ -2,6 +2,7 @@ package io.github.treefinderer.weather.data
 
 import android.content.SharedPreferences
 import io.github.treefinderer.weather.FakeMemory
+import io.github.treefinderer.weather.FakePictures
 import io.github.treefinderer.weather.FakeRepository
 import io.github.treefinderer.weather.Samples
 import io.github.treefinderer.weather.calc.Activity
@@ -14,6 +15,8 @@ import io.github.treefinderer.weather.calc.endingOn
 import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Period
 import io.github.treefinderer.weather.model.SourceChoice
+import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -23,8 +26,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.time.Instant
-import java.time.LocalDate
 
 /** The game's readings from the existing calls, and what the Explore cards store. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -64,7 +65,7 @@ class ExploreDataTest {
     fun `signed in, only readings are asked for`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val server = MockServer(dispatcher)
-        val backend = SupabaseBackend(server.engine, MemoryStore(storedSession(Instant.now().plusSeconds(3000))).sessions, Instant::now, dispatcher, server.engine)
+        val backend = SupabaseBackend(server.engine, MemoryStore(storedSession(Instant.now().plusSeconds(3000))).sessions, Instant::now, dispatcher, server.engine, FakePictures())
         backend.restoreSession()
         assertEquals(mapOf(1L to Part.Ready(emptyList<Nothing>()), 2L to Part.Ready(emptyList())), backend.account.gameReadings(request(1, 2)))
         advanceUntilIdle()

@@ -50,13 +50,15 @@ import io.github.treefinderer.weather.calc.AqiBand
 import io.github.treefinderer.weather.calc.Chart
 import io.github.treefinderer.weather.calc.Fact
 import io.github.treefinderer.weather.calc.HistoryContent
+import io.github.treefinderer.weather.calc.Moment
 import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.Section
 import io.github.treefinderer.weather.calc.SectionGroup
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.calc.SourceAgreement
-import kotlinx.coroutines.launch
+import io.github.treefinderer.weather.model.Slot
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 /** A jump focuses a header also by touch, where a fill would stay behind. The keyboard has the focus ring. */
 internal val NoFocusFill = RippleConfiguration(rippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0f, hoveredAlpha = 0.08f, pressedAlpha = 0.1f))
@@ -66,7 +68,12 @@ class DayLinks(val onDay: (SectionId, LocalDate) -> Unit, val onOtherCity: (Long
 
 /** History's sections: one card for each group, with a row for each section that opens to show its chart. */
 @Composable
-fun Sections(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, days: DayLinks) =
+fun Sections(
+    content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places, days: DayLinks,
+    /** The way back to the table row that opened the picture viewer, for a screen reader. */
+    wayBack: (@Composable () -> Unit)?,
+) {
+    val scope = rememberCoroutineScope()
     ui.sections.groupBy { it.id.group }.forEach { (group, inside) ->
         Text(
             group.title, Modifier.padding(top = 20.dp, bottom = 8.dp).semantics { heading() },
@@ -85,8 +92,16 @@ fun Sections(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, 
                     AnimatedVisibility(isOpen, enter = expandVertically(tween(150)), exit = shrinkVertically(tween(150))) {
                         val chart = section.chart
                         val explore = ui.explore
+                        val viewer = ui.viewer
+                        val points = if (section.id != SectionId.TEMPERATURE || viewer == null) null else PointPick(viewer.step, content.steps) { actions.selectStep(it, StepFrom.CHART) }
                         if (explore != null && group == SectionGroup.EXPLORE) ExploreContent(section.id, explore, ui.city?.id, actions, fit, places, days)
-                        else SectionContent(section, chart?.let { ui.chartDate(section.id, it) }, { actions.selectChartDate(section.id, it) }, fit) {
+                        else if (section.id == SectionId.PICTURES) viewer?.let {
+                            PictureViewer(it, ui.city, fit == Fit.STACKED, speaks = ui.stepFrom == StepFrom.VIEWER, wayBack) { step -> actions.selectStep(step, StepFrom.VIEWER) }
+                        }
+                        else SectionContent(section, chart?.let { ui.chartDate(section.id, it) }, { actions.selectChartDate(section.id, it) }, fit, points, speaks = points == null || ui.stepFrom == StepFrom.CHART) {
+                            if (points != null && SectionId.PICTURES in ui.openSections) {
+                                TextAction(SectionId.PICTURES.title, { scope.launch { places.goTo(Place.OfSection(SectionId.PICTURES)) } })
+                            }
                             if (section.id == SectionId.AGREEMENT) content.agreement?.let { GapDays(it, ui.allGapDays, actions::showAllGapDays, places) { date -> days.onDay(SectionId.AGREEMENT, date) } }
                         }
                     }
@@ -94,6 +109,7 @@ fun Sections(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, 
             }
         }
     }
+}
 
 @Composable
 private fun SectionHeader(section: Section, isOpen: Boolean, stacked: Boolean, modifier: Modifier, onToggle: () -> Unit) = Row(
@@ -167,6 +183,8 @@ private fun SectionContent(
     picked: LocalDate?,
     onPick: (LocalDate?) -> Unit,
     fit: Fit,
+    points: PointPick?,
+    speaks: Boolean,
     end: @Composable () -> Unit,
 ) = Column(
     Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 16.dp),
@@ -183,8 +201,8 @@ private fun SectionContent(
     if (chart != null) {
         val height = plotHeight(chart, if (section.id == SectionId.TEMPERATURE) 240.dp else 180.dp)
         Legend(chart)
-        WeatherChart(chart, picked, onPick, height)
-        ChartReadout(chart, picked)
+        WeatherChart(chart, picked, onPick, height, points = points)
+        ChartReadout(chart, points?.step?.date ?: picked, points?.step, speaks)
     } else if (section.loading) {
         Spacer(Modifier.height(180.dp))
     }
@@ -248,19 +266,22 @@ private fun Legend(chart: Chart) = FlowRow(
 
 /** A sample and its text, which wrap together. */
 @Composable
-private fun SampleText(text: String, color: Color, band: AqiBand? = null, sample: @Composable () -> Unit) =
+private fun SampleText(text: String, color: Color, band: AqiBand? = null, strong: Boolean = false, sample: @Composable () -> Unit) =
     Row(verticalAlignment = Alignment.CenterVertically) {
         sample()
         Spacer(Modifier.width(6.dp))
         if (band != null) Swatch(band, Modifier.padding(end = 6.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+        Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = if (strong) FontWeight.Bold else null, color = color)
     }
 
-/** The picked date's values. The longest texts hold its space, so the page doesn't move when a date is picked. */
+/**
+ * The picked date's values, or those around a picked [point]. The longest texts hold its space, so the page doesn't move
+ * when another is picked. It [speaks] each new one unless that was picked elsewhere.
+ */
 @Composable
-private fun ChartReadout(chart: Chart, picked: LocalDate?) = Box {
+private fun ChartReadout(chart: Chart, picked: LocalDate?, point: Moment?, speaks: Boolean) = Box {
     val longest = remember(chart) { chart.series.map { series -> series.texts.filterNotNull().maxByOrNull { it.length } } }
-    ReadoutLine(chart, chart.labels?.maxByOrNull { it.length } ?: "Dec 28", longest, chart.series.map { if (it.bands != null) AqiBand.GOOD else null }, chart.marks.firstOrNull()?.index, Modifier.alpha(0f).clearAndSetSemantics {})
+    ReadoutLine(chart, chart.labels?.maxByOrNull { it.length } ?: "Dec 28", longest, chart.series.map { if (it.bands != null) AqiBand.GOOD else null }, chart.marks.firstOrNull()?.index, point?.slot, Modifier.alpha(0f).clearAndSetSemantics {})
     val index = chart.dates.indexOf(picked)
     if (index < 0) {
         Text(
@@ -269,18 +290,18 @@ private fun ChartReadout(chart: Chart, picked: LocalDate?) = Box {
         )
     } else {
         ReadoutLine(
-            chart, chart.label(index), chart.series.map { it.texts[index] }, chart.series.map { it.bands?.get(index) }, index,
+            chart, chart.label(index), chart.series.map { it.texts[index] }, chart.series.map { it.bands?.get(index) }, index, point?.slot,
             Modifier.clearAndSetSemantics {
-                contentDescription = readoutDescription(chart, index)
-                liveRegion = LiveRegionMode.Polite
+                contentDescription = readoutDescription(chart, index, point)
+                if (speaks) liveRegion = LiveRegionMode.Polite
             },
         )
     }
 }
 
-/** "Dec 29. Day (12pm) -2°C. Night (12am) no reading". */
-internal fun readoutDescription(chart: Chart, index: Int): String = (
-    listOf(chart.label(index)) + chart.series.mapNotNull { series -> series.texts[index]?.let { "${series.name} ${spoken(it)}" } } +
+/** "Dec 29. Day (12pm) -2°C. Night (12am) no reading". With a picked [point], that comes first: "Night (12am), Dec 29". */
+internal fun readoutDescription(chart: Chart, index: Int, point: Moment? = null): String = (
+    listOf(point?.label ?: chart.label(index)) + chart.series.mapNotNull { series -> series.texts[index]?.let { "${series.name} ${spoken(it)}" } } +
         chart.marksAt(index).map { it.name }
     ).joinToString(". ")
 
@@ -288,11 +309,13 @@ internal fun readoutDescription(chart: Chart, index: Int): String = (
 private fun Chart.marksAt(index: Int?) = marks.filter { it.index == index && it.value == null }
 
 @Composable
-private fun ReadoutLine(chart: Chart, date: String, texts: List<String?>, bands: List<AqiBand?>, index: Int?, modifier: Modifier) = FlowRow(
+private fun ReadoutLine(chart: Chart, date: String, texts: List<String?>, bands: List<AqiBand?>, index: Int?, slot: Slot?, modifier: Modifier) = FlowRow(
     modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
 ) {
     val color = MaterialTheme.colorScheme.onSurface
     Text(date, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color)
-    chart.series.forEachIndexed { i, series -> texts[i]?.let { SampleText("${series.name} $it", color, bands[i]) { SeriesSample(series.style, series.compared) } } }
+    chart.series.forEachIndexed { i, series ->
+        texts[i]?.let { SampleText("${series.name} $it", color, bands[i], strong = slot != null && series.slot == slot) { SeriesSample(series.style, series.compared) } }
+    }
     chart.marksAt(index).forEach { SampleText(it.name, color) { MarkSample(it) } }
 }

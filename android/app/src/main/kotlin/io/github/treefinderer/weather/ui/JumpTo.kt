@@ -74,6 +74,9 @@ sealed interface Place {
     /** That button in Good days, whichever day is picked. */
     data object GoodDayButton : Place
 
+    /** The button in [date]'s table row that shows its picture. */
+    data class PictureButton(val date: LocalDate) : Place
+
     /** The game's card, and what it says after an answer or instead of a card. */
     data object GameCard : Place
     data object GameResult : Place

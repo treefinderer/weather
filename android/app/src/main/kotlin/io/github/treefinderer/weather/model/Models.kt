@@ -36,9 +36,21 @@ data class City(
     val country: String? = null,
     val timezone: String? = null,
     val lat: Double? = null,
+    val lon: Double? = null,
+    /** Null while no camera has been looked for. */
+    val webcam: Webcam? = null,
 ) {
     /** "Oslo, Oslo, Norway", skipping empty parts. */
     val place: String get() = listOf(name, admin1, country).filterNot { it.isNullOrEmpty() }.joinToString(", ")
+}
+
+/** What the server found for a city. */
+sealed interface Webcam {
+    /** No camera near the city. */
+    data object None : Webcam
+
+    /** Both addresses are https. The player's is loaded only when the user asks for it. */
+    data class Found(val name: String, val page: String, val player: String) : Webcam
 }
 
 /** A search result that can be added: Open-Meteo gives each place an id, which is also the city's id in the app. */
@@ -55,7 +67,7 @@ data class Place(
     val region: String get() = listOf(admin1, country).filterNot { it.isNullOrEmpty() }.joinToString(", ")
     val label: String get() = asCity().place
 
-    fun asCity() = City(id, name, admin1, country, timezone, lat)
+    fun asCity() = City(id, name, admin1, country, timezone, lat, lon)
 }
 
 /** One stored reading. Values are metric, and any can be missing. */
@@ -92,6 +104,15 @@ data class DailyPrecipitation(val date: LocalDate, val precipitationMm: Double?,
 /** One finished day's bright sun. */
 data class DailySunshine(val date: LocalDate, val seconds: Double?)
 
+/**
+ * A city's satellite picture. [path] names its file for good, and [address] gives it out for an hour; null when the server
+ * gave none. [box] is the picture's area: its lowest latitude and longitude, then its highest.
+ */
+data class Picture(val slot: Slot, val date: LocalDate, val layer: String, val box: List<Double>?, val path: String, val address: String?)
+
+/** A period's pictures, oldest first. [failed] when none of them got an address. */
+data class Pictures(val rows: List<Picture>, val failed: Boolean = false)
+
 /** One optional part of a city's weather, which loads and fails apart from the rest. */
 sealed interface Part<out T> {
     data object Loading : Part<Nothing>
@@ -111,6 +132,7 @@ data class Weather(
     val sea: Part<List<SeaReading>> = Part.Loading,
     val precipitation: Part<List<DailyPrecipitation>> = Part.Loading,
     val sunshine: Part<List<DailySunshine>> = Part.Loading,
+    val pictures: Part<Pictures> = Part.Loading,
 )
 
 /** One city's period: the readings, and what has arrived of the rest. */
@@ -124,6 +146,8 @@ data class CardWeather(
     val air: Latest<AirReading>? = null,
     val sea: Latest<SeaReading>? = null,
     val sunshine: Latest<DailySunshine>? = null,
+    /** The newest picture, or null when the city has none yet. */
+    val picture: Part<Picture?> = Part.Loading,
 )
 
 data class CityWithLatest(val city: City, val latest: List<Reading>, val weather: CardWeather = CardWeather())

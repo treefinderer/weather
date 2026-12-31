@@ -1,5 +1,6 @@
 package io.github.treefinderer.weather.data
 
+import coil3.ImageLoader
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.CityWithLatest
@@ -33,8 +34,11 @@ interface WeatherRepository {
     /** The unit and the cities in the order they were added, each with its latest readings. */
     fun cities(): Flow<Loaded<CityList>>
 
-    /** A city's readings from both sources, and its other weather, from [from] to [to], inclusive. */
-    fun history(cityId: Long, from: LocalDate, to: LocalDate): Flow<Loaded<HistoryRows>>
+    /**
+     * A city's readings from both sources, and its other weather, from [from] to [to], inclusive. Its satellite pictures
+     * are only read when asked for, and are otherwise a part that isn't offered.
+     */
+    fun history(cityId: Long, from: LocalDate, to: LocalDate, pictures: Boolean = false): Flow<Loaded<HistoryRows>>
 }
 
 /** One change to the signed-in account's list or settings. */
@@ -100,6 +104,15 @@ sealed interface SignInResult {
     data class ServerError(val message: String) : SignInResult
 }
 
+/** Loads the satellite pictures' files and keeps them for the open session only. */
+interface PictureStore {
+    /** Works until the next [clear], and then loads nothing more. */
+    val loader: ImageLoader
+
+    /** Removes every kept picture, from memory and from the phone's storage. */
+    fun clear()
+}
+
 /** The app's only way to a server. Nothing outside this package knows Supabase, HTTP or the addresses. */
 interface Backend {
     val account: AccountRepository
@@ -107,6 +120,7 @@ interface Backend {
     /** Read-only by its type. */
     val demo: WeatherRepository
     val places: PlaceSearch
+    val pictures: PictureStore
 
     /** Reads the stored session without using the network. True when there is one. */
     suspend fun restoreSession(): Boolean

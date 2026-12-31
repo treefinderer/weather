@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import io.github.treefinderer.weather.calc.PictureText
+import io.github.treefinderer.weather.calc.WebcamText
 
 private val LINKS = listOf(
     "Open-Meteo" to "https://open-meteo.com/",
@@ -27,6 +29,9 @@ private val LINKS = listOf(
     "E.U. Copernicus Marine Service" to "https://marine.copernicus.eu/",
     "GeoNames" to "https://www.geonames.org/",
     "CC BY 4.0" to "https://creativecommons.org/licenses/by/4.0/",
+    "NASA GIBS / EOSDIS" to "https://www.earthdata.nasa.gov/gibs",
+) + WebcamText.CREDIT_LINKS + listOf(
+    "Source code on GitHub" to "https://github.com/treefinderer/weather",
 )
 
 @Composable
@@ -45,6 +50,8 @@ fun AboutScreen(onBack: () -> Unit, onLink: (String) -> Unit) = Page(BarActions(
                 "Air quality from Open-Meteo (CC BY 4.0), using Copernicus Atmosphere Monitoring Service data.",
                 "Sea temperature from Open-Meteo Marine (CC BY 4.0), generated using E.U. Copernicus Marine Service information.",
                 "City search from Open-Meteo, using GeoNames data (CC BY 4.0).",
+                PictureText.CREDIT + ".",
+                "${WebcamText.CREDIT} windy.com - add new webcam.",
                 "Average is calculated by this app.",
             ).forEach { Text(it, Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp), style = body) }
             HorizontalDivider(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)

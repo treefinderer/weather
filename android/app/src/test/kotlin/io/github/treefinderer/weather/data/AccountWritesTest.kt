@@ -1,11 +1,13 @@
 package io.github.treefinderer.weather.data
 
+import io.github.treefinderer.weather.FakePictures
 import io.github.treefinderer.weather.calc.AccountText
 import io.github.treefinderer.weather.calc.CityText
 import io.github.treefinderer.weather.model.AirReading
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityWithLatest
 import io.github.treefinderer.weather.model.Latest
+import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -14,6 +16,19 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.OutgoingContent
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.PrintStream
+import java.net.ConnectException
+import java.net.UnknownHostException
+import java.time.Instant
+import java.time.LocalDate
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
+import java.util.logging.Logger
+import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,19 +57,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import java.io.PrintStream
-import java.net.ConnectException
-import java.net.UnknownHostException
-import java.time.Instant
-import java.time.LocalDate
-import java.util.logging.Handler
-import java.util.logging.Level
-import java.util.logging.LogRecord
-import java.util.logging.Logger
-import javax.net.ssl.SSLHandshakeException
 
 private const val EMAIL = "test@example.com"
 private const val OLD = "Abcdefghi1"
@@ -75,7 +77,7 @@ class AccountWritesTest {
         private val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val server = MockServer(dispatcher)
         val store = MemoryStore(stored)
-        val backend = SupabaseBackend(server.engine, store.sessions, Instant::now, dispatcher, server.engine)
+        val backend = SupabaseBackend(server.engine, store.sessions, Instant::now, dispatcher, server.engine, FakePictures())
         val account get() = backend.account
         val writes get() = server.requests.filterNot { it.isRead || it.isRefresh || it.path == "auth/v1/logout" }
         fun answer(reply: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData) { server.respondTo = reply }
@@ -216,6 +218,8 @@ class AccountWritesTest {
                 "latest_readings" -> json("""[{"city_id":3143244,"source":"open-meteo","slot":"day","local_date":"2026-12-29","temperature_c":4}]""")
                 "latest_air_quality" -> json("""[{"city_id":3143244,"slot":"day","local_date":"2026-12-29","european_aqi":20}]""")
                 "latest_sea_temperature" -> json("[]")
+                "latest_pictures" -> json("""[{"city_id":3143244,"local_date":"2026-12-28","slot":"day","layer":"TrueColor","bbox":[58,8,61,13],"storage_path":"3143244/2026-12-28/day.jpg"}]""")
+                "city-pictures" -> json("""[{"path":"3143244/2026-12-28/day.jpg","signedURL":"/object/sign/city-pictures/3143244/2026-12-28/day.jpg?token=t","error":null}]""")
                 else -> json("{}", 500)
             }
         }
@@ -225,8 +229,9 @@ class AccountWritesTest {
         assertEquals(Latest(AirReading(Slot.DAY, LocalDate.of(2026, 12, 29), aqi = 20.0)), steps.last().weather.air)
         assertEquals(Latest(null), steps.last().weather.sea)
         assertNull("a failed read stays out", steps.last().weather.sunshine)
-        assertEquals(setOf("latest_readings", "latest_air_quality", "latest_sea_temperature", "latest_sunshine"), world.server.requests.map { it.path.substringAfterLast('/') }.toSet())
-        world.server.requests.forEach { assertTrue(it.isRead); assertEquals("eq.3143244", it.url.parameters["city_id"]) }
+        assertTrue((steps.last().weather.picture as Part.Ready).value!!.address!!.endsWith("/3143244/2026-12-28/day.jpg?token=t"))
+        assertEquals(setOf("latest_readings", "latest_air_quality", "latest_sea_temperature", "latest_sunshine", "latest_pictures", "city-pictures"), world.server.requests.map { it.path.substringAfterLast('/') }.toSet())
+        world.server.requests.filterNot { it.path.startsWith("storage/") }.forEach { assertTrue(it.isRead); assertEquals("eq.3143244", it.url.parameters["city_id"]) }
     }
 
     // --- Unknown outcomes ---

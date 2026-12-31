@@ -33,11 +33,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.treefinderer.weather.calc.AQI
@@ -48,13 +50,16 @@ import io.github.treefinderer.weather.calc.TableRow
 import io.github.treefinderer.weather.model.Slot
 import java.time.LocalDate
 
-/** Dates that open to show their other fields. [marked] stands out. [stacked] puts labels and values on lines of their own. */
+/** Dates that open to show their other fields. [marked] and [selected] stand out. [stacked] puts labels and values on lines of their own. */
 @Composable
 fun ReadingsTable(
     rows: List<TableRow>,
     open: Set<LocalDate>,
     marked: LocalDate?,
+    /** The date whose picture the viewer shows. */
+    selected: LocalDate?,
     onToggle: (LocalDate) -> Unit,
+    onPicture: (LocalDate) -> Unit,
     stacked: Boolean,
     places: Places,
     /** Goes under the marked row's date. */
@@ -68,19 +73,33 @@ fun ReadingsTable(
     rows.forEachIndexed { i, row ->
         if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = WxTheme.colors.chartGrid)
         val isOpen = row.date in open && !row.isEmpty
+        val picture: (@Composable () -> Unit)? = if (!row.hasPicture) null else ({
+            CompositionLocalProvider(LocalRippleConfiguration provides NoFocusFill) {
+                OutlinedAction("Show picture", { onPicture(row.date) }, Modifier.place(places, Place.PictureButton(row.date)), filled = true, spoken = "Show picture, ${row.label}")
+            }
+        })
         if (row.date == marked) {
             CompositionLocalProvider(LocalRippleConfiguration provides NoFocusFill) {
-                DateRow(row, isOpen, { onToggle(row.date) }, stacked, Modifier.place(places, Place.MarkedRow), isMarked = true, wayBack)
+                DateRow(row, isOpen, { onToggle(row.date) }, stacked, Modifier.place(places, Place.MarkedRow), isMarked = true, row.date == selected, picture, wayBack)
             }
         } else {
-            DateRow(row, isOpen, { onToggle(row.date) }, stacked)
+            DateRow(row, isOpen, { onToggle(row.date) }, stacked, isSelected = row.date == selected, picture = picture)
         }
     }
 }
 
 @Composable
-private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacked: Boolean, modifier: Modifier = Modifier, isMarked: Boolean = false, wayBack: (@Composable () -> Unit)? = null) = Column(
-    Modifier.fillMaxWidth().then(if (isMarked) Modifier.mark(WxTheme.colors.softFill, WxTheme.colors.chartGap) else Modifier),
+private fun DateRow(
+    row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacked: Boolean, modifier: Modifier = Modifier, isMarked: Boolean = false, isSelected: Boolean = false,
+    picture: (@Composable () -> Unit)? = null, wayBack: (@Composable () -> Unit)? = null,
+) = Column(
+    Modifier.fillMaxWidth().mark(
+        if (isMarked) WxTheme.colors.softFill else if (isSelected) WxTheme.colors.pickFill else Color.Transparent,
+        listOfNotNull(
+            if (isMarked) WxTheme.colors.chartGap to 4.dp else null,
+            if (isSelected) MaterialTheme.colorScheme.onSurface to 3.dp else null,
+        ),
+    ),
 ) {
     val date = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (isMarked) FontWeight.Bold else FontWeight.Medium)
     val button = if (row.isEmpty) Modifier else Modifier
@@ -93,6 +112,7 @@ private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacke
             .then(button)
             .semantics(mergeDescendants = true) {
                 contentDescription = rowDescription(row)
+                if (isSelected) selected = true
                 if (!row.isEmpty) stateDescription = if (isOpen) "Expanded" else "Collapsed"
             }
             .heightIn(min = 48.dp),
@@ -119,6 +139,7 @@ private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacke
             Column(Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp)) {
                 SlotDetails(Slot.DAY, row.day)
                 SlotDetails(Slot.NIGHT, row.night)
+                if (picture != null) Box(Modifier.padding(top = 12.dp)) { picture() }
             }
         } else {
             Column(Modifier.padding(bottom = 8.dp)) {
@@ -132,16 +153,21 @@ private fun DateRow(row: TableRow, isOpen: Boolean, onToggle: () -> Unit, stacke
                         },
                     )
                 }
+                if (picture != null) Box(Modifier.padding(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 4.dp)) { picture() }
             }
         }
     }
 }
 
-/** A fill, and a bar on the left edge. */
-private fun Modifier.mark(fill: Color, bar: Color) = drawBehind {
+/** A fill, and [bars] side by side from the left edge, each with its width. */
+private fun Modifier.mark(fill: Color, bars: List<Pair<Color, Dp>>) = drawBehind {
     drawRect(fill)
-    val width = 4.dp.toPx()
-    drawRect(bar, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f, 0f), Size(width, size.height))
+    var from = 0f
+    bars.forEach { (color, across) ->
+        val width = across.toPx()
+        drawRect(color, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - from - width else from, 0f), Size(width, size.height))
+        from += width
+    }
 }
 
 /** Label 88dp and chevron 20dp, both growing with the text, and the rest shared by Day and Night. */

@@ -1,5 +1,6 @@
 package io.github.treefinderer.weather
 
+import coil3.ImageLoader
 import io.github.treefinderer.weather.calc.Activity
 import io.github.treefinderer.weather.calc.ExploreMemory
 import io.github.treefinderer.weather.calc.GameScore
@@ -8,6 +9,7 @@ import io.github.treefinderer.weather.data.AccountRepository
 import io.github.treefinderer.weather.data.Backend
 import io.github.treefinderer.weather.data.Change
 import io.github.treefinderer.weather.data.Loaded
+import io.github.treefinderer.weather.data.PictureStore
 import io.github.treefinderer.weather.data.PlaceSearch
 import io.github.treefinderer.weather.data.SignInResult
 import io.github.treefinderer.weather.data.SignUpResult
@@ -24,6 +26,8 @@ import io.github.treefinderer.weather.model.DailySunshine
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
+import io.github.treefinderer.weather.model.Picture
+import io.github.treefinderer.weather.model.Pictures
 import io.github.treefinderer.weather.model.Place
 import io.github.treefinderer.weather.model.Provider
 import io.github.treefinderer.weather.model.Reading
@@ -31,17 +35,18 @@ import io.github.treefinderer.weather.model.SeaReading
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
+import io.github.treefinderer.weather.model.Webcam
 import io.github.treefinderer.weather.ui.OpenSections
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import java.time.LocalDate
 
 /** Made-up data, answered as each test sets it. */
 open class FakeRepository : WeatherRepository {
-    data class HistoryRequest(val cityId: Long, val from: LocalDate, val to: LocalDate)
+    data class HistoryRequest(val cityId: Long, val from: LocalDate, val to: LocalDate, val pictures: Boolean = false)
 
     var onCities: suspend () -> Loaded<CityList> = { Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
     var onHistory: suspend (HistoryRequest) -> Loaded<List<Reading>> = { Loaded.Success(Samples.readings(it.from, it.to)) }
@@ -63,13 +68,13 @@ open class FakeRepository : WeatherRepository {
         }
     }
 
-    override fun history(cityId: Long, from: LocalDate, to: LocalDate) = flow {
-        val request = HistoryRequest(cityId, from, to)
+    override fun history(cityId: Long, from: LocalDate, to: LocalDate, pictures: Boolean) = flow {
+        val request = HistoryRequest(cityId, from, to, pictures)
         historyRequests += request
         when (val reply = onHistory(request)) {
             is Loaded.Success -> {
-                emit(Loaded.Success(HistoryRows(reply.value)))
-                emitAll(onWeather(request).map { Loaded.Success(HistoryRows(reply.value, it)) })
+                emit(Loaded.Success(HistoryRows(reply.value, Weather(pictures = if (pictures) Part.Loading else Part.NotOffered))))
+                emitAll(onWeather(request).map { Loaded.Success(HistoryRows(reply.value, if (pictures) it else it.copy(pictures = Part.NotOffered))) })
             }
             is Loaded.Failed -> emit(Loaded.Failed)
             is Loaded.SessionEnded -> emit(Loaded.SessionEnded)
@@ -101,7 +106,22 @@ class FakeAccount : FakeRepository(), AccountRepository {
     }
 }
 
+/** Loads nothing by itself. The UI tests give it a loader with made-up pictures. */
+class FakePictures : PictureStore {
+    var onLoader: () -> ImageLoader = { error("No loader in this test") }
+
+    /** Whether the file at this address loads. */
+    var onFile: suspend (address: String) -> Boolean = { true }
+    val files = mutableListOf<String>()
+    var clears = 0
+    override val loader get() = onLoader()
+    override fun clear() {
+        clears++
+    }
+}
+
 class FakeBackend : Backend {
+    override val pictures = FakePictures()
     override val account = FakeAccount()
     override val demo = FakeRepository()
     var onFind: suspend (String) -> List<Place>? = { emptyList() }
@@ -152,8 +172,8 @@ class FakeBackend : Backend {
 }
 
 object Samples {
-    val oslo = City(3143244, "Oslo", "Oslo", "Norway", "Europe/Oslo", 59.91273)
-    val lisbon = City(2267057, "Lisbon", null, "Portugal", "Europe/Lisbon", 38.71667)
+    val oslo = City(3143244, "Oslo", "Oslo", "Norway", "Europe/Oslo", 59.91273, 10.74609, Webcam.Found("Oslo › South: Harbour", "https://webcams.example/oslo", "https://webcams.example/player/oslo"))
+    val lisbon = City(2267057, "Lisbon", null, "Portugal", "Europe/Lisbon", 38.71667, -9.13333, Webcam.None)
 
     /** Two sources, day and night, for every date, except a gap of three dates in each month. */
     fun readings(from: LocalDate, to: LocalDate): List<Reading> =
@@ -182,6 +202,12 @@ object Samples {
 
     private fun days(from: LocalDate, to: LocalDate) = generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.toList()
 
+    /** A picture of the area around [city], which is in the middle of it. */
+    fun picture(city: City, date: LocalDate, slot: Slot) = "${city.id}/$date/${slot.key}.jpg".let { path ->
+        val layer = if (slot == Slot.NIGHT) "VIIRS_NOAA20_Brightness_Temp_BandI5_Night" else "VIIRS_NOAA20_CorrectedReflectance_TrueColor"
+        Picture(slot, date, layer, listOf(city.lat!! - 1.35, city.lon!! - 2.7, city.lat + 1.35, city.lon + 2.7), path, "https://pictures.example/$path?token=1")
+    }
+
     /** Every optional part, with gaps in the daily totals and nothing after [to]'s day before. */
     fun weather(from: LocalDate, to: LocalDate): Weather {
         val finished = days(from, to.minusDays(1)).filter { it.dayOfMonth % 7 != 0 }
@@ -201,6 +227,7 @@ object Samples {
             sea = Part.Ready(days(from, to).flatMap { listOf(SeaReading(Slot.DAY, it, 8.0 + it.dayOfYear % 3), SeaReading(Slot.NIGHT, it, 7.5)) }),
             precipitation = Part.Ready(finished.map { DailyPrecipitation(it, (it.dayOfYear % 6) * 1.5, if (it.monthValue in 4..10) 0.0 else (it.dayOfYear % 5) * 0.8) }),
             sunshine = Part.Ready(finished.map { DailySunshine(it, (it.dayOfYear % 5) * 5400.0) }),
+            pictures = Part.Ready(Pictures(finished.flatMap { listOf(picture(oslo, it, Slot.NIGHT), picture(oslo, it, Slot.DAY)) })),
         )
     }
 
@@ -211,7 +238,8 @@ object Samples {
             Latest(AirReading(Slot.DAY, today, 32.0, 8.4, 2.0, 0.0, 240.0, 3.0)),
             Latest(SeaReading(Slot.NIGHT, today, 7.6)),
             Latest(DailySunshine(today.minusDays(1), 12240.0)),
-        ) else CardWeather(Latest(null), Latest(null), Latest(null))
+            Part.Ready(picture(city, today.minusDays(1), Slot.DAY)),
+        ) else CardWeather(Latest(null), Latest(null), Latest(null), Part.Ready(null))
     }
 
     private val latest = LocalDate.of(2026, 12, 29).let { readings(it, it) }

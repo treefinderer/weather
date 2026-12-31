@@ -6,6 +6,7 @@ import io.github.treefinderer.weather.data.parseJson
 import io.github.treefinderer.weather.data.text
 import io.github.treefinderer.weather.data.toAir
 import io.github.treefinderer.weather.data.toCity
+import io.github.treefinderer.weather.data.toPicture
 import io.github.treefinderer.weather.data.toPlaces
 import io.github.treefinderer.weather.data.toPrecipitation
 import io.github.treefinderer.weather.data.toReading
@@ -14,14 +15,22 @@ import io.github.treefinderer.weather.data.toSea
 import io.github.treefinderer.weather.data.toSunshine
 import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.CardWeather
+import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityWithLatest
 import io.github.treefinderer.weather.model.HistoryRows
 import io.github.treefinderer.weather.model.Latest
 import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Period
+import io.github.treefinderer.weather.model.Picture
+import io.github.treefinderer.weather.model.Pictures
+import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.SourceChoice
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
+import io.github.treefinderer.weather.model.Webcam
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -34,9 +43,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.time.Instant
-import java.time.LocalDate
 
 /** The app must show what the website shows: both suites read tests/fixtures/android-parity.json (specs 0013 and 0029). */
 class ParityTest {
@@ -167,7 +173,7 @@ class ParityTest {
         val facts = shown.facts.map { listOf(it.label, it.value, it.note!!) }
         val short = shown.facts.map { listOf("${it.label} ${it.value}", it.note!!) }
         return when (shown.id) {
-            SectionId.DAYLIGHT, SectionId.TEMPERATURE, SectionId.AVERAGES, SectionId.AGREEMENT, SectionId.STORY, SectionId.GOOD_DAYS, SectionId.GAME -> emptyList()
+            SectionId.DAYLIGHT, SectionId.TEMPERATURE, SectionId.PICTURES, SectionId.AVERAGES, SectionId.AGREEMENT, SectionId.STORY, SectionId.GOOD_DAYS, SectionId.GAME -> emptyList()
             SectionId.AIR -> listOf(listOf("Air quality peak", key, if (shown.message != null) "Not recorded yet" else at))
             SectionId.UV_POLLEN -> if (shown.message != null) listOf(listOf("UV and pollen peak", key, "Not recorded yet")) else {
                 assertEquals("a line for each type", shown.facts.map { "${it.label} ${it.value}" }, shown.captions.drop(1))
@@ -514,12 +520,102 @@ class ParityTest {
         assertEquals(null, passwordProblem("Abcdefghi1", "Abcdefghi1"))
     }
 
+    // --- Phase 5 ---
+
+    private val phase5 = fixture.getValue("phase5").jsonObject
+    private val picturedCities = phase5["cities"].objects()
+    private val brokenFiles = picturedCities.flatMap { it.texts("broken") }
+
+    /** A city's pictures as the app has them when the [server] does this. */
+    private fun JsonObject.pictures(server: String): Part<Pictures> {
+        if (server == "no list") return Part.Failed
+        val gone = texts("unsigned")
+        val rows = this["pictures"].objects().map { it.toPicture()!! }
+        return Part.Ready(Pictures(rows.map { it.copy(address = if (server == "no urls" || it.path in gone) null else "https://example.invalid/${it.path}") }, failed = server == "no urls"))
+    }
+
+    /**
+     * What a frame shows, as the fixture has it: file, spoken text, message, marker and caption. A file that doesn't load
+     * is the frame's own part, which takes the message and [credit] then.
+     */
+    private fun shown(picture: Picture?, message: String?, city: City, credit: String): List<Any?> {
+        val broken = picture?.path in brokenFiles
+        if (picture == null || broken) return listOf("", "", if (broken) PictureText.UNAVAILABLE else message, null, credit)
+        val spot = picture.spot(city)?.let { listOf(it.left, it.top).map(::hundredths) }
+        return listOf(picture.path, PictureText.description(picture, city.name), "", spot, PictureText.caption(picture))
+    }
+
+    private fun JsonObject.frame() = listOf(string("picture"), string("alt"), string("message"), (this["marker"] as? JsonArray)?.map { hundredths(it.jsonPrimitive.double) }, string("caption"))
+
+    /** Of a percent, far less than a pixel. The browser rounds the last digits its own way. */
+    private fun hundredths(percent: Double) = Math.round(percent * 100) / 100.0
+
+    @Test
+    fun `cards with pictures and webcams`() {
+        val servers = phase5["cards"].objects()
+        servers.forEach { reply ->
+            val server = reply.string("server")
+            reply["cities"].objects().zip(picturedCities).forEach { (expected, row) ->
+                val city = JsonObject(row + row.getValue("webcam").jsonObject).toCity()!!
+                val where = "${city.name}, $server"
+                val latest = when (val pictures = row.pictures(server)) {
+                    is Part.Ready -> if (pictures.value.failed) Part.Failed else Part.Ready(pictures.value.rows.lastOrNull())
+                    else -> Part.Failed
+                }
+                val card = cardPicture(latest)
+                assertEquals(where, expected.frame(), shown(card.picture, card.message, city, ""))
+                val block = expected.getValue("webcam") as? JsonObject
+                val webcam = city.webcam
+                assertEquals(where, block?.string("none")?.ifEmpty { null }, if (webcam is Webcam.None) WebcamText.NONE else null)
+                assertEquals(where, block?.string("button").orEmpty(), if (webcam is Webcam.Found) WebcamText.OPEN else "")
+                if (block == null || webcam !is Webcam.Found) return@forEach
+                assertEquals(where, block.string("spoken"), "${WebcamText.OPEN}: ${webcam.name}")
+                assertEquals(where, block.string("credit"), "${WebcamText.CREDIT} " + WebcamText.CREDIT_LINKS.joinToString(" - ") { it.first })
+                assertEquals(where, block["links"].orEmpty().map { link -> link.jsonArray.map { it.jsonPrimitive.content } }, (listOf(webcam.name to webcam.page) + WebcamText.CREDIT_LINKS).map { it.toList() })
+            }
+        }
+        assertEquals("every city, with every kind of failure", listOf(4, 4, 4), servers.map { it["cities"].objects().size })
+    }
+
+    @Test
+    fun `the picture viewer and what is linked to it`() {
+        var checked = 0
+        phase5["histories"].objects().forEach { expected ->
+            val row = picturedCities.single { it.text("id") == expected.text("city") }
+            val city = row.toCity()!!
+            val server = expected.string("server")
+            val where = "${city.name} ${expected.string("period")} ${expected.string("source")}, $server"
+            val range = expected.range(row)
+            val pictures = when (val all = row.pictures(server)) {
+                is Part.Ready -> Part.Ready(all.value.copy(rows = all.value.rows.filter { it.date in range.from..range.to }))
+                else -> all
+            }
+            val content = historyContent(row.input(range, expected.source(), TemperatureUnit.C, pictures))
+            assertEquals("$where dates", expected.texts("dates"), content.table.map { it.date.toString() })
+            val steps = expected["steps"].objects()
+            assertEquals("$where steps", steps.map { it.string("label") }, content.steps.map { it.label })
+            assertEquals("$where opens on", expected.string("opens").toInt(), content.steps.indexOf(defaultStep(content.steps, pictures)))
+            steps.zip(content.steps).forEach { (step, moment) ->
+                val shown = viewer(content.steps, moment, pictures, todayIn(city.timezone, now))
+                val at = "$where ${step.string("label")}"
+                assertEquals(at, step.frame(), shown(shown.picture, shown.message, city, PictureText.CREDIT))
+                assertEquals(at, step.string("older").toBoolean() to step.string("newer").toBoolean(), (shown.older != null) to (shown.newer != null))
+                assertEquals(at, step.texts("point").map { it.toInt() }, listOf(if (moment.slot == Slot.DAY) 0 else 1, content.chart(SectionId.TEMPERATURE).dates.indexOf(moment.date)))
+                assertEquals(at, step.texts("cells"), listOf(moment.date.toString(), moment.slot.key))
+                // The button in the row is for dates with a picture.
+                assertEquals(at, (pictures as? Part.Ready)?.value?.rows.orEmpty().any { it.date == moment.date }, content.table.single { it.date == moment.date }.hasPicture)
+                checked++
+            }
+        }
+        assertTrue("$checked steps", checked >= 40)
+    }
+
     private fun JsonElement?.row() = this as? JsonObject
 
     private fun JsonElement?.orEmpty(): JsonArray = this as? JsonArray ?: JsonArray(emptyList())
 
     /** A city's rows of a period, as the server would send them. */
-    private fun JsonObject.input(range: DateRange, source: SourceChoice, unit: TemperatureUnit): HistoryInput {
+    private fun JsonObject.input(range: DateRange, source: SourceChoice, unit: TemperatureUnit, pictures: Part<Pictures> = Part.NotOffered): HistoryInput {
         val city = toCity()!!
         fun <T> rows(key: String, map: (JsonObject) -> T?) =
             this[key].objects().filter { LocalDate.parse(it.string("local_date")) in range.from..range.to }.mapNotNull(map)
@@ -528,6 +624,7 @@ class ParityTest {
             sea = Part.Ready(rows("sea") { it.toSea() }),
             precipitation = Part.Ready(rows("precip") { it.toPrecipitation() }),
             sunshine = Part.Ready(rows("sunshine") { it.toSunshine() }),
+            pictures = pictures,
         )
         return HistoryInput(HistoryRows(rows("readings") { it.toReading() }, weather), source, unit, range, todayIn(city.timezone, now), city.lat)
     }

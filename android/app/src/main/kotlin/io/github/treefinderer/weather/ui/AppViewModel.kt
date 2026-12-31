@@ -3,6 +3,7 @@ package io.github.treefinderer.weather.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.ImageLoader
 import io.github.treefinderer.weather.calc.ExploreMemory
 import io.github.treefinderer.weather.calc.SectionId
 import io.github.treefinderer.weather.data.Backend
@@ -16,6 +17,7 @@ import io.github.treefinderer.weather.model.CardWeather
 import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.CityWithLatest
+import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Place
 import io.github.treefinderer.weather.model.TemperatureUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -66,8 +68,8 @@ data class SignInUi(
 /** [failed] with a [list] is a failed refresh: the list stays on screen. */
 data class CitiesUi(val list: CityList? = null, val loading: Boolean = false, val failed: Boolean = false)
 
-/** Data older than this is loaded again when its screen comes back. */
-val STALE_AFTER: Duration = Duration.ofHours(1)
+/** Data older than this is loaded again when its screen comes back. The pictures' addresses end after an hour, so it is less. */
+val STALE_AFTER: Duration = Duration.ofMinutes(50)
 
 /** The session, the sign-in form and the city list, shared by every screen. */
 class AppViewModel(
@@ -111,6 +113,9 @@ class AppViewModel(
     /** Everything that is sent for the account. */
     val tasks = AccountTasks(viewModelScope, backend.account, ::changed, ::sessionEnded)
     val places: PlaceSearch get() = backend.places
+
+    /** Loads the open session's pictures. Ask once for each session: after it, it loads nothing. */
+    val pictureLoader: ImageLoader get() = backend.pictures.loader
     val email: String? get() = backend.email()
 
     /** The open session's repository. */
@@ -124,6 +129,8 @@ class AppViewModel(
                 _session.value = Session.Open(demo = false, id = saved[SESSION_ID] ?: nextId())
                 loadCities()
             } else {
+                // What an earlier session left when the app was closed.
+                backend.pictures.clear()
                 _session.value = Session.SignedOut
             }
         }
@@ -277,6 +284,7 @@ class AppViewModel(
         _cities.value = CitiesUi()
         _signIn.value = SignInUi(error = error, errorText = error?.text.orEmpty())
         _session.value = Session.SignedOut
+        backend.pictures.clear()
     }
 
     fun city(id: Long): City? = _cities.value.list?.cities?.find { it.city.id == id }?.city
@@ -326,7 +334,10 @@ class AppViewModel(
     /** A city that was just added can have its readings before the list does. */
     private fun CityWithLatest.keeping(old: CityWithLatest): CityWithLatest = copy(
         latest = latest.ifEmpty { old.latest },
-        weather = CardWeather(weather.air ?: old.weather.air, weather.sea ?: old.weather.sea, weather.sunshine ?: old.weather.sunshine),
+        weather = CardWeather(
+            weather.air ?: old.weather.air, weather.sea ?: old.weather.sea, weather.sunshine ?: old.weather.sunshine,
+            old.weather.picture.takeIf { it is Part.Ready && (weather.picture is Part.Loading || weather.picture is Part.Failed) } ?: weather.picture,
+        ),
     )
 
     /** Your cities came on screen. */

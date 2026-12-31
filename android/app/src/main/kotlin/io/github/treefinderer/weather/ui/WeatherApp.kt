@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -165,12 +167,14 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
     val nav = rememberNavController()
     val open = browser()
     val cities by app.cities.collectAsStateWithLifecycle()
+    // Kept, so that a screen that is still leaving can't ask for the next session's.
+    val pictures = remember { app.pictureLoader }
     val controls = if (demo) DemoControls(cities.list?.unit ?: TemperatureUnit.C, app::setUnit, app::exitDemo) else null
     fun bar(refreshing: Boolean, onRefresh: () -> Unit, onBack: (() -> Unit)? = null) = BarActions(
         onBack = onBack, onRefresh = onRefresh, refreshing = refreshing, onAbout = { nav.open(ABOUT) },
         onSettings = if (demo) null else ({ nav.open(SETTINGS) }), leaveLabel = if (demo) "Exit demo" else "Sign out", onLeave = if (demo) app::exitDemo else app::signOut,
     )
-    Screens(nav, CITIES, app.tasks) {
+    CompositionLocalProvider(LocalPictureLoader provides pictures) { Screens(nav, CITIES, app.tasks) {
         composable(CITIES) {
             val ui = cities
             val tasks by app.tasks.all.collectAsStateWithLifecycle()
@@ -182,7 +186,7 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
             BackHandler(enabled = demo) { app.exitDemo() }
             CitiesScreen(
                 ui, app.now, bar(ui.loading && ui.list != null, { app.loadCities() }), controls, edits,
-                onRefresh = { app.loadCities() }, onCity = { nav.open("$HISTORY/$it") },
+                viewModel { LiveViewModel() }, onRefresh = { app.loadCities() }, onDetails = app::citiesShown, onCity = { nav.open("$HISTORY/$it") }, onLink = open,
             )
         }
         // The demo doesn't have these screens at all, so nothing leads to them.
@@ -208,7 +212,7 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
             }
         }
         composable(ABOUT) { AboutScreen(nav::back, open) }
-    }
+    } }
 }
 
 @Composable

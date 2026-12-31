@@ -192,6 +192,8 @@ fun OutlinedAction(
     enabled: Boolean = true,
     /** Over the page's content, so it needs a fill and a shadow. */
     pinned: Boolean = false,
+    /** On a coloured fill, where its text needs one of its own. */
+    filled: Boolean = false,
     spoken: String = text,
     icon: (@Composable () -> Unit)? = null,
 ) {
@@ -201,7 +203,7 @@ fun OutlinedAction(
         enabled = enabled,
         border = BorderStroke(1.dp, primary),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (pinned) MaterialTheme.colorScheme.surface else Color.Transparent, contentColor = primary, disabledContentColor = primary,
+            containerColor = if (pinned || filled) MaterialTheme.colorScheme.surface else Color.Transparent, contentColor = primary, disabledContentColor = primary,
         ),
         elevation = if (pinned) ButtonDefaults.buttonElevation(3.dp, 3.dp, 3.dp, 3.dp) else null,
         contentPadding = ButtonPadding,

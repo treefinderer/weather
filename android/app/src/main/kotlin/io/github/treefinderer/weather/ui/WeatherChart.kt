@@ -53,12 +53,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import io.github.treefinderer.weather.calc.Chart
 import io.github.treefinderer.weather.calc.Mark
+import io.github.treefinderer.weather.calc.Moment
 import io.github.treefinderer.weather.calc.Plot
 import io.github.treefinderer.weather.calc.Series
 import io.github.treefinderer.weather.calc.SeriesStyle
 import io.github.treefinderer.weather.calc.WEEK_OF
 import io.github.treefinderer.weather.calc.dateLabels
 import io.github.treefinderer.weather.calc.endsFit
+import io.github.treefinderer.weather.model.Slot
 import java.time.LocalDate
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -194,12 +196,27 @@ fun plotHeight(chart: Chart, single: Dp = 180.dp): Dp {
 }
 
 /**
+ * For a chart where one point is picked, by day or by night, instead of a date. It always has one, [step], and [steps] are
+ * all that can be picked, oldest first. One without a value on the chart can only be reached step by step.
+ */
+class PointPick(val step: Moment, val steps: List<Moment>, val onPick: (Moment) -> Unit)
+
+/** The slot that the main city's own temperatures are for. Null for every other line. */
+internal val Series.slot: Slot?
+    get() = when (style) {
+        SeriesStyle.DAY -> Slot.DAY
+        SeriesStyle.NIGHT -> Slot.NIGHT
+        else -> null
+    }.takeIf { !compared }
+
+/**
  * One to four plots that share their dates and one guide line. One stop for a screen reader and the keyboard; the drawn
  * text is silent. [onSelect] gets the picked date, or null to clear it. It is drawn only when it is within a screen's
- * height of the visible part of the page; until then it is an empty box of the same height.
+ * height of the visible part of the page; until then it is an empty box of the same height. With [points], those are
+ * picked instead of dates.
  */
 @Composable
-fun WeatherChart(chart: Chart, selected: LocalDate?, onSelect: (LocalDate?) -> Unit, plotHeight: Dp, modifier: Modifier = Modifier) {
+fun WeatherChart(chart: Chart, selected: LocalDate?, onSelect: (LocalDate?) -> Unit, plotHeight: Dp, modifier: Modifier = Modifier, points: PointPick? = null) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val dates = chart.dates
         val density = LocalDensity.current
@@ -213,12 +230,20 @@ fun WeatherChart(chart: Chart, selected: LocalDate?, onSelect: (LocalDate?) -> U
 
         /** The next or previous date from the picked one, or the newest date when none is picked. */
         fun step(by: Int) {
+            if (points != null) return points.onPick(points.steps[(points.steps.indexOf(points.step) + by).coerceIn(points.steps.indices)])
             val index = dates.indexOf(selected)
             onSelect(if (index < 0) dates.last() else dates[(index + by).coerceIn(dates.indices)])
         }
 
         val picked by rememberUpdatedState(selected)
         val select by rememberUpdatedState(onSelect)
+        val pick by rememberUpdatedState(points)
+        /** What a finger at this place picks. [again] clears a date that is picked already. */
+        fun touch(at: Offset, layout: ChartLayout, again: Boolean) {
+            pick?.let { points -> return layout.pointAt(at, points.steps)?.let(points.onPick) ?: Unit }
+            val date = layout.dateAt(at.x)
+            select(if (again && date == picked) null else date)
+        }
         var near by remember { mutableStateOf(false) }
 
         Box(
@@ -232,9 +257,9 @@ fun WeatherChart(chart: Chart, selected: LocalDate?, onSelect: (LocalDate?) -> U
                     when (event.key) {
                         Key.DirectionLeft -> step(-1)
                         Key.DirectionRight -> step(1)
-                        Key.MoveHome -> onSelect(dates.first())
-                        Key.MoveEnd -> onSelect(dates.last())
-                        Key.Escape -> if (selected == null) return@onKeyEvent false else onSelect(null)
+                        Key.MoveHome -> if (points != null) points.onPick(points.steps.first()) else onSelect(dates.first())
+                        Key.MoveEnd -> if (points != null) points.onPick(points.steps.last()) else onSelect(dates.last())
+                        Key.Escape -> if (selected == null || points != null) return@onKeyEvent false else onSelect(null)
                         else -> return@onKeyEvent false
                     }
                     true
@@ -243,22 +268,22 @@ fun WeatherChart(chart: Chart, selected: LocalDate?, onSelect: (LocalDate?) -> U
                 .semantics {
                     contentDescription = chart.summary
                     customActions = listOf(
-                        CustomAccessibilityAction("Next date") { step(1); true },
-                        CustomAccessibilityAction("Previous date") { step(-1); true },
+                        CustomAccessibilityAction(if (points != null) "Newer" else "Next date") { step(1); true },
+                        CustomAccessibilityAction(if (points != null) "Older" else "Previous date") { step(-1); true },
                     )
                 }
                 .pointerInput(layout) {
-                    detectTapGestures { at -> layout.dateAt(at.x).let { select(if (it == picked) null else it) } }
+                    detectTapGestures { at -> touch(at, layout, again = true) }
                 }
                 // Only sideways drags, so a vertical one still scrolls the page.
                 .pointerInput(layout) {
                     detectHorizontalDragGestures { change, _ ->
                         change.consume()
-                        select(layout.dateAt(change.position.x))
+                        touch(change.position, layout, again = false)
                     }
                 },
         ) {
-            if (near) Drawing(layout, dates.indexOf(selected))
+            if (near) Drawing(layout, dates.indexOf(points?.step?.date ?: selected), points?.step?.slot)
         }
     }
 }
@@ -319,10 +344,20 @@ private class ChartLayout(
         val index = if (chart.bars) ((position - left) / daySpace - 0.5f).roundToInt() else ((position - left - inset) / step).roundToInt()
         return dates[index.coerceIn(dates.indices)]
     }
+
+    /** The one of [steps] whose point is nearest to [at], in any direction. */
+    fun pointAt(at: Offset, steps: List<Moment>): Moment? = places.first().let { place ->
+        place.plot.series.filter { it.slot != null }.flatMap { series ->
+            series.values.mapIndexedNotNull { i, value ->
+                value?.let { Moment(dates[i], series.slot!!) to (Offset(left + x(i), y(this, place, it)) - at).getDistanceSquared() }
+            }
+        }.filter { it.first in steps }.minByOrNull { it.second }?.first
+    }
 }
 
+/** [picked] is a date's number. With a [slot], only that line's marker is ringed. */
 @Composable
-private fun Drawing(layout: ChartLayout, picked: Int) {
+private fun Drawing(layout: ChartLayout, picked: Int, slot: Slot?) {
     val chart = layout.chart
     val looks = chart.series.associateWith { look(it.style, it.compared) }
     val markColors = chart.marks.map { markColor(it) }
@@ -349,7 +384,7 @@ private fun Drawing(layout: ChartLayout, picked: Int) {
             // The first series is drawn last, on top.
             place.plot.series.asReversed().forEach { series ->
                 val look = looks.getValue(series)
-                if (look.bar) bars(layout, place, series, look) else line(layout, place, series, look, picked, onSurface, surface)
+                if (look.bar) bars(layout, place, series, look) else line(layout, place, series, look, if (slot == null || series.slot == slot) picked else -1, onSurface, surface)
             }
         }
         val points = chart.marks.map { mark ->
