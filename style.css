@@ -821,7 +821,7 @@ form .link { display: block; margin-bottom: 12px; }
   .hero-img { margin-top: 40px; }
   .band { padding: 72px 16px; }
   .feature-inner, .feature-flip .feature-inner { grid-template-columns: 1fr; gap: 32px; text-align: center; }
-  .feature-flip .feature-inner img { order: 0; }
+  .feature-inner img, .feature-flip .feature-inner img { order: 1; } /* text first, so two pictures never meet */
   .feature-text p { margin-inline: auto; }
   .step-list { grid-template-columns: 1fr; }
   .city-card { padding: 20px 16px 16px; }
