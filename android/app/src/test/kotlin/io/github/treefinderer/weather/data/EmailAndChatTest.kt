@@ -1,5 +1,7 @@
 package io.github.treefinderer.weather.data
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import io.github.treefinderer.weather.FakePictures
 import io.github.treefinderer.weather.calc.CityText
 import io.github.treefinderer.weather.calc.EmailForm
@@ -9,6 +11,7 @@ import io.github.treefinderer.weather.calc.toSettings
 import io.github.treefinderer.weather.model.AlertRange
 import io.github.treefinderer.weather.model.AlertRule
 import io.github.treefinderer.weather.model.ChatTurn
+import io.github.treefinderer.weather.model.EmailAccount
 import io.github.treefinderer.weather.model.EmailSettings
 import io.github.treefinderer.weather.model.FollowedCity
 import io.github.treefinderer.weather.ui.Chat
@@ -244,6 +247,22 @@ class EmailAndChatTest {
     }
 
     @Test
+    fun `a stored alert with fewer digits is still the one that was sent`() = runTest {
+        val sent = range.copy(min = -12.222222222222221, max = 1.0 / 3)
+        val rounded = """{"id":7,"city_id":3143244,"metric":"temperature","condition":"outside","slot":"both","min_value":-12.2222222222222,"max_value":0.333333333333333}"""
+        val change = Change.AddAlert(sent, setOf(1))
+        val world = open()
+        world.answer { if (it.isRead) json("[$rounded]") else throw IOException("reset") }
+        assertTrue(world.account.write(change) is WriteResult.Unknown)
+        assertEquals(7L, (world.account.check(change) as WriteResult.Success).alert?.id)
+        assertEquals(WriteResult.Failed(EmailText.ADD_FAILED), world.account.check(change.copy(alert = sent.copy(min = -12.2222))))
+        assertEquals(WriteResult.Failed(EmailText.ADD_FAILED), world.account.check(change.copy(alert = sent.copy(slot = "day"))))
+        world.answer { if (it.isRead) json("[$rounded]") else json("", 201) }
+        assertEquals("an unreadable reply", 7L, (world.account.write(change) as WriteResult.Success).alert?.id)
+        assertTrue(change.isIn(EmailAccount(true, null, listOf(AlertRule(7, sent.copy(min = -12.2222222222222))), cities)))
+    }
+
+    @Test
     fun `deleting an alert`() = runTest {
         val rows = fixture["deletes"].objects()
         rows.forEach { row ->
@@ -328,7 +347,7 @@ class EmailAndChatTest {
             world.sent.clear()
             row["asks"].objects().forEach { ask ->
                 world.answer { chatReply(ask["reply"]) }
-                chat.type(ask.text("text")!!)
+                chat.type(TextFieldValue(ask.text("text")!!))
                 repeat(2) { chat.send() }
                 runCurrent()
             }
@@ -377,11 +396,11 @@ class EmailAndChatTest {
         val world = open()
         val (chat, job) = world.chat(signedIn = true)
         world.answer { json("""{"reply":"ok","remaining":5}""") }
-        repeat(12) { chat.type("Q$it"); chat.send(); runCurrent() }
+        repeat(12) { chat.type(TextFieldValue("Q$it")); chat.send(); runCurrent() }
         assertEquals(10, parseJson(world.sent.last().text).jsonObject["messages"].objects().size)
         val reset = Instant.ofEpochMilli(currentTime).plusSeconds(3600)
         world.answer { json("""{"error":"limit","remaining":0,"resets_at":"$reset"}""", 429) }
-        chat.type("More")
+        chat.type(TextFieldValue("More"))
         chat.send()
         runCurrent()
         assertTrue(chat.ui.value.locked)
@@ -403,25 +422,40 @@ class EmailAndChatTest {
         val world = open()
         val (chat, job) = world.chat(signedIn = true)
         world.answer { delay(5_000); json("""{"reply":"Secret","remaining":1}""") }
-        chat.type("Mine")
+        chat.type(TextFieldValue("Mine"))
         chat.send()
         runCurrent()
-        chat.type("draft")
+        chat.type(TextFieldValue("draft"))
         chat.reset(signedIn = false)
         advanceUntilIdle()
         assertEquals(listOf("Assistant: ${ChatText.GREETING_SIGNED_OUT}"), chat.log())
-        assertEquals("", chat.ui.value.text)
+        assertEquals("", chat.field.text)
         assertFalse(chat.ui.value.waiting)
         assertFalse("no words in what is printed", "Mine" in "${ChatTurn(true, "Mine")} ${chat.ui.value}")
         job.cancel()
     }
 
     @Test
+    fun `the cursor stays where the text was refused`() = runTest {
+        val (chat, job) = World(this, null).chat(signedIn = false)
+        chat.type(TextFieldValue("a".repeat(500), TextRange(500)))
+        chat.type(TextFieldValue("a".repeat(100) + "X" + "a".repeat(400), TextRange(101)))
+        assertEquals("a".repeat(500) to 100, chat.field.text to chat.field.selection.end)
+        job.cancel()
+    }
+
+    @Test
     fun `the time of the next questions, and what the field takes`() {
         assertEquals("You've used today's 5 questions. You can ask again at 13:00.", ChatText.limit(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.ofHours(13), Locale.UK))
-        assertEquals("a b", ChatText.question("a\r\nb"))
-        assertEquals(500, ChatText.question("x".repeat(600)).length)
-        assertEquals(499, ChatText.question("x".repeat(499) + "😀").length)
+        assertEquals("a b", ChatText.question("", "a\r\nb"))
+        assertEquals(500, ChatText.question("", "x".repeat(600)).length)
+        assertEquals("x".repeat(499), ChatText.question("", "x".repeat(499) + "😀"))
+        // Full: typing in the middle is refused, and a paste over a selection gets the room that this makes.
+        val full = "a".repeat(250) + "b".repeat(250)
+        assertEquals(full, ChatText.question(full, "a".repeat(250) + "X" + "b".repeat(250)))
+        assertEquals("a".repeat(250) + "XY" + "b".repeat(248), ChatText.question(full, "a".repeat(250) + "XYZ" + "b".repeat(248)))
+        val smile = "x".repeat(498) + "😀"
+        assertEquals(smile, ChatText.question(smile, "x".repeat(498) + "😁😀"))
     }
 }
 

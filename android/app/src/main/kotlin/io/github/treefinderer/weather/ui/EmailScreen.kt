@@ -52,6 +52,8 @@ class EmailActions(
     val onAddAlert: () -> Unit,
     val onDelete: (Long) -> Unit,
     val onReload: () -> Unit,
+    /** Leaving without saving. */
+    val onDiscard: () -> Unit,
     val onCheck: (TaskId) -> Unit,
     val tasks: Map<TaskId, Task>,
     val message: (TaskId) -> Message?,
@@ -61,12 +63,12 @@ class EmailActions(
 fun EmailScreen(ui: EmailUi, unit: TemperatureUnit, actions: EmailActions, onBack: () -> Unit) {
     val saving = actions.tasks[TaskId.SaveEmail]
     var leaving by rememberSaveable { mutableStateOf(false) }
-    // Values on their way are not lost by leaving.
+    // Values on their way go on, and are here again if saving them fails.
     val asks = ui is EmailUi.Ready && ui.unsaved && saving?.busy != true
     val back = { if (asks) leaving = true else onBack() }
     BackHandler(enabled = asks) { leaving = true }
     if (leaving) {
-        if (asks) ConfirmDialog("Leave without saving?", null, "Stay", "Leave", onCancel = { leaving = false }) { leaving = false; onBack() }
+        if (asks) ConfirmDialog("Leave without saving?", null, "Stay", "Leave", onCancel = { leaving = false }) { leaving = false; actions.onDiscard(); onBack() }
         else LaunchedEffect(Unit) { leaving = false }
     }
     val scroll = rememberScrollState()
@@ -111,7 +113,7 @@ private fun ColumnScope.Settings(ui: EmailUi.Ready, actions: EmailActions, savin
     Choice("Send time", hourLabel(form.sendHour), (0..23).map { hour -> hourLabel(hour) to { edit { copy(sendHour = hour) } } }, enabled = open)
     Spacer(Modifier.height(12.dp))
     FieldButton("Timezone", zoneName(form.timezone), actions.onZone, enabled = open)
-    zoneHint(form.timezone, ui.unknownZone, ui.device)?.let {
+    zoneHint(form.timezone, ui.unknownZone, ui.device, ui.phone)?.let {
         Hint(it.text, Modifier.padding(top = 8.dp))
         if (it.offersDevice) TextAction("Use this device's timezone", actions.onDeviceZone, enabled = open)
     }

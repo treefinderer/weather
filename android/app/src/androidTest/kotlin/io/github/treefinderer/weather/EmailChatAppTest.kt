@@ -205,6 +205,53 @@ class EmailChatAppTest {
         text(LEAVE).assertIsDisplayed()
     }
 
+    /** The second tap comes while the screen is still leaving. */
+    @Test
+    fun aSecondTapDoesNotAlsoLeaveTheSettings() {
+        openEmail()
+        row("Weekly digest").performScrollTo().performClick()
+        listOf("Timezone", "Add an alert").forEach { opener ->
+            button(opener).performScrollTo().performClick()
+            compose.waitForIdle()
+            tapTwice(described("Back"))
+        }
+        button("Timezone").performScrollTo().performClick()
+        field("Search timezones").performTextInput("tokyo")
+        compose.waitForIdle()
+        tapTwice(button("Asia/Tokyo"))
+        compose.onNode(hasText("Timezone") and hasText("Asia/Tokyo")).assertExists()
+        described("Back").performClick()
+        text(LEAVE).assertIsDisplayed()
+    }
+
+    private fun tapTwice(control: SemanticsNodeInteraction) {
+        compose.mainClock.autoAdvance = false
+        repeat(2) { control.performClick() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        title("Email notifications").assertExists()
+        row("Weekly digest").assertIsOn()
+    }
+
+    @Test
+    fun leavingDuringASaveLosesNothingWhenItFails() {
+        val reply = CompletableDeferred<WriteResult>()
+        account.onWrite = { reply.await() }
+        openEmail()
+        row("Weekly digest").performScrollTo().performClick()
+        button("Save notifications").performScrollTo().performClick()
+        described("Back").performClick()
+        text(LEAVE).assertDoesNotExist()
+        title("Settings").assertIsDisplayed()
+        reply.complete(WriteResult.Failed(EmailText.SAVE_FAILED))
+        compose.waitForIdle()
+        text(EmailText.SAVE_FAILED).assertIsDisplayed()
+        button("Email notifications").performScrollTo().performClick()
+        row("Weekly digest").performScrollTo().assertIsOn()
+        key(KeyEvent.KEYCODE_BACK)
+        text(LEAVE).assertIsDisplayed()
+    }
+
     @Test
     fun onlyRegionsAndUtcAreOfferedAsTimezones() {
         openEmail()
@@ -370,7 +417,7 @@ class EmailChatAppTest {
 
     // --- Chat ---
 
-    private val question get() = compose.onNode(hasSetTextAction() and hasContentDescription(ChatText.FIELD_NAME))
+    private val question get() = compose.onNode(hasSetTextAction() and hasText(ChatText.FIELD))
 
     private fun ask(text: String) {
         question.performTextInput(text)

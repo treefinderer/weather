@@ -15,6 +15,7 @@ import io.github.treefinderer.weather.model.TemperatureUnit
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.time.LocalDate
+import kotlin.math.abs
 
 /** The outcome of a read. */
 sealed interface Loaded<out T> {
@@ -63,7 +64,13 @@ sealed interface Change {
 }
 
 /** The alert that an [Change.AddAlert] made, if it is among [alerts]. */
-fun Change.AddAlert.madeIn(alerts: List<AlertRule>): AlertRule? = alerts.find { it.id !in known && it.range == alert }
+fun Change.AddAlert.madeIn(alerts: List<AlertRule>): AlertRule? = alerts.find { it.id !in known && it.range.isSameAs(alert) }
+
+/** The server can return fewer digits than were sent. */
+private fun AlertRange.isSameAs(other: AlertRange) =
+    copy(min = other.min, max = other.max) == other && isNear(min, other.min) && isNear(max, other.max)
+
+private fun isNear(a: Double, b: Double) = abs(a - b) <= 1e-9 * maxOf(abs(a), abs(b))
 
 /** Whether [account] shows that this has happened. */
 fun Change.Email.isIn(account: EmailAccount): Boolean = when (this) {

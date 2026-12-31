@@ -1,5 +1,10 @@
 package io.github.treefinderer.weather.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import io.github.treefinderer.weather.calc.ChatText
 import io.github.treefinderer.weather.data.Assistant
 import io.github.treefinderer.weather.data.ChatReply
@@ -33,13 +38,11 @@ class ChatUi(
     val waiting: Boolean = false,
     /** Today's questions are used up. */
     val locked: Boolean = false,
-    /** What is in the field. */
-    val text: String = "",
 ) {
     fun with(
         messages: List<ChatMessage> = this.messages, left: Int? = this.left, leftUnknown: Boolean = this.leftUnknown,
-        waiting: Boolean = this.waiting, locked: Boolean = this.locked, text: String = this.text,
-    ) = ChatUi(messages, left, leftUnknown, waiting, locked, text)
+        waiting: Boolean = this.waiting, locked: Boolean = this.locked,
+    ) = ChatUi(messages, left, leftUnknown, waiting, locked)
 }
 
 /**
@@ -66,6 +69,10 @@ class Chat(
     private val _ui = MutableStateFlow(opening())
     val ui: StateFlow<ChatUi> = _ui.asStateFlow()
 
+    /** What is in the field, and where the cursor is. */
+    var field by mutableStateOf(TextFieldValue())
+        private set
+
     private fun opening() = ChatUi(listOf(ChatMessage(Speaker.ASSISTANT, if (signedIn) ChatText.GREETING_SIGNED_IN else ChatText.GREETING_SIGNED_OUT)))
 
     /** Someone signed in or out. What was on its way is dropped with the rest. */
@@ -76,6 +83,7 @@ class Chat(
         unlocksAt = null
         counted = false
         _ui.value = opening()
+        field = TextFieldValue()
     }
 
     /** The screen opened or came back. */
@@ -84,14 +92,19 @@ class Chat(
         if (_ui.value.locked && unlocksAt?.let { now() >= it } == true) unlock() else if (!counted && !_ui.value.waiting) count()
     }
 
-    fun type(text: String) = _ui.update { it.with(text = ChatText.question(text)) }
+    fun type(value: TextFieldValue) {
+        val text = ChatText.question(field.text, value.text)
+        // What doesn't fit leaves the cursor where it would be without it.
+        field = if (text == value.text) value else TextFieldValue(text, TextRange((value.selection.end - (value.text.length - text.length)).coerceIn(0, text.length)))
+    }
 
     fun send() {
         val now = _ui.value
-        val question = now.text.trim()
+        val question = field.text.trim()
         if (question.isEmpty() || now.waiting || now.locked) return
         // Its answer brings the count along.
-        _ui.value = now.with(now.messages + ChatMessage(Speaker.USER, question), waiting = true, text = "")
+        _ui.value = now.with(now.messages + ChatMessage(Speaker.USER, question), waiting = true)
+        field = TextFieldValue()
         val asked = turns + ChatTurn(byUser = true, question)
         scope.launch {
             val reply = assistant.ask(asked.takeLast(TURNS), signedIn)

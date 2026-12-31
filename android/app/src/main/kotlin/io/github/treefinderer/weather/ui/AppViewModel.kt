@@ -20,6 +20,7 @@ import io.github.treefinderer.weather.model.City
 import io.github.treefinderer.weather.model.CityList
 import io.github.treefinderer.weather.model.CityWithLatest
 import io.github.treefinderer.weather.model.EmailAccount
+import io.github.treefinderer.weather.model.EmailSettings
 import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Place
 import io.github.treefinderer.weather.model.TemperatureUnit
@@ -127,6 +128,12 @@ class AppViewModel(
     /** What the server has changed for the email screen, with the alert that was added. */
     val emailChanges: SharedFlow<Pair<Change.Email, AlertRule?>> = _emailChanges.asSharedFlow()
 
+    /**
+     * What Save sent, until the server has it or the user drops it. The email screen can be left while it is on its way, and
+     * finds it here if it fails.
+     */
+    var unsavedEmail: EmailSettings? = null
+
     /** One conversation, which every screen and a turned phone keep, and which a new session starts afresh. */
     val chat = Chat(viewModelScope, backend.assistant, now, ::sessionEnded)
 
@@ -183,6 +190,7 @@ class AppViewModel(
         _session.value = Session.Open(demo = false, id = nextId())
         loadCities()
         tasks.reset()
+        unsavedEmail = null
         chat.reset(signedIn = true)
     }
 
@@ -233,6 +241,7 @@ class AppViewModel(
     /** The server has made [change], so the list gets it too, without another load. */
     private fun changed(change: Change, result: WriteResult.Success) {
         if (change is Change.Email) {
+            if (change is Change.SaveEmail) unsavedEmail = null
             _emailChanges.tryEmit(change to result.alert)
             return
         }
@@ -303,6 +312,7 @@ class AppViewModel(
     private fun leave(error: SignInError? = null) {
         // The demo has no chat, so a visitor's conversation goes on after it.
         if (isAccount) chat.reset(signedIn = false)
+        unsavedEmail = null
         entryJob?.cancel()
         citiesJob?.cancel()
         citiesReply = null

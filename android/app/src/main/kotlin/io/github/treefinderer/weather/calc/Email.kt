@@ -29,6 +29,9 @@ object EmailText {
     const val DELETE_FAILED = "Couldn't delete the alert. Try again."
 
     fun unknownZone(stored: String) = "Your saved timezone ($stored) isn't recognized, so this device's timezone is selected. Save to use it."
+    fun unusableZone(phone: String) = "This device's timezone (${zoneName(phone)}) can't be used here. Choose one from the list."
+    fun neitherZone(stored: String, phone: String) =
+        "Your saved timezone ($stored) isn't recognized, and this device's timezone (${zoneName(phone)}) can't be used here. Choose one from the list."
     fun otherZone(device: String) = "This isn't this device's timezone (${zoneName(device)})."
 }
 
@@ -183,8 +186,28 @@ private fun isOffered(zone: String) = zone == UTC || '/' in zone && zone.substri
 /** Whether this phone knows [zone]. */
 fun isZone(zone: String) = zone in TimeZone.getAvailableIDs()
 
-/** This phone's own time zone, or UTC when the server might not know it. */
-fun deviceZone(id: String = TimeZone.getDefault().id): String = if (isOffered(id)) id else UTC
+/** Older names of zones that are offered under another, from the time zone database's own list of links. */
+private val ALIASES = """
+    Brazil/Acre=America/Rio_Branco Brazil/DeNoronha=America/Noronha Brazil/East=America/Sao_Paulo Brazil/West=America/Manaus
+    Canada/Atlantic=America/Halifax Canada/Central=America/Winnipeg Canada/Eastern=America/Toronto Canada/Mountain=America/Edmonton
+    Canada/Newfoundland=America/St_Johns Canada/Pacific=America/Vancouver Canada/Saskatchewan=America/Regina Canada/Yukon=America/Whitehorse
+    Chile/Continental=America/Santiago Chile/EasterIsland=Pacific/Easter Cuba=America/Havana Egypt=Africa/Cairo Eire=Europe/Dublin
+    GB=Europe/London GB-Eire=Europe/London Hongkong=Asia/Hong_Kong Iceland=Atlantic/Reykjavik Iran=Asia/Tehran Israel=Asia/Jerusalem
+    Jamaica=America/Jamaica Japan=Asia/Tokyo Kwajalein=Pacific/Kwajalein Libya=Africa/Tripoli Mexico/BajaNorte=America/Tijuana
+    Mexico/BajaSur=America/Mazatlan Mexico/General=America/Mexico_City NZ=Pacific/Auckland NZ-CHAT=Pacific/Chatham Navajo=America/Denver
+    PRC=Asia/Shanghai Poland=Europe/Warsaw Portugal=Europe/Lisbon ROC=Asia/Taipei ROK=Asia/Seoul Singapore=Asia/Singapore
+    Turkey=Europe/Istanbul US/Alaska=America/Anchorage US/Aleutian=America/Adak US/Arizona=America/Phoenix US/Central=America/Chicago
+    US/East-Indiana=America/Indiana/Indianapolis US/Eastern=America/New_York US/Hawaii=Pacific/Honolulu
+    US/Indiana-Starke=America/Indiana/Knox US/Michigan=America/Detroit US/Mountain=America/Denver US/Pacific=America/Los_Angeles
+    US/Samoa=Pacific/Pago_Pago W-SU=Europe/Moscow CET=Europe/Brussels MET=Europe/Brussels EET=Europe/Athens WET=Europe/Lisbon
+    EST=America/Panama MST=America/Phoenix HST=Pacific/Honolulu EST5EDT=America/New_York CST6CDT=America/Chicago
+    MST7MDT=America/Denver PST8PDT=America/Los_Angeles Etc/UTC=UTC Etc/UCT=UTC Etc/Universal=UTC Etc/Zulu=UTC Etc/GMT=UTC
+    Etc/GMT+0=UTC Etc/GMT-0=UTC Etc/GMT0=UTC Etc/Greenwich=UTC UCT=UTC Universal=UTC Zulu=UTC GMT=UTC GMT+0=UTC GMT-0=UTC
+    GMT0=UTC Greenwich=UTC
+""".trim().split(Regex("\\s+")).associate { it.substringBefore('=') to it.substringAfter('=') }
+
+/** The name that the timezone list has for [zone], or null for one that isn't in it, such as GMT+05:00. */
+fun offeredZone(zone: String): String? = if (isOffered(zone)) zone else ALIASES[zone]
 
 /** What the timezone list offers for [filter], with the [selected] one, which can be a name from the website. */
 fun zoneList(selected: String, filter: String = "", known: List<String> = TimeZone.getAvailableIDs().toList()): List<String> {
@@ -195,11 +218,20 @@ fun zoneList(selected: String, filter: String = "", known: List<String> = TimeZo
 /** "America/New York". */
 fun zoneName(zone: String) = zone.replace('_', ' ')
 
-/** The line under the timezone, if any, and whether to offer the phone's own instead. [unknown] is a stored one that can't be used. */
+/**
+ * The line under the timezone, if any, and whether to offer the phone's own instead. [unknown] is a stored one that can't be used,
+ * [phone] the phone's own and [device] what the list calls it.
+ */
 data class ZoneHint(val text: String, val offersDevice: Boolean)
 
-fun zoneHint(selected: String, unknown: String?, device: String): ZoneHint? = when {
+fun zoneHint(selected: String, unknown: String?, device: String?, phone: String): ZoneHint? = when {
+    device == null -> when {
+        unknown != null -> ZoneHint(EmailText.neitherZone(unknown, phone), false)
+        selected == UTC -> ZoneHint(EmailText.unusableZone(phone), false)
+        else -> null
+    }
     unknown != null -> ZoneHint(EmailText.unknownZone(unknown), selected != device)
-    selected != device -> ZoneHint(EmailText.otherZone(device), true)
+    // The website can have saved the same zone by an older name.
+    (offeredZone(selected) ?: selected) != device -> ZoneHint(EmailText.otherZone(device), true)
     else -> null
 }

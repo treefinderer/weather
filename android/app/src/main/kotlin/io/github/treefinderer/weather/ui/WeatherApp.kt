@@ -263,7 +263,7 @@ private fun NavGraphBuilder.chatScreen(app: AppViewModel, nav: NavHostController
         chat.shown()
         onStopOrDispose {}
     }
-    ChatScreen(ui, chat::type, chat::send, nav::back)
+    ChatScreen(ui, chat.field, chat::type, chat::send) { nav.backFrom(CHAT) }
 }
 
 private fun NavGraphBuilder.accountScreens(app: AppViewModel, nav: NavHostController) {
@@ -302,19 +302,23 @@ private fun NavGraphBuilder.emailScreens(app: AppViewModel, nav: NavHostControll
         val tasks by app.tasks.all.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { if (app.cities.value.failed) app.loadCities() }
         val actions = EmailActions(
-            email::edit, email::save, { nav.open(TIMEZONE) }, email::useDeviceZone, { nav.open(NEW_ALERT) }, email::delete, email::load, app.tasks::check,
+            email::edit, email::save, { nav.open(TIMEZONE) }, email::useDeviceZone, { nav.open(NEW_ALERT) }, email::delete, email::load, email::discard, app.tasks::check,
             tasks, { tasks.messageOn(EMAIL_SETTINGS, it) },
         )
-        EmailScreen(ui, app.shownUnit(), actions, nav::back)
+        EmailScreen(ui, app.shownUnit(), actions) { nav.backFrom(EMAIL_SETTINGS) }
     }
     // The two below are only ever on top of the email screen, and share its form.
     composable(TIMEZONE) { entry ->
         val email = entry.emailViewModel(app, nav)
         val ui by email.ui.collectAsStateWithLifecycle()
         val form = (ui as? EmailUi.Ready)?.form
-        if (form != null) return@composable TimezoneScreen(form.timezone, { zone -> email.edit { copy(timezone = zone) }; nav.back() }, nav::back)
+        val back = { nav.backFrom(TIMEZONE) }
+        if (form != null) return@composable TimezoneScreen(form.timezone, { zone ->
+            if (nav.currentDestination?.route == TIMEZONE) email.edit { copy(timezone = zone) }
+            back()
+        }, back)
         // The app was closed meanwhile, so the form is being loaded.
-        Page(BarActions(onBack = nav::back), rememberScrollState()) { EmailStatus(ui, email::load) }
+        Page(BarActions(onBack = back), rememberScrollState()) { EmailStatus(ui, email::load) }
     }
     composable(NEW_ALERT) { entry ->
         val email = entry.emailViewModel(app, nav)
@@ -322,7 +326,7 @@ private fun NavGraphBuilder.emailScreens(app: AppViewModel, nav: NavHostControll
         val tasks by app.tasks.all.collectAsStateWithLifecycle()
         AlertScreen(
             ui, app.shownUnit(), tasks[TaskId.AddAlert], tasks.messageOn(NEW_ALERT, TaskId.AddAlert), email::add, { app.tasks.check(TaskId.AddAlert) },
-            email::load, nav::back,
+            email::load, { nav.backFrom(NEW_ALERT) },
         )
     }
 }
@@ -345,4 +349,9 @@ private fun NavHostController.open(route: String) = navigate(route) { launchSing
 /** Never leaves the first screen, even when Back is tapped twice. */
 private fun NavHostController.back() {
     if (previousBackStackEntry != null) popBackStack()
+}
+
+/** Only while [screen] is the current one: a second tap while it is leaving would close the one below it as well. */
+private fun NavHostController.backFrom(screen: String) {
+    if (currentDestination?.route == screen) back()
 }

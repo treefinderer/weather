@@ -43,16 +43,16 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.treefinderer.weather.calc.ChatText
 
 /** The website's chat, as a screen of its own. On the card colour, where the assistant's bubbles stand out. */
 @Composable
-fun ChatScreen(ui: ChatUi, onType: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit) =
+fun ChatScreen(ui: ChatUi, field: TextFieldValue, onType: (TextFieldValue) -> Unit, onSend: () -> Unit, onBack: () -> Unit) =
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         TopBar(BarActions(onBack = onBack))
         BoxWithConstraints(
@@ -65,7 +65,7 @@ fun ChatScreen(ui: ChatUi, onType: (String) -> Unit, onSend: () -> Unit, onBack:
                 Messages(ui, cramped, Modifier.weight(1f))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Question(ui, onType, onSend)
+                    Question(ui, field, onType, onSend)
                     if (!cramped) SmallPrint(ui, Modifier.padding(top = 4.dp))
                 }
             }
@@ -121,13 +121,14 @@ private fun Bubble(by: Speaker, text: String, isNews: Boolean) = BoxWithConstrai
 }
 
 @Composable
-private fun Question(ui: ChatUi, onType: (String) -> Unit, onSend: () -> Unit) = Row(
+private fun Question(ui: ChatUi, field: TextFieldValue, onType: (TextFieldValue) -> Unit, onSend: () -> Unit) = Row(
     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     OutlinedTextField(
-        value = ui.text,
+        value = field,
         onValueChange = onType,
-        placeholder = { Text(ChatText.FIELD, Modifier.clearAndSetSemantics {}) },
+        // Its name for TalkBack too, which reads it together with what is typed.
+        label = { Text(ChatText.FIELD) },
         enabled = !ui.locked,
         // Not switched off while waiting, which would put the keyboard away.
         readOnly = ui.waiting,
@@ -135,7 +136,7 @@ private fun Question(ui: ChatUi, onType: (String) -> Unit, onSend: () -> Unit) =
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { onSend() }),
         shape = MaterialTheme.shapes.small,
-        modifier = Modifier.weight(1f).semantics { contentDescription = ChatText.FIELD_NAME }.onPreviewKeyEvent {
+        modifier = Modifier.weight(1f).onPreviewKeyEvent {
             // A real keyboard's Enter would start a new line.
             val isEnter = it.key == Key.Enter || it.key == Key.NumPadEnter
             if (isEnter && it.type == KeyEventType.KeyDown) onSend()

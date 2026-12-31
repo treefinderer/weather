@@ -4,8 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.treefinderer.weather.calc.EmailForm
 import io.github.treefinderer.weather.calc.EmailText
-import io.github.treefinderer.weather.calc.deviceZone
+import io.github.treefinderer.weather.calc.UTC
 import io.github.treefinderer.weather.calc.isZone
+import io.github.treefinderer.weather.calc.offeredZone
 import io.github.treefinderer.weather.calc.toSettings
 import io.github.treefinderer.weather.data.Change
 import io.github.treefinderer.weather.data.Loaded
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.TimeZone
 
 sealed interface EmailUi {
     data object Loading : EmailUi
@@ -32,8 +34,9 @@ sealed interface EmailUi {
         val form: EmailForm,
         /** The form as it was filled in or last saved. */
         val saved: EmailForm,
-        /** This phone's own time zone. */
-        val device: String,
+        /** This phone's own time zone, and its name in the timezone list, or null when it has none there. */
+        val phone: String,
+        val device: String?,
         /** A stored time zone that this phone doesn't know, until another is saved or the phone's own chosen. */
         val unknownZone: String? = null,
         /** Under the cities, when Save sent nothing. New for every press. */
@@ -47,7 +50,7 @@ sealed interface EmailUi {
  * The email screen with its form, and the screens on top of it, until it is left. What is typed is only in here: it survives
  * a turned phone, but not closing the app.
  */
-class EmailViewModel(private val app: AppViewModel, private val zone: () -> String = ::deviceZone) : ViewModel() {
+class EmailViewModel(private val app: AppViewModel, private val zone: () -> String = { TimeZone.getDefault().id }) : ViewModel() {
     private val _ui = MutableStateFlow<EmailUi>(EmailUi.Loading)
     val ui: StateFlow<EmailUi> = _ui.asStateFlow()
     private var loading: Job? = null
@@ -82,9 +85,13 @@ class EmailViewModel(private val app: AppViewModel, private val zone: () -> Stri
     }
 
     private fun filled(account: EmailAccount): EmailUi.Ready {
-        val device = zone()
-        val form = EmailForm.of(account.settings, account.cities, device)
-        return EmailUi.Ready(account, form, form, device, account.settings?.timezone?.takeIf { !isZone(it) })
+        val own = zone()
+        val device = offeredZone(own)
+        val saved = EmailForm.of(account.settings, account.cities, device ?: UTC)
+        val unsaved = app.unsavedEmail.takeIf { it != account.settings }
+        app.unsavedEmail = unsaved
+        val form = unsaved?.let { EmailForm.of(it, account.cities, device ?: UTC) } ?: saved
+        return EmailUi.Ready(account, form, saved, own, device, account.settings?.timezone?.takeIf { unsaved == null && !isZone(it) })
     }
 
     private fun EmailUi.Ready.with(change: Change.Email, alert: AlertRule?): EmailUi.Ready = when (change) {
@@ -101,7 +108,7 @@ class EmailViewModel(private val app: AppViewModel, private val zone: () -> Stri
     }
 
     fun useDeviceZone() {
-        if (!isLocked) _ui.update { if (it is EmailUi.Ready) it.copy(form = it.form.copy(timezone = it.device), unknownZone = null) else it }
+        if (!isLocked) _ui.update { if (it is EmailUi.Ready && it.device != null) it.copy(form = it.form.copy(timezone = it.device), unknownZone = null) else it }
     }
 
     fun save() {
@@ -110,7 +117,19 @@ class EmailViewModel(private val app: AppViewModel, private val zone: () -> Stri
         val settings = now.form.toSettings(now.account.settings, now.account.cities)
         _ui.value = now.copy(citiesError = if (settings == null) Message(EmailText.CHOOSE_CITY, Tone.ERROR) else null)
         // Old news about the last one would stand beside the message.
-        if (settings == null) app.tasks.dismiss(TaskId.SaveEmail) else app.send(Change.SaveEmail(settings))
+        if (settings == null) return app.tasks.dismiss(TaskId.SaveEmail)
+        app.unsavedEmail = settings
+        app.send(Change.SaveEmail(settings))
+    }
+
+    /** The user leaves without saving. */
+    fun discard() {
+        app.unsavedEmail = null
+    }
+
+    /** Changed back by hand after a failed save. */
+    override fun onCleared() {
+        if ((_ui.value as? EmailUi.Ready)?.unsaved == false) app.unsavedEmail = null
     }
 
     fun add(alert: AlertRange) {

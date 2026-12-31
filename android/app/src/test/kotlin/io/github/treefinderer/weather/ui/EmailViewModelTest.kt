@@ -1,5 +1,6 @@
 package io.github.treefinderer.weather.ui
 
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
 import io.github.treefinderer.weather.FakeBackend
 import io.github.treefinderer.weather.FakeMemory
@@ -163,6 +164,35 @@ class EmailViewModelTest {
     }
 
     @Test
+    fun `a save that fails after its screen was left has its values again`() = test {
+        val app = app()
+        val reply = CompletableDeferred<WriteResult>()
+        account.onWrite = { reply.await() }
+        email(app).run { edit { copy(sendHour = 9) }; save() }
+        val during = email(app)
+        assertEquals(9 to true, during.ready.form.sendHour to during.ready.unsaved)
+        reply.complete(WriteResult.Failed(EmailText.SAVE_FAILED))
+        advanceUntilIdle()
+        val after = email(app)
+        assertEquals(9 to true, after.ready.form.sendHour to after.ready.unsaved)
+        assertEquals(Message(EmailText.SAVE_FAILED, Tone.ERROR), app.message(TaskId.SaveEmail))
+        // Once saved, or dropped by the user, the stored ones are shown.
+        account.onWrite = { WriteResult.Success(EmailText.SAVED) }
+        after.save()
+        advanceUntilIdle()
+        assertNull(app.unsavedEmail)
+        account.onWrite = { WriteResult.Failed(EmailText.SAVE_FAILED) }
+        after.edit { copy(sendHour = 11) }
+        after.save()
+        advanceUntilIdle()
+        after.discard()
+        assertEquals(7, email(app).ready.form.sendHour)
+        after.save()
+        app.signOut()
+        assertNull("not for the next account", app.unsavedEmail)
+    }
+
+    @Test
     fun `failed, not allowed and ended`() = test {
         val app = app()
         account.onEmail = { Loaded.Failed }
@@ -194,7 +224,7 @@ class EmailViewModelTest {
     fun `the conversation ends with the session, both ways, and the demo leaves it`() = test {
         val app = app(signedIn = false)
         app.chat.shown()
-        app.chat.type("As a visitor")
+        app.chat.type(TextFieldValue("As a visitor"))
         app.chat.send()
         advanceUntilIdle()
         assertEquals(3, app.chat.ui.value.messages.size)
@@ -202,7 +232,7 @@ class EmailViewModelTest {
         advanceUntilIdle()
         assertEquals(1, app.chat.ui.value.messages.size)
         app.chat.shown()
-        app.chat.type("As a user")
+        app.chat.type(TextFieldValue("As a user"))
         app.chat.send()
         advanceUntilIdle()
         assertEquals(listOf(false, false, true, true), backend.assistant.signedIn)
@@ -216,7 +246,7 @@ class EmailViewModelTest {
     fun `a session that ends in the chat signs out`() = test {
         val app = app()
         backend.assistant.onAsk = { ChatReply.SessionEnded }
-        app.chat.type("Hello")
+        app.chat.type(TextFieldValue("Hello"))
         app.chat.send()
         advanceUntilIdle()
         assertTrue(app.session.value is Session.SignedOut)
@@ -229,7 +259,7 @@ class EmailViewModelTest {
         val count = CompletableDeferred<ChatReply>()
         backend.assistant.onCount = { count.await() }
         app.chat.shown()
-        app.chat.type("Hello")
+        app.chat.type(TextFieldValue("Hello"))
         app.chat.send()
         advanceUntilIdle()
         assertEquals(4, app.chat.ui.value.left)

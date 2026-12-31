@@ -1,7 +1,11 @@
 package io.github.treefinderer.weather.calc
 
+import java.time.Instant
+import java.time.ZoneId
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The timezone list is the phone's own, with only the names that the server knows. */
@@ -17,12 +21,28 @@ class ZoneTest {
         assertEquals(emptyList<String>(), zoneList("UTC", "zzz", known))
     }
 
+    /** Every older name has the same clock as the one it stands for, so a wrong line in the list would show here. */
+    @Test
+    fun `older names are the same zones`() {
+        val names = TimeZone.getAvailableIDs().filter { offeredZone(it) != null && offeredZone(it) != it }
+        assertTrue("${names.size}", names.size > 70)
+        val days = (0..104).map { Instant.parse("2025-01-01T12:00:00Z").plusSeconds(it * 7 * 86_400L) }
+        names.forEach { name ->
+            val new = offeredZone(name)!!
+            assertTrue(new, new in TimeZone.getAvailableIDs())
+            days.forEach { assertEquals("$name $new $it", ZoneId.of(new).rules.getOffset(it), TimeZone.getTimeZone(name).toZoneId().rules.getOffset(it)) }
+        }
+    }
+
     @Test
     fun `the phone's own zone, and the line under the field`() {
-        assertEquals("Europe/Oslo", deviceZone("Europe/Oslo"))
-        assertEquals("UTC", deviceZone("GMT"))
-        assertNull(zoneHint("Europe/Oslo", null, "Europe/Oslo"))
-        assertEquals(ZoneHint("This isn't this device's timezone (America/New York).", true), zoneHint("Europe/Oslo", null, "America/New_York"))
-        assertEquals(ZoneHint(EmailText.unknownZone("Mars/Base"), false), zoneHint("Europe/Oslo", "Mars/Base", "Europe/Oslo"))
+        assertEquals(listOf("Europe/Oslo", "America/Los_Angeles", "UTC", null, null), listOf("Europe/Oslo", "US/Pacific", "GMT", "GMT+05:00", "Etc/GMT+5").map(::offeredZone))
+        assertNull(zoneHint("Europe/Oslo", null, "Europe/Oslo", "Europe/Oslo"))
+        assertNull("the same by another name", zoneHint("US/Pacific", null, "America/Los_Angeles", "US/Pacific"))
+        assertNull("one was chosen", zoneHint("Asia/Tokyo", null, null, "GMT+05:00"))
+        assertEquals(ZoneHint("This device's timezone (GMT+05:00) can't be used here. Choose one from the list.", false), zoneHint("UTC", null, null, "GMT+05:00"))
+        assertEquals(ZoneHint(EmailText.neitherZone("Mars/Base", "GMT+05:00"), false), zoneHint("UTC", "Mars/Base", null, "GMT+05:00"))
+        assertEquals(ZoneHint("This isn't this device's timezone (America/New York).", true), zoneHint("Europe/Oslo", null, "America/New_York", "US/Eastern"))
+        assertEquals(ZoneHint(EmailText.unknownZone("Mars/Base"), false), zoneHint("Europe/Oslo", "Mars/Base", "Europe/Oslo", "Europe/Oslo"))
     }
 }
