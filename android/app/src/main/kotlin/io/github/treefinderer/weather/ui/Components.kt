@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +34,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -59,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
@@ -81,6 +87,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -96,6 +103,7 @@ import androidx.compose.ui.unit.min
 import io.github.treefinderer.weather.R
 import io.github.treefinderer.weather.calc.AqiBand
 import io.github.treefinderer.weather.calc.NONE
+import io.github.treefinderer.weather.model.TemperatureUnit
 
 /** The brief's one rule for small screens and large text: column width in dp ÷ font scale. */
 enum class Fit {
@@ -203,11 +211,11 @@ fun OutlinedAction(
 }
 
 @Composable
-fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = MaterialTheme.colorScheme.primary) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
-        colors = ButtonDefaults.textButtonColors(disabledContentColor = MaterialTheme.colorScheme.primary),
+        colors = ButtonDefaults.textButtonColors(contentColor = color, disabledContentColor = color),
         contentPadding = ButtonPadding,
         modifier = modifier.alpha(if (enabled) 1f else DISABLED).focusRing(CircleShape).heightIn(min = 48.dp),
     ) { ButtonText(text) }
@@ -246,6 +254,7 @@ data class BarActions(
     val onJump: (() -> Unit)? = null,
     val onRefresh: (() -> Unit)? = null,
     val refreshing: Boolean = false,
+    val onSettings: (() -> Unit)? = null,
     val onAbout: (() -> Unit)? = null,
     val leaveLabel: String = "",
     val onLeave: () -> Unit = {},
@@ -269,7 +278,7 @@ fun TopBar(actions: BarActions) {
             }
             if (actions.onSignIn != null) TextAction("Sign in", actions.onSignIn, enabled = actions.signInEnabled)
             if (actions.onRefresh != null) BarIcon(R.drawable.ic_refresh, "Refresh", actions.onRefresh, !actions.refreshing)
-            if (actions.onAbout != null) MoreMenu(actions.onAbout, actions.leaveLabel, actions.onLeave)
+            if (actions.onAbout != null) MoreMenu(actions)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         // Keeps its 2dp whether or not it is running, so nothing moves.
@@ -315,12 +324,12 @@ private fun JumpButton(onClick: () -> Unit) = BoxWithConstraints(contentAlignmen
 const val JUMP_TO = "Jump to"
 
 @Composable
-private fun MoreMenu(onAbout: () -> Unit, leaveLabel: String, onLeave: () -> Unit) = Box {
+private fun MoreMenu(actions: BarActions) = Box {
     var open by remember { mutableStateOf(false) }
     BarIcon(R.drawable.ic_more, "More options", { open = true })
     DropdownMenu(open, { open = false }) {
-        listOf("About" to onAbout, leaveLabel to onLeave).forEach { (label, action) ->
-            DropdownMenuItem(
+        listOf("Settings" to actions.onSettings, "About" to actions.onAbout, actions.leaveLabel to actions.onLeave).forEach { (label, action) ->
+            if (action != null) DropdownMenuItem(
                 text = { Text(label, style = MaterialTheme.typography.bodyLarge) },
                 onClick = { open = false; action() },
                 modifier = Modifier.focusRing(RectangleShape, inside = true),
@@ -472,9 +481,83 @@ fun RefreshFailedCard(text: String, busy: Boolean, onTryAgain: () -> Unit) = WxC
     }
 }
 
-/** The button sits beside the text, to leave room for the page, and under it where both don't fit. */
+/** How one thing that was sent stands. [onCheck] is "Try again", which asks before anything is sent. */
 @Composable
-fun DemoBanner(fit: Fit, onExit: () -> Unit) {
+fun Outcome(message: Message, onCheck: () -> Unit, modifier: Modifier = Modifier) = when (message.tone) {
+    Tone.OK -> Text(
+        message.text, modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = WxTheme.colors.ok,
+    )
+    Tone.ERROR -> ErrorText(message.text, modifier)
+    Tone.CHECKING -> Row(
+        modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        ProgressRing()
+        Text(message.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Tone.CHECK_FAILED -> Column(modifier, Arrangement.spacedBy(8.dp)) {
+        ErrorText(message.text)
+        OutlinedAction("Try again", onCheck)
+    }
+}
+
+/** An [Outcome] on a screen it doesn't belong to, over the page's lower edge. */
+@Composable
+fun Notice(message: Message, onCheck: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) = Surface(
+    modifier.widthIn(max = 640.dp).fillMaxWidth(),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surface,
+    shadowElevation = 6.dp,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+) {
+    Row(Modifier.padding(start = 16.dp, top = 4.dp, end = 4.dp, bottom = 4.dp)) {
+        Outcome(message, onCheck, Modifier.weight(1f).padding(vertical = 12.dp))
+        BarIcon(R.drawable.ic_close, "Close", onClose)
+    }
+}
+
+/** One of a few choices, in one row. */
+@Composable
+fun <T> Segments(name: String, choices: List<Pair<T, String>>, chosen: T?, onChoose: (T) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .height(IntrinsicSize.Min)
+            .background(WxTheme.colors.segTrack, CircleShape)
+            .border(1.dp, colors.outline, CircleShape)
+            .semantics { contentDescription = name }
+            .selectableGroup(),
+    ) {
+        choices.forEach { (choice, label) ->
+            val isChosen = choice == chosen
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .heightIn(min = 48.dp)
+                    .focusRing(CircleShape)
+                    .clip(CircleShape)
+                    .background(if (isChosen) colors.secondaryContainer else Color.Transparent)
+                    .selectable(isChosen, enabled, Role.RadioButton) { onChoose(choice) }
+                    .padding(horizontal = 8.dp),
+            ) {
+                Text(
+                    label, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
+                    color = if (isChosen) colors.onSecondaryContainer else colors.onSurface,
+                )
+            }
+        }
+    }
+}
+
+/** All that can be changed in the demo. */
+class DemoControls(val unit: TemperatureUnit, val onUnit: (TemperatureUnit) -> Unit, val onExit: () -> Unit)
+
+/** The controls sit beside the text on a wide page, to leave room for it, and under it otherwise. */
+@Composable
+fun DemoBanner(fit: Fit, demo: DemoControls) {
     val strip = MaterialTheme.colorScheme.primary
     val text = @Composable { modifier: Modifier ->
         Text("You're exploring a demo account. It's read-only.", modifier, style = MaterialTheme.typography.titleMedium)
@@ -489,15 +572,21 @@ fun DemoBanner(fit: Fit, onExit: () -> Unit) {
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 12.dp)
     WxCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        if (fit == Fit.STACKED) {
-            Column(inside, Arrangement.spacedBy(12.dp)) {
-                text(Modifier)
-                OutlinedAction("Exit demo", onExit)
+        val controls = @Composable {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                UnitSegments(demo.unit, demo.onUnit)
+                OutlinedAction("Exit demo", demo.onExit)
             }
-        } else {
+        }
+        if (fit == Fit.WIDE) {
             Row(inside, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 text(Modifier.weight(1f))
-                OutlinedAction("Exit demo", onExit)
+                controls()
+            }
+        } else {
+            Column(inside, Arrangement.spacedBy(12.dp)) {
+                text(Modifier)
+                controls()
             }
         }
     }

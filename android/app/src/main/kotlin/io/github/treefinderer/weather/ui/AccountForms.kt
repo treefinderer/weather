@@ -1,0 +1,203 @@
+package io.github.treefinderer.weather.ui
+
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import io.github.treefinderer.weather.R
+import io.github.treefinderer.weather.calc.AccountText
+
+// The website's forms (`auth.js`). What is typed is checked and sent by the data layer. A password lives only in its field:
+// it is never saved, so a rotation empties it.
+
+private const val HINT = "At least 10 characters, with upper case, lower case and a digit."
+
+@Composable
+fun SignUpScreen(task: Task?, onSubmit: (email: String, password: String, confirm: String) -> Unit, onSignIn: () -> Unit, onBack: () -> Unit) {
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val submit = { onSubmit(email, password, confirm) }
+    Form("Create an account", task, "Create account", "Creating account…", submit, onBack, links = {
+        Text("Already have an account?", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextAction("Sign in", onSignIn)
+    }) { locked, focus ->
+        EmailField(email, { email = it }, locked, ContentType.NewUsername + ContentType.EmailAddress, focus)
+        NewPasswords("Password", "Confirm password", password, { password = it }, confirm, { confirm = it }, locked, focus, submit)
+    }
+}
+
+/** [typed] is the address from Sign in, if there was one. */
+@Composable
+fun ForgotScreen(typed: String, task: Task?, onSubmit: (email: String) -> Unit, onSignIn: () -> Unit, onBack: () -> Unit) {
+    var email by rememberSaveable { mutableStateOf(typed) }
+    val submit = { onSubmit(email) }
+    Form(
+        "Forgot password", task, "Send reset link", "Sending…", submit, onBack, afterwards = AccountText.RESET_LINK,
+        links = { TextAction("Back to sign in", onSignIn) },
+    ) { locked, focus -> EmailField(email, { email = it }, locked, ContentType.Username + ContentType.EmailAddress, focus, submit) }
+}
+
+@Composable
+fun ChangePasswordScreen(task: Task?, onSubmit: (current: String, password: String, confirm: String) -> Unit, onBack: () -> Unit) {
+    var current by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val currentFocus = remember { FocusRequester() }
+    val submit = { onSubmit(current, password, confirm) }
+    val message = task?.message
+    LaunchedEffect(message) {
+        if (message?.text != AccountText.WRONG_CURRENT) return@LaunchedEffect
+        current = ""
+        currentFocus.requestFocus()
+    }
+    Form(CHANGE_PASSWORD, task, CHANGE_PASSWORD, "Changing password…", submit, onBack) { locked, focus ->
+        Field(
+            "Current password", current, { current = it }, Modifier.focusRequester(currentFocus), type = ContentType.Password, locked = locked,
+            keyboard = passwordKeyboard(ImeAction.Next), actions = next(focus), transformation = PasswordVisualTransformation(),
+        )
+        NewPasswords("New password", "Confirm new password", password, { password = it }, confirm, { confirm = it }, locked, focus, submit)
+    }
+}
+
+/** Fields, the message right above the button, and links under it. Good news takes the place of all but the links. */
+@Composable
+private fun Form(
+    title: String,
+    task: Task?,
+    action: String,
+    busyAction: String,
+    onSubmit: () -> Unit,
+    onBack: () -> Unit,
+    afterwards: String? = null,
+    links: (@Composable FlowRowScope.() -> Unit)? = null,
+    fields: @Composable ColumnScope.(locked: Boolean, focus: FocusManager) -> Unit,
+) {
+    val busy = task?.busy == true
+    val message = task?.message
+    val inView = remember { BringIntoViewRequester() }
+    LaunchedEffect(message) { if (message != null) inView.bringIntoView() }
+    Page(BarActions(onBack = onBack), rememberScrollState(), maxWidth = 480.dp) {
+        Spacer(Modifier.height(16.dp))
+        ScreenTitle(title)
+        Spacer(Modifier.height(12.dp))
+        val shown = Modifier.padding(top = 8.dp).bringIntoViewRequester(inView)
+        if (message?.tone == Tone.OK) {
+            Outcome(message, {}, shown)
+            if (afterwards != null) Text(afterwards, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+        } else {
+            fields(busy, LocalFocusManager.current)
+            if (message != null) Outcome(message, {}, shown)
+            Spacer(Modifier.height(16.dp))
+            FilledAction(if (busy) busyAction else action, onSubmit, Modifier.fillMaxWidth(), busy = busy)
+        }
+        if (links != null) FlowRow(Modifier.padding(top = 12.dp)) { links() }
+    }
+}
+
+private fun next(focus: FocusManager) = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) })
+private fun passwordKeyboard(action: ImeAction) = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = action)
+
+@Composable
+private fun EmailField(value: String, onChange: (String) -> Unit, locked: Boolean, type: ContentType, focus: FocusManager, onDone: (() -> Unit)? = null) = Field(
+    "Email", value, onChange, type = type, locked = locked,
+    keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done),
+    actions = if (onDone == null) next(focus) else KeyboardActions(onDone = { onDone() }),
+)
+
+@Composable
+private fun NewPasswords(
+    label: String, confirmLabel: String, password: String, onPassword: (String) -> Unit, confirm: String, onConfirm: (String) -> Unit,
+    locked: Boolean, focus: FocusManager, onDone: () -> Unit,
+) {
+    PasswordField(label, password, onPassword, locked, HINT, ImeAction.Next, next(focus))
+    PasswordField(confirmLabel, confirm, onConfirm, locked, null, ImeAction.Done, KeyboardActions(onDone = { onDone() }))
+}
+
+/** A new password, which can be shown. It starts hidden, also after a rotation. */
+@Composable
+private fun PasswordField(label: String, value: String, onChange: (String) -> Unit, locked: Boolean, hint: String?, action: ImeAction, actions: KeyboardActions) {
+    var shown by remember { mutableStateOf(false) }
+    Field(
+        label, value, onChange, type = ContentType.NewPassword, locked = locked, hint = hint,
+        keyboard = passwordKeyboard(action), actions = actions,
+        transformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+        trailing = {
+            val icon = if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+            BarIcon(icon, if (shown) "Hide password" else "Show password", { shown = !shown })
+        },
+    )
+}
+
+@Composable
+internal fun Field(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+    type: ContentType? = null,
+    /** Readable, but not to be changed while it is being sent. */
+    locked: Boolean = false,
+    hint: String? = null,
+    keyboard: KeyboardOptions,
+    actions: KeyboardActions,
+    transformation: VisualTransformation = VisualTransformation.None,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        leadingIcon = leading,
+        trailingIcon = trailing,
+        supportingText = hint?.let { { Text(it, style = MaterialTheme.typography.bodySmall) } },
+        singleLine = true,
+        readOnly = locked,
+        isError = isError,
+        visualTransformation = transformation,
+        keyboardOptions = keyboard,
+        keyboardActions = actions,
+        shape = MaterialTheme.shapes.small,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface, errorContainerColor = colors.surface,
+        ),
+        modifier = modifier.fillMaxWidth().semantics { if (type != null) contentType = type },
+    )
+}

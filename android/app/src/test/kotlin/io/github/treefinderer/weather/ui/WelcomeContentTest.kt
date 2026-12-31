@@ -47,7 +47,7 @@ class WelcomeContentTest {
     @Test
     fun `what the app doesn't have yet says so`() {
         val badged = WelcomeContent.FEATURES.filter { it.badge != null }
-        assertEquals(listOf("Your cities", "From above", "Live view", "Email"), badged.map { it.eyebrow })
+        assertEquals(listOf("From above", "Live view", "Email"), badged.map { it.eyebrow })
         assertEquals(setOf("On the website for now"), badged.map { it.badge }.toSet())
     }
 

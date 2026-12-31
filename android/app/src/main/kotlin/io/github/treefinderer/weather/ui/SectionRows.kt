@@ -130,7 +130,8 @@ private fun SectionHeader(section: Section, isOpen: Boolean, stacked: Boolean, m
 
 /** "Air quality. 42 Fair. Peak, Dec 14, Night (12am)", and then a second city's total. */
 internal fun sectionDescription(section: Section): String =
-    (listOfNotNull(section.title, section.key?.takeIf { it != NONE }) + section.captions + listOfNotNull(section.compared)).joinToString(". ") { it.removeSuffix(".").replace(" · ", ", ") }
+    (listOfNotNull(section.title, section.key?.takeIf { it != NONE }) + section.captions + listOfNotNull(section.compared)).map { it.removeSuffix(".").replace(" · ", ", ") }
+        .joinToString(" ") { if (it.endsWith("?")) it else "$it." }.removeSuffix(".")
 
 /** A section's most important number, with its swatch for air quality. */
 @Composable

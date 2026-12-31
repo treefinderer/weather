@@ -17,6 +17,7 @@ import io.github.treefinderer.weather.model.AirPeriod
 import io.github.treefinderer.weather.model.DailySunshine
 import io.github.treefinderer.weather.model.Part
 import io.github.treefinderer.weather.model.Period
+import io.github.treefinderer.weather.model.Place
 import io.github.treefinderer.weather.model.SourceChoice
 import io.github.treefinderer.weather.model.TemperatureUnit
 import io.github.treefinderer.weather.model.Weather
@@ -893,5 +894,40 @@ class HistoryViewModelTest {
         history.refresh()
         advanceUntilIdle()
         assertFalse(history.ui.value.goToMarked)
+    }
+
+    // --- Cities added and removed meanwhile (spec 0029, phase 4) ---
+
+    @Test
+    fun `an added and a removed city reach the comparison, the game and its choices`() = test {
+        val app = app()
+        val history = history(app)
+        val bergen = Place(3161732, "Bergen", "Vestland", "Norway", 60.39, 5.32, "Europe/Oslo")
+        fun choices() = history.ui.value.choices.map { it.name }
+        history.play()
+        advanceUntilIdle()
+        app.add(bergen)
+        advanceUntilIdle()
+        assertEquals(listOf("Bergen", "Lisbon"), choices().sorted())
+        assertTrue("a round with the earlier cities ends", history.canPlay())
+        requests.clear()
+        history.play()
+        advanceUntilIdle()
+        assertTrue(bergen.id in requests.map { it.cityId })
+
+        history.setComparison(Samples.lisbon.id)
+        advanceUntilIdle()
+        assertNotNull(history.ui.value.comparison)
+        app.remove(Samples.lisbon)
+        advanceUntilIdle()
+        assertEquals(listOf("Bergen"), choices())
+        history.play()
+        advanceUntilIdle()
+        assertEquals(listOf("Bergen", "Oslo"), explore(history).game.answers.map { it.city.name }.sorted())
+        assertNull(history.ui.value.comparisonId)
+        app.remove(Samples.oslo)
+        advanceUntilIdle()
+        assertEquals(HistoryStatus.GONE, history.ui.value.status)
+        assertEquals("nothing else was loaded again", 1, backend.account.citiesRequests)
     }
 }

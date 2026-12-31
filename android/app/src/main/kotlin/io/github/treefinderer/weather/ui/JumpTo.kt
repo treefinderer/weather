@@ -78,6 +78,10 @@ sealed interface Place {
     data object GameCard : Place
     data object GameResult : Place
 
+    /** A card in Your cities, and that screen's button for adding one. */
+    data class CityCard(val id: Long) : Place
+    data object AddCity : Place
+
     companion object {
         /** Where Jump to goes, down the page. */
         val ALL = listOf(Period) + SectionId.entries.map(::OfSection) + Readings
