@@ -332,7 +332,7 @@ private fun MoreMenu(onAbout: () -> Unit, leaveLabel: String, onLeave: () -> Uni
 /** Scrolls what gets focus clear of the system's bars and keyboard, and of the lowest [covered] pixels above them, with room for its ring. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun focusAbove(covered: Int): BringIntoViewSpec {
+internal fun focusAbove(covered: Int): BringIntoViewSpec {
     val density = LocalDensity.current
     val bottom = WindowInsets.safeDrawing.getBottom(density) + covered + with(density) { 4.dp.toPx() }
     return remember(bottom) {
