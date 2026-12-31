@@ -6425,8 +6425,150 @@
     eq("3 demo: a 404 city is left out as couldn't load", txt("left"), "Left out: Lisbon (couldn't load).");
   }
 
+  // Android parity (specs 0013 and 0029). tests/fixtures/android-parity.json is also read by the app's unit tests, so it isn't inline.
+  // Feeds its readings to the real page and compares what the page shows with its expected values, which were taken from
+  // the website. When the website's rules change on purpose, update the fixture; the app's tests then fail until it follows.
+  async function androidParity() {
+    const FIX = await (await fetch("fixtures/android-parity.json", { cache: "no-store" })).json();
+    const rowOf = c => ({ id: c.id, name: c.name, admin1: c.admin1, country: c.country, lat: c.lat, lon: c.lon, timezone: c.timezone });
+    const cityOf = chain => FIX.cities.find(c => c.id === (ops(chain, "eq").find(a => a[0] === "city_id" || a[0] === "id") || [])[1]);
+    const text = (root, sel) => { const e = root.querySelector(sel); return e ? e.textContent : ""; };
+    // Compares two lists item by item, so a failure names the first difference.
+    const same = (name, actual, expected) => {
+      const i = Array.from({ length: Math.max(actual.length, expected.length) }).findIndex((x, n) => JSON.stringify(actual[n]) !== JSON.stringify(expected[n]));
+      ok(name, i < 0 && expected.length > 0, "item " + i + ": got " + JSON.stringify(actual[i]) + ", expected " + JSON.stringify(expected[i]));
+    };
+    const load = async unit => {
+      clock.now = Date.parse(FIX.now);
+      sb.replies["auth.getSession"] = { data: { session: { user: { id: "u1", email: "ann@example.com" } } }, error: null };
+      sb.replies["profiles.select"] = { data: { unit }, error: null };
+      sb.replies["user_cities.select"] = { data: FIX.cities.map(c => ({ city_id: c.id, added_at: "2026-10-01T00:00:00Z", cities: rowOf(c) })), error: null };
+      sb.replies["latest_readings.select"] = { data: FIX.cities.flatMap(c => c.latest.map(r => Object.assign({ city_id: c.id }, r))), error: null };
+      sb.replies["cities.select"] = chain => ({ data: rowOf(cityOf(chain)), error: null });
+      // Like the server, only the asked dates are returned, so the period's own dates are checked too.
+      const within = field => chain => pages(cityOf(chain)[field].filter(r =>
+        r.local_date >= ops(chain, "gte")[0][1] && r.local_date <= ops(chain, "lte")[0][1]))(chain);
+      sb.replies["readings.select"] = within("readings");
+      // The rest of the weather (spec 0029), and the newest row of each table for the cards.
+      [["air_quality", "air"], ["sea_temperature", "sea"], ["daily_precip", "precip"], ["daily_sunshine", "sunshine"]].forEach(([table, field]) => {
+        sb.replies[table + ".select"] = within(field);
+      });
+      [["latest_air_quality", "latest_air"], ["latest_sea_temperature", "latest_sea"], ["latest_sunshine", "latest_sunshine"]].forEach(([view, field]) => {
+        sb.replies[view + ".select"] = { data: FIX.cities.filter(c => c[field]).map(c => Object.assign({ city_id: c.id }, c[field])), error: null };
+      });
+      await loadPage(1280);
+      chart.made = [];   // an earlier page's charts were never destroyed
+    };
+    const headline = (c, unit) => {
+      const card = doc.querySelector('button[data-history="' + c.id + '"]').closest(".city-card");
+      return { unit, temperature: text(card, ".city-temp"), condition: text(card, ".city-cond"), caption: text(card, ".city-summary > .city-caption") };
+    };
+    const slot = td => ({ temperature: td[0], feels_like: td[1], humidity: td[2], wind: td[3], precipitation: td[4], conditions: td[5], aqi: td[6], pm2_5: td[7] });
+    const plain = s => s.replace(/\u00a0/g, " ").trim();
+    // A card's extra lines (spec 0029), "" for a line that isn't there, and its readings from each source.
+    const cardOf = (c, unit) => {
+      const card = doc.querySelector('button[data-history="' + c.id + '"]').closest(".city-card");
+      const at = sel => plain(text(card, sel));
+      const air = ".city-air:not(.city-sea):not(.city-sun)";
+      const parts = sel => [...card.querySelectorAll(sel)].map(e => plain(e.textContent).replace(/ ·$/, ""));
+      const [index, pm] = parts(air + " > .city-air-part"), chip = parts(".uvp-part");
+      return { unit, air: index === undefined ? at(air) : at(air + " > .city-air-label") + " " + index, pm2_5: pm || "",
+        air_caption: at(".city-air-caption:not(.city-sea-caption)"), uv: chip.find(p => /^UV/.test(p)) || "", pollen: chip.find(p => /^Pollen/.test(p)) || "",
+        sunshine: at(".city-sun"), sea: at(".city-sea"), sea_caption: at(".city-sea-caption"),
+        readings: [...card.querySelectorAll(".slot")].flatMap(s => [...s.querySelectorAll(".reading")].map(r => [text(s, ".slot-title"), text(r, ".reading-source")]
+          .concat(r.querySelector(".reading-none") ? [text(r, ".reading-none")] : [text(r, ".reading-date")], [...r.querySelectorAll("dd")].map(e => e.textContent)))) };
+    };
+    // One History card (spec 0029): its tiles' lines, its message, and its chart's spoken sentence and lines. Each value has
+    // the text the tooltip gives it after the line's name, or null where the tooltip has nothing.
+    const cardText = (sel, key) => {
+      const show = id => { const e = doc.getElementById("history-" + key + "-" + id); return e && !e.closest("[hidden]") ? e.textContent : ""; };
+      const made = liveCharts().find(x => x.canvas.id === "history-" + key + "-chart" && !x.canvas.closest("[hidden]"));
+      const tip = made && made.config.options.plugins.tooltip;
+      return {
+        tiles: [...doc.querySelectorAll("#history-stats > " + sel)].flatMap(li => {
+          const peaks = [...li.querySelectorAll(".uvp-peaks > li")];
+          const line = (root, ps) => ps.map(p => plain(text(root, p)));
+          return peaks.length ? peaks.map(p => line(p, [".uvp-peak", ".stat-caption"]))
+            : [line(li, [".stat-label", ".stat-value", ".stat-caption"]).concat(li.querySelector(".precip-snow") ? line(li, [".precip-snow"]) : [])];
+        }),
+        message: show("msg") || show("empty"),
+        spoken: made ? made.canvas.getAttribute("aria-label") : "",
+        lines: made ? made.config.data.datasets.map((d, n) => ({ label: d.label, values: d.data, texts: d.data.map((v, i) => {
+          const item = { dataset: d, datasetIndex: n, dataIndex: i, raw: v, parsed: { y: v }, label: made.config.data.labels[i] };
+          if (tip.filter && !tip.filter(item)) return null;
+          return v == null && !/^(precip|sun)$/.test(key) ? null : tip.callbacks.label(item).replace(/^.*?: /, "");
+        }) })) : []
+      };
+    };
+    const history = async (c, want) => {
+      sb.calls = [];
+      win.location.hash = "#history/" + c.id + "/" + want.period + "/" + want.source;
+      await wait(150);
+      const asked = sbCalls("readings.select").map(x => x.args[0])[0];
+      const temp = liveCharts().find(x => x.canvas.id === "history-temp-chart");
+      return {
+        period: want.period, source: want.source, unit: want.unit,
+        // A period already loaded is served from memory, without a new query.
+        from: asked ? ops(asked, "gte")[0][1] : want.from, to: asked ? ops(asked, "lte")[0][1] : want.to,
+        tiles: [...doc.querySelectorAll("#history-stats > li")].slice(0, 4).map(li => ({ label: text(li, ".stat-label"), value: text(li, ".stat-value"), caption: text(li, ".stat-caption") })),
+        table: [...doc.querySelectorAll("#history-table tbody tr")].map(tr => {
+          const td = [...tr.querySelectorAll("td")].map(e => e.textContent);
+          return { date: tr.dataset.date, label: text(tr, "th"), day: slot(td.slice(0, 8)), night: slot(td.slice(8, 16)) };
+        }),
+        chart: { labels: temp.config.data.labels, day: temp.config.data.datasets[0].data, night: temp.config.data.datasets[1].data,
+          summary: temp.canvas.getAttribute("aria-label") },
+        wind: cardText(".stat-wind", "wind"), humidity: cardText(".stat-humidity", "humidity"),
+        // The same for every source, so the fixture has these once for each period and unit.
+        weather: { daylight: Object.assign(cardText(".none", "daylight"), { message: doc.getElementById("history-daylight-summary").textContent }),
+          sunshine: cardText(".stat-sun", "sun"), air: cardText(".stat-air", "air"), uv_pollen: cardText(".stat-uvp", "uvp"),
+          precip: cardText("[class*=stat-precip]", "precip"), sea: cardText(".stat-sea", "sea") }
+      };
+    };
+
+    ok("the fixture has 'latest' as the latest_readings view gives it: each source and slot's newest reading", FIX.cities.every(c =>
+      c.latest.every(l => c.readings.some(r => JSON.stringify(r) === JSON.stringify(l))) &&
+      c.readings.every(r => c.latest.some(l => l.source === r.source && l.slot === r.slot && l.local_date >= r.local_date))));
+    ok("every city has expected values for the three sources in °C and °F", FIX.cities.every(c => ["avg", "open-meteo", "met-norway"].every(source =>
+      ["C", "F"].every(unit => c.expected.headline.some(h => h.unit === unit) && c.expected.history.some(h => h.source === source && h.unit === unit)))));
+    ok("the newest rows are the cards' rows, as the latest views give them", FIX.cities.every(c => ["air", "sea", "sunshine"].every(field => {
+      const rank = r => r.local_date + (r.slot === "day" ? 1 : 0), top = c["latest_" + field];
+      const list = c[field].filter(r => r.sea_surface_temperature_c !== null);
+      return top ? list.some(r => JSON.stringify(r) === JSON.stringify(top)) && list.every(r => rank(r) <= rank(top)) : !list.length;
+    })));
+    for (const unit of ["C", "F"]) {
+      await load(unit);
+      same("headlines, °" + unit, FIX.cities.map(c => headline(c, unit)), FIX.cities.map(c => c.expected.headline.find(h => h.unit === unit)));
+      same("cards, °" + unit, FIX.cities.map(c => cardOf(c, unit)), FIX.cities.map(c => c.expected.card.find(h => h.unit === unit)));
+      for (const c of FIX.cities) {
+        for (const want of c.expected.history.filter(h => h.unit === unit)) {
+          const id = [c.name, want.period, want.source, "°" + unit].join(" ") + ": ";
+          const got = await history(c, want);
+          eq(id + "dates asked for", got.from + " to " + got.to, want.from + " to " + want.to);
+          same(id + "tiles", got.tiles, want.tiles);
+          same(id + "table", got.table, want.table);
+          same(id + "chart labels", got.chart.labels, want.chart.labels);
+          same(id + "chart day line", got.chart.day, want.chart.day);
+          same(id + "chart night line", got.chart.night, want.chart.night);
+          eq(id + "chart summary", got.chart.summary, want.chart.summary);
+          const weather = c.expected.weather.find(w => w.period === want.period && w.unit === unit);
+          const cards = [["wind", got.wind, want.wind], ["humidity", got.humidity, want.humidity]].concat(
+            Object.keys(got.weather).map(key => [key, got.weather[key], weather[key]]));
+          cards.forEach(([key, a, b]) => {
+            same(id + key + " texts", a.tiles.concat([a.message, a.spoken]), b.tiles.concat([b.message, b.spoken]));
+            eq(id + key + " lines", a.lines.map(l => l.label).join(), b.lines.map(l => l.label).join());
+            a.lines.forEach((l, i) => {
+              same(id + key + " " + l.label + " values", l.values, b.lines[i].values);
+              same(id + key + " " + l.label + " tooltips", l.texts, b.lines[i].texts);
+            });
+          });
+        }
+      }
+    }
+    same("daylight hours at chosen latitudes", FIX.daylight.map(x => win.Wx.fmtDaylight(win.Wx.daylight(x.lat, x.date))), FIX.daylight.map(x => x.text));
+  }
+
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity], ["Android parity (0013)", androidParity]];
 
   async function run() {
     const saved = {};

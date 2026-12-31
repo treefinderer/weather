@@ -1,0 +1,285 @@
+package io.github.treefinderer.weather.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.treefinderer.weather.calc.HistoryContent
+import io.github.treefinderer.weather.calc.NONE
+import io.github.treefinderer.weather.calc.SeriesStyle
+import io.github.treefinderer.weather.calc.TableRow
+import io.github.treefinderer.weather.calc.Tile
+import io.github.treefinderer.weather.model.Period
+import io.github.treefinderer.weather.model.Slot
+import io.github.treefinderer.weather.model.SourceChoice
+import kotlinx.coroutines.launch
+
+private const val LOAD_FAILED = "Couldn't load the history. Check your connection and try again."
+
+@Composable
+fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, onExitDemo: (() -> Unit)?) {
+    val scroll = rememberScrollState()
+    val gap = with(LocalDensity.current) { 8.dp.toPx() }
+    val view = LocalView.current
+    val saver = Saver<Places, List<Int>>({ it.save() }) { Places(scroll, gap, view, it) }
+    val places = rememberSaveable(scroll, gap, view, saver = saver) { Places(scroll, gap, view, emptyList()) }
+    LaunchedEffect(places) { places.keep() }
+    val scope = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf(false) }
+    val loaded = ui.content?.takeIf { it.table.isNotEmpty() }
+    if (loaded == null) choosing = false
+    if (choosing && loaded != null) {
+        JumpSheet(loaded.sections, onClose = { choosing = false }) { place ->
+            if (place is Place.OfSection) actions.setSectionOpen(place.id, true)
+            scope.launch { places.goTo(place) }
+        }
+    }
+    Page(bar.copy(onJump = if (loaded != null) ({ choosing = true }) else null), scroll) { fit ->
+        Spacer(Modifier.onGloballyPositioned { places.top = it })
+        Spacer(Modifier.height(16.dp))
+        if (onExitDemo != null) DemoBanner(fit, onExitDemo)
+        if (ui.refreshFailed) RefreshFailedCard(LOAD_FAILED, ui.refreshing, actions::tryAgain)
+        // The name comes with the city list, which can still be loading after a restart.
+        ScreenTitle(ui.city?.place ?: "History")
+        ui.city?.timezone?.let {
+            Text(
+                it, Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (ui.status == HistoryStatus.GONE) {
+            StatusText("This city is no longer in your list.", Modifier.padding(vertical = 24.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            return@Page
+        }
+        Spacer(Modifier.height(16.dp))
+        PeriodMenu(ui.period, actions::setPeriod, Modifier.place(places, Place.Period))
+        Spacer(Modifier.height(12.dp))
+        if (fit == Fit.STACKED) SourceRadios(ui.source, actions::setSource) else SourceSegments(ui.source, actions::setSource)
+        Spacer(Modifier.height(16.dp))
+
+        val content = ui.content
+        when {
+            ui.status == HistoryStatus.FAILED -> FailedStatus(LOAD_FAILED, actions::tryAgain)
+            content == null || content.waiting -> LoadingStatus("Loading history…")
+            content.table.isEmpty() ->
+                StatusText("No readings in this period. Readings are recorded at 12am and 12pm local time.", Modifier.padding(vertical = 24.dp))
+            else -> {
+                Tiles(content.tiles, fit)
+                Sections(content.sections, ui, actions, fit, places)
+                Spacer(Modifier.height(20.dp))
+                Readings(content, ui, actions, fit, places)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PeriodMenu(period: Period, onPeriod: (Period) -> Unit, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val surface = MaterialTheme.colorScheme.surface
+    ExposedDropdownMenuBox(open, { open = it }) {
+        OutlinedTextField(
+            value = period.label,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Period") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            shape = MaterialTheme.shapes.small,
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = surface, unfocusedContainerColor = surface),
+            modifier = modifier.fillMaxWidth().focusRing(MaterialTheme.shapes.small).menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(open, { open = false }) {
+            Period.entries.forEach {
+                DropdownMenuItem(
+                    text = { Text(it.label, style = MaterialTheme.typography.bodyLarge) },
+                    onClick = { open = false; onPeriod(it) },
+                    modifier = Modifier.focusRing(RectangleShape, inside = true),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceSegments(source: SourceChoice, onSource: (SourceChoice) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .background(WxTheme.colors.segTrack, CircleShape)
+            .border(1.dp, colors.outline, CircleShape)
+            .semantics { contentDescription = "Source" }
+            .selectableGroup(),
+    ) {
+        SourceChoice.entries.forEach {
+            val chosen = it == source
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .heightIn(min = 48.dp)
+                    .focusRing(CircleShape)
+                    .clip(CircleShape)
+                    .background(if (chosen) colors.secondaryContainer else Color.Transparent)
+                    .selectable(chosen, role = Role.RadioButton) { onSource(it) }
+                    .padding(horizontal = 8.dp),
+            ) {
+                Text(
+                    it.label, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
+                    color = if (chosen) colors.onSecondaryContainer else colors.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceRadios(source: SourceChoice, onSource: (SourceChoice) -> Unit) {
+    Text("Source", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    WxCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.selectableGroup().padding(vertical = 4.dp)) {
+            SourceChoice.entries.forEach {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRing(RectangleShape, inside = true)
+                        .selectable(it == source, role = Role.RadioButton) { onSource(it) }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    RadioButton(it == source, null)
+                    Text(it.label, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tiles(tiles: List<Tile>, fit: Fit) {
+    val across = when (fit) {
+        Fit.STACKED -> 1
+        Fit.REGULAR -> 2
+        Fit.WIDE -> 4
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        tiles.chunked(across).forEach { row ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { TileCard(it, Modifier.weight(1f).fillMaxHeight()) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TileCard(tile: Tile, modifier: Modifier) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    WxCard(modifier.clearAndSetSemantics { contentDescription = listOfNotNull(tile.label, spoken(tile.value), tile.caption).joinToString(", ") }) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SeriesSample(if (tile.slot == Slot.DAY) SeriesStyle.DAY else SeriesStyle.NIGHT, width = 16.dp, withMarker = false)
+                Spacer(Modifier.width(8.dp))
+                Text(tile.label, style = MaterialTheme.typography.labelMedium, color = muted)
+            }
+            Text(
+                tile.value, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.headlineSmall,
+                color = if (tile.value == NONE) muted else MaterialTheme.colorScheme.onSurface,
+            )
+            tile.caption?.let { Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = muted) }
+        }
+    }
+}
+
+/** "Dec 29. Day (12pm) -2°C. Night (12am) -6°C". */
+internal fun rowDescription(row: TableRow) =
+    "${row.label}. ${Slot.DAY.label} ${spoken(row.day.temperature)}. ${Slot.NIGHT.label} ${spoken(row.night.temperature)}"
+
+@Composable
+private fun Readings(content: HistoryContent, ui: HistoryUi, actions: HistoryViewModel, fit: Fit, places: Places) {
+    val scope = rememberCoroutineScope()
+    // A new page starts at its heading, for the eye and for the reader.
+    fun turnTo(page: Int) {
+        actions.setPage(page)
+        scope.launch { places.goTo(Place.Readings) }
+    }
+
+    WxCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 12.dp)) {
+            CardTitle("Daily readings", Modifier.padding(horizontal = 12.dp).place(places, Place.Readings).focusable())
+            ReadingsTable(content.page(ui.page), ui.openDates, actions::toggleDate, stacked = fit == Fit.STACKED)
+        }
+    }
+    Text(
+        "Precipitation is the short-term amount at the reading time, not a daily total.",
+        Modifier.padding(vertical = 12.dp),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    val count = @Composable { modifier: Modifier ->
+        Text(
+            content.pageLabel(ui.page), modifier.semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (fit == Fit.STACKED) count(Modifier.fillMaxWidth().padding(bottom = 12.dp))
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        OutlinedAction("Newer", { turnTo(ui.page - 1) }, enabled = ui.page > 0)
+        if (fit != Fit.STACKED) count(Modifier.weight(1f).padding(horizontal = 8.dp))
+        OutlinedAction("Older", { turnTo(ui.page + 1) }, enabled = ui.page < content.pages - 1)
+    }
+}

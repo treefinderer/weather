@@ -1,0 +1,203 @@
+package io.github.treefinderer.weather.ui
+
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.github.treefinderer.weather.calc.NONE
+import io.github.treefinderer.weather.calc.Section
+import io.github.treefinderer.weather.calc.SectionId
+import kotlinx.coroutines.launch
+
+/** Somewhere in History that Jump to can go. */
+sealed interface Place {
+    data object Period : Place
+    data class OfSection(val id: SectionId) : Place
+    data object Readings : Place
+
+    companion object {
+        val ALL = listOf(Period) + SectionId.entries.map(::OfSection) + Readings
+    }
+}
+
+/** Where each [Place] is on the page, so it can be scrolled to and focused. [gap] stays above it. */
+class Places(private val scroll: ScrollState, private val gap: Float, private val view: View, private var saved: List<Int>) {
+    /** The start of the page's content. */
+    var top: LayoutCoordinates? = null
+    private val coordinates = mutableMapOf<Place, LayoutCoordinates>()
+    private val focus = mutableMapOf<Place, FocusRequester>()
+    private var width by mutableIntStateOf(0)
+
+    fun put(place: Place, at: LayoutCoordinates) {
+        coordinates[place] = at
+        if (place == Place.Period) width = at.size.width
+    }
+
+    fun focus(place: Place) = focus.getOrPut(place) { FocusRequester() }
+
+    /** The scroll that puts [place] under the bar. Null when it isn't on the page. */
+    private fun scrollFor(place: Place): Int? {
+        val start = top?.takeIf { it.isAttached } ?: return null
+        val at = coordinates[place]?.takeIf { it.isAttached } ?: return null
+        return (start.localPositionOf(at, Offset.Zero).y - gap).toInt()
+    }
+
+    /**
+     * What is at the top of the screen: the last place above it, as its number in [Place.ALL], how far the page is past
+     * it, and the page's width. Empty at the start of the page. Kept for turning the phone; an app that Android has
+     * closed starts without it. Asked for when the page is already gone, it is what [keep] saw last.
+     */
+    fun save(): List<Int> {
+        val now = laidOutWidth()
+        if (now != null && (saved.isEmpty() || saved[2] == now)) look(now)
+        return saved
+    }
+
+    private fun look(width: Int) {
+        saved = Place.ALL.indices
+            .mapNotNull { i -> scrollFor(Place.ALL[i])?.let { listOf(i, scroll.value - it, width) } }
+            .filter { (_, past) -> past >= 0 }
+            .minByOrNull { (_, past) -> past }.orEmpty()
+    }
+
+    private fun laidOutWidth(): Int? = coordinates[Place.Period]?.takeIf { it.isAttached && top?.isAttached == true }?.size?.width
+
+    /**
+     * Follows the page as it scrolls or gets another height, because [save] is also called too late to look. When a
+     * turned phone gives it another width, and everything above another height, what was at the top is put back there.
+     */
+    suspend fun keep() = snapshotFlow { Triple(scroll.value, scroll.maxValue, width) }.collect {
+        val now = laidOutWidth() ?: return@collect
+        saved.takeIf { it.isNotEmpty() && it[2] != now }?.let { (place, past) ->
+            scrollFor(Place.ALL[place])?.let { scroll.dispatchRawDelta((it + past - scroll.value).toFloat()) }
+        }
+        look(now)
+    }
+
+    /** Scrolls [place] to [gap] under the bar, then focuses it, for the eye and for the reader. */
+    suspend fun goTo(place: Place) {
+        // A section that was just opened gets its room first.
+        repeat(2) { withFrameNanos {} }
+        scroll.animateScrollTo(scrollFor(place) ?: return, if (animated) tween(250) else snap())
+        // What opened or was drawn on the way can have moved it.
+        scrollFor(place)?.let { scroll.scrollTo(it) }
+        runCatching { focus(place).requestFocus() }
+        // The reader can only go to what the scrolled page has on the screen.
+        withFrameNanos {}
+        moveReaderTo(place)
+    }
+
+    /**
+     * Moves a screen reader, when there is one. Keyboard focus isn't enough: after a window closes, TalkBack goes back
+     * to the last element it was on, unless one already has the reader's own focus.
+     */
+    private fun moveReaderTo(place: Place) {
+        val root = (view as? RootForTest)?.semanticsOwner?.unmergedRootSemanticsNode ?: return
+        val node = generateSequence(listOf(root)) { level -> level.flatMap { it.children }.ifEmpty { null } }
+            .flatten().find { it.config.getOrNull(PlaceKey) == place } ?: return
+        view.accessibilityNodeProvider?.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+    }
+}
+
+/** Finds a [Place] again among what a screen reader can be on. */
+private val PlaceKey = SemanticsPropertyKey<Place>("Place")
+
+/** Marks a control as [place]. Goes on the element that speaks. It takes focus after a jump, also when the phone is used by touch. */
+fun Modifier.place(places: Places, place: Place): Modifier = this
+    .onGloballyPositioned { places.put(place, it) }
+    .focusRequester(places.focus(place))
+    .focusProperties { canFocus = true }
+    .semantics { set(PlaceKey, place) }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun JumpSheet(sections: List<Section>, onClose: () -> Unit, onPick: (Place) -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun pick(place: Place) {
+        scope.launch { state.hide() }.invokeOnCompletion {
+            onClose()
+            onPick(place)
+        }
+    }
+    ModalBottomSheet(onClose, sheetState = state, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            CardTitle(JUMP_TO, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            JumpRow("Period and source") { pick(Place.Period) }
+            sections.groupBy { it.id.group }.forEach { (group, inside) ->
+                Text(
+                    group.title, Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp).semantics { heading() },
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                inside.forEach { JumpRow(it.id.title, it) { pick(Place.OfSection(it.id)) } }
+            }
+            JumpRow("Daily readings") { pick(Place.Readings) }
+        }
+    }
+}
+
+@Composable
+private fun JumpRow(name: String, section: Section? = null, onClick: () -> Unit) {
+    val key = section?.key
+    val description = listOfNotNull(name, key?.takeIf { it != NONE }).joinToString(". ")
+    FlowRow(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRing(RectangleShape, inside = true)
+            .clickable(role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = description
+                role = Role.Button
+                onClick { onClick(); true }
+            }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(name, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
+        if (key != null) KeyNumber(key, section.band, MaterialTheme.typography.bodyLarge)
+    }
+}

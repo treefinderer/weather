@@ -1,0 +1,21 @@
+<!-- Converted from assets/wx-clear-night.svg. Keep the two in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <group android:translateX="0.5" android:translateY="0">
+        <path
+            android:pathData="M24.69 18.48A10 10 0 1 1 14.7 6A8 8 0 0 0 24.69 18.48Z"
+            android:fillColor="#FFD25A"
+            android:strokeColor="#B97F00"
+            android:strokeWidth="2"
+            android:strokeLineJoin="round" />
+    </group>
+    <path
+        android:pathData="M25.5 4.2L26.2 6L28 6.7L26.2 7.4L25.5 9.2L24.8 7.4L23 6.7L24.8 6Z"
+        android:fillColor="#FFD25A"
+        android:strokeColor="#B97F00"
+        android:strokeWidth="1"
+        android:strokeLineJoin="round" />
+</vector>

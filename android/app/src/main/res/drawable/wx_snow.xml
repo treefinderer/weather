@@ -1,0 +1,36 @@
+<!-- Converted from assets/wx-snow.svg. Keep the two in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <group android:scaleX="0.85" android:scaleY="0.85" android:translateX="2" android:translateY="-4.65">
+        <path
+            android:pathData="M9 25H24A5 5 0 0 0 22.94 15.11A7 7 0 0 0 9.07 15A5 5 0 0 0 9 25Z"
+            android:fillColor="#D5DCE4"
+            android:strokeColor="#5E6B7A"
+            android:strokeWidth="2.35"
+            android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="10.5" android:translateY="21.6">
+        <path
+            android:pathData="M0 -2.4V2.4M-2.08 -1.2L2.08 1.2M-2.08 1.2L2.08 -1.2"
+            android:strokeColor="#3D8FD6"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round" />
+    </group>
+    <group android:translateX="21.5" android:translateY="21.6">
+        <path
+            android:pathData="M0 -2.4V2.4M-2.08 -1.2L2.08 1.2M-2.08 1.2L2.08 -1.2"
+            android:strokeColor="#3D8FD6"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round" />
+    </group>
+    <group android:translateX="16" android:translateY="27">
+        <path
+            android:pathData="M0 -2.4V2.4M-2.08 -1.2L2.08 1.2M-2.08 1.2L2.08 -1.2"
+            android:strokeColor="#3D8FD6"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

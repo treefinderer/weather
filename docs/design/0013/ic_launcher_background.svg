@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <title>Weather Insights launcher icon, background layer</title>
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="18" y1="18" x2="90" y2="90">
+      <stop offset="0" stop-color="#3D8BFF"/>
+      <stop offset="1" stop-color="#2449C9"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 0H108V108H0Z" fill="url(#bg)"/>
+</svg>

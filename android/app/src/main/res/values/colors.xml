@@ -1,0 +1,4 @@
+<resources>
+    <!-- The page colour (ui/Theme.kt), for the window before Compose draws. -->
+    <color name="page">#F5F5F7</color>
+</resources>

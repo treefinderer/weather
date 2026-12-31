@@ -1,0 +1,872 @@
+package io.github.treefinderer.weather
+
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.BitmapFactory
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.children
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.treefinderer.weather.calc.Format
+import io.github.treefinderer.weather.calc.SectionId
+import io.github.treefinderer.weather.data.Loaded
+import io.github.treefinderer.weather.data.SignInResult
+import io.github.treefinderer.weather.model.AirPeriod
+import io.github.treefinderer.weather.model.AirReading
+import io.github.treefinderer.weather.model.CityList
+import io.github.treefinderer.weather.model.Part
+import io.github.treefinderer.weather.model.Slot
+import io.github.treefinderer.weather.model.TemperatureUnit
+import io.github.treefinderer.weather.model.Weather
+import io.github.treefinderer.weather.ui.OpenSections
+import io.github.treefinderer.weather.ui.WelcomeContent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalDate
+
+/** The screens on a device, with made-up data (spec 0013, criteria 9 and 11, and spec 0029, phase 1). */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class WeatherAppTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val application = instrumentation.targetContext.applicationContext as FakeBackendApplication
+    private val backend = FakeBackend().also { application.backend = it }
+    private val today = LocalDate.of(2026, 12, 29)
+    private lateinit var activity: ActivityScenario<MainActivity>
+
+    /** Addresses sent to the browser, which doesn't open. */
+    private val opened = mutableListOf<String?>()
+    private val browser = object : Instrumentation.ActivityMonitor() {
+        override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+            if (intent.action != Intent.ACTION_VIEW) return null
+            opened += intent.dataString
+            return Instrumentation.ActivityResult(Activity.RESULT_OK, null)
+        }
+    }
+
+    private fun start(signedIn: Boolean = true) {
+        backend.hasSession = signedIn
+        application.openSections.write(OpenSections.FIRST)
+        instrumentation.addMonitor(browser)
+        activity = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitForIdle()
+    }
+
+    @After
+    fun close() {
+        instrumentation.removeMonitor(browser)
+        activity.close()
+    }
+
+    private fun text(text: String) = compose.onNodeWithText(text)
+    private fun described(text: String) = compose.onNodeWithContentDescription(text, substring = true)
+    private fun button(text: String) = compose.onNode(hasText(text) and hasClickAction())
+    private fun openOslo() = compose.onNode(hasText("Oslo, Oslo, Norway") and hasClickAction()).performClick()
+
+    /** Signed out, from Welcome's bar to the form. */
+    private fun startAtSignIn() {
+        start(signedIn = false)
+        compose.onAllNodes(hasText("Sign in") and hasClickAction())[0].performClick()
+        compose.onNode(hasSetTextAction() and hasText("Email")).assertIsDisplayed()
+    }
+
+    private fun assertOnWelcome() = text(WelcomeContent.TITLE).assertIsDisplayed()
+    private fun row(name: String) = compose.onNode(hasContentDescription("$name.", substring = true) and hasStateDescription())
+    private fun hasStateDescription() = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription) and isHeading()
+    private fun chart() = described("Day and night temperature, ")
+
+    // --- Welcome ---
+
+    @Test
+    fun welcomeOpensFirstAndSignInGoesBackToIt() {
+        startAtSignIn()
+        button("Explore a demo account").assertDoesNotExist()
+        described("Back").performClick()
+        assertOnWelcome()
+        compose.onAllNodes(hasText("Sign in") and hasClickAction())[1].performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("Email")).assertIsDisplayed()
+        pressBack()
+        text(WelcomeContent.CLOSING_TITLE).assertIsDisplayed()
+    }
+
+    private fun pressBack() {
+        activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun backOnWelcomeLeavesTheApp() {
+        start(signedIn = false)
+        activity.onActivity { assertFalse("nothing in the app catches Back", it.onBackPressedDispatcher.hasEnabledCallbacks()) }
+    }
+
+    @Test
+    fun getStartedAndTheCreditsOpenTheirPages() {
+        start(signedIn = false)
+        text("Opens the website.").assertIsDisplayed()
+        repeat(2) { compose.onAllNodes(hasText("Get started") and hasClickAction())[it].performScrollTo().performClick() }
+        assertEquals(List(2) { "https://treefinderer.github.io/weather/" }, opened)
+        opened.clear()
+        listOf("NASA GIBS / EOSDIS", "windy.com", "add new webcam").forEach { button(it).performScrollTo().performClick() }
+        assertEquals(listOf("https://www.earthdata.nasa.gov/gibs", "https://www.windy.com/", "https://www.windy.com/webcams/add"), opened)
+    }
+
+    @Test
+    fun welcomeSaysItsPicturesAndWhatIsOnlyOnTheWebsite() {
+        start(signedIn = false)
+        (listOf(WelcomeContent.HERO) + WelcomeContent.FEATURES.mapNotNull { it.shot }).forEach {
+            compose.onNodeWithContentDescription(it.alt).performScrollTo().assertIsDisplayed()
+        }
+        compose.onAllNodesWithText("On the website for now").assertCountEquals(4)
+        // The webcam drawing says nothing.
+        assertEquals(6, compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image)).fetchSemanticsNodes().size)
+        (listOf(WelcomeContent.TITLE, WelcomeContent.STEPS_TITLE, WelcomeContent.CLOSING_TITLE) + WelcomeContent.FEATURES.map { it.title })
+            .forEach { compose.onNode(hasText(it) and isHeading()).assertExists() }
+    }
+
+    @Test
+    fun thePicturesAreInTheApp() {
+        val packed = application.assets.list("shots")!!.toSet()
+        assertEquals((listOf(WelcomeContent.HERO) + WelcomeContent.FEATURES.mapNotNull { it.shot }).map { it.file }.toSet(), packed)
+        start(signedIn = false)
+        packed.forEach { file ->
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            application.assets.open("shots/$file").use { BitmapFactory.decodeStream(it, null, size) }
+            assertTrue(file, size.outWidth >= 1280)
+        }
+    }
+
+    @Test
+    fun aSessionThatEndsGoesStraightToSignIn() {
+        start()
+        backend.account.onCities = { Loaded.SessionEnded }
+        described("Refresh").performClick()
+        text("Please sign in again.").assertIsDisplayed()
+        described("Back").performClick()
+        assertOnWelcome()
+        // The message was for that one time.
+        compose.onAllNodes(hasText("Sign in") and hasClickAction())[0].performClick()
+        text("Please sign in again.").assertDoesNotExist()
+    }
+
+    // --- Sign in ---
+
+    @Test
+    fun signInShowsErrorsAndFreesTheButton() {
+        startAtSignIn()
+        val reply = CompletableDeferred<SignInResult>()
+        backend.onSignIn = { reply.await() }
+        button("Sign in").performClick()
+        text("Enter your email and password.").assertIsDisplayed()
+        assertEquals(0, backend.signInRequests)
+
+        compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("person@example.com")
+        compose.onNode(hasSetTextAction() and hasText("Password")).performTextInput("made-up")
+        button("Sign in").performScrollTo().performClick()
+        text("Signing in…").assertIsNotEnabled()
+        reply.complete(SignInResult.WrongDetails)
+        compose.waitForIdle()
+        text("Email or password is incorrect.").assertIsDisplayed()
+        button("Sign in").assertIsEnabled()
+        text("person@example.com").assertExists()
+        assertEquals("", passwordField())
+    }
+
+    @Test
+    fun bothWebsiteButtonsOpenTheSite() {
+        startAtSignIn()
+        button("Create account").performScrollTo().performClick()
+        button("Forgot password?").performScrollTo().performClick()
+        assertEquals(List(2) { "https://treefinderer.github.io/weather/" }, opened)
+    }
+
+    @Test
+    fun aboutShowsTheCreditsAndItsLinksOpen() {
+        start(signedIn = false)
+        button("About").performScrollTo().performClick()
+        text("Weather data from Open-Meteo and MET Norway. Weather Insights records past readings; it doesn't forecast.").assertIsDisplayed()
+        text("Air quality from Open-Meteo (CC BY 4.0), using Copernicus Atmosphere Monitoring Service data.").assertExists()
+        text("Sea temperature from Open-Meteo Marine (CC BY 4.0), generated using E.U. Copernicus Marine Service information.").assertExists()
+        text("Average is calculated by this app.").assertExists()
+        listOf("Open-Meteo", "MET Norway", "Copernicus Atmosphere Monitoring Service", "E.U. Copernicus Marine Service", "CC BY 4.0").forEach { button(it).performScrollTo().performClick() }
+        assertEquals(
+            listOf(
+                "https://open-meteo.com/", "https://api.met.no/", "https://atmosphere.copernicus.eu/", "https://marine.copernicus.eu/",
+                "https://creativecommons.org/licenses/by/4.0/",
+            ),
+            opened,
+        )
+        described("Back").performClick()
+        text(WelcomeContent.CLOSING_TITLE).assertIsDisplayed()
+    }
+
+    @Test
+    fun demoFailsThenOpensAndExits() {
+        start(signedIn = false)
+        val works = backend.demo.onCities
+        backend.demo.onCities = { Loaded.Failed }
+        button("Explore a demo account").performScrollTo().performClick()
+        text("The demo isn't available right now. Please try again later.").assertExists()
+        backend.demo.onCities = works
+        button("Explore a demo account").performScrollTo().performClick()
+        text("You're exploring a demo account. It's read-only.").assertIsDisplayed()
+        openOslo()
+        text("You're exploring a demo account. It's read-only.").assertIsDisplayed()
+        described("More options").performClick()
+        text("Sign out").assertDoesNotExist()
+        compose.onAllNodesWithText("Exit demo")[1].performClick()
+        assertOnWelcome()
+        assertEquals(0, backend.account.citiesRequests)
+    }
+
+    // --- Your cities ---
+
+    @Test
+    fun citiesLoadFailAndRecover() {
+        val reply = CompletableDeferred<Loaded<CityList>>()
+        val works = backend.account.onCities
+        backend.account.onCities = { reply.await() }
+        start()
+        text("Loading your cities…").assertIsDisplayed()
+        reply.complete(Loaded.Failed)
+        text("Can't load your cities. Check your connection and try again.").assertIsDisplayed()
+        backend.account.onCities = works
+        button("Try again").performClick()
+        text("Average of Open-Meteo and MET Norway · Day (12pm), Dec 29").assertIsDisplayed()
+        text("No readings yet. First reading at 12am/12pm local time.").assertExists()
+
+        // A failed refresh keeps the list.
+        backend.account.onCities = { Loaded.Failed }
+        described("Refresh").performClick()
+        text("Can't load your cities. Check your connection and try again.").assertIsDisplayed()
+        compose.onNode(hasText("Oslo, Oslo, Norway") and hasClickAction()).assertExists()
+    }
+
+    @Test
+    fun noCitiesOffersTheWebsite() {
+        backend.account.onCities = { Loaded.Success(CityList(TemperatureUnit.C, emptyList())) }
+        start()
+        text("No cities yet. Add cities on the website.").assertIsDisplayed()
+        button("Open the website").performClick()
+        assertEquals(listOf("https://treefinderer.github.io/weather/"), opened)
+    }
+
+    @Test
+    fun aStoredSessionSkipsWelcomeAndSignOutReturnsToIt() {
+        start()
+        text(WelcomeContent.TITLE).assertDoesNotExist()
+        text("Your cities").assertIsDisplayed()
+        described("More options").performClick()
+        button("Sign out").performClick()
+        assertOnWelcome()
+        assertEquals(1, backend.signOutRequests)
+    }
+
+    @Test
+    fun aCardShowsItsExtrasAndDetails() {
+        start()
+        text("Air quality:  32 · Fair").assertExists()
+        listOf("UV 2 · Low", "Sunshine yesterday: 3.4 h", "Air quality: not recorded yet").forEach { text(it).assertExists() }
+        // From another time than the card's own.
+        text("Sea: 8°C  Night (12am), Dec 29").assertExists()
+        described("PM2.5").assertDoesNotExist()
+        described("Show details, Lisbon").assertDoesNotExist()
+        val details = described("details, Oslo").performScrollTo()
+        assertEquals("Collapsed", details.state())
+        details.performClick()
+        assertEquals("Expanded", described("Hide details, Oslo").state())
+        described("PM2.5. 8.4 µg/m³").performScrollTo().assertIsDisplayed()
+        assertTrue(compose.onAllNodes(hasContentDescription("Humidity. Open-Meteo", substring = true)).fetchSemanticsNodes().size == 2)
+
+        // Kept over a rotation and a visit to History, and its own button: the card still opens History.
+        activity.recreate()
+        described("PM2.5. 8.4 µg/m³").assertExists()
+        openOslo()
+        text("Daily readings").assertExists()
+        described("Back").performClick()
+        described("PM2.5. 8.4 µg/m³").assertExists()
+        described("Hide details, Oslo").performScrollTo().performClick()
+        described("PM2.5").assertDoesNotExist()
+    }
+
+    // --- History ---
+
+    @Test
+    fun theFirstTimeOnlyTemperatureIsOpenAndTheOthersShowTheirNumbers() {
+        start()
+        openOslo()
+        SectionId.entries.forEach { row(it.title).assertExists() }
+        assertEquals(listOf("Day and night temperature"), SectionId.entries.map { it.title }.filter { row(it).state() == "Expanded" })
+        listOf("Sun and air", "Temperature", "Rain, wind and sea").forEach { compose.onNode(hasText(it) and isHeading()).assertExists() }
+        assertTrue(row("Daylight").spoken().matches(Regex("Daylight\\. \\dh \\d\\dm\\. Dec 29, .+ since Dec 28")))
+        assertTrue(row("Sunshine").spoken().matches(Regex("Sunshine\\. [\\d.]+ h\\. Sunshine total, \\d+ of 29 days recorded")))
+        assertTrue(row("Air quality").spoken().matches(Regex("Air quality\\. \\d+ [A-Z][a-z ]+\\. Peak, [A-Z][a-z]+ \\d+, (Day|Night) \\(12.m\\)")))
+    }
+
+    private fun SemanticsNodeInteraction.spoken() = fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
+
+    @Test
+    fun everySectionOpensItsChart() {
+        start()
+        openOslo()
+        val charts = mapOf(
+            "Daylight" to "Daylight: shortest", "Sunshine" to "Sunshine, Nov 30 to Dec 29. Total", "Air quality" to "European AQI, Nov 30",
+            "UV and pollen" to "UV and pollen, Nov 30", "Rain and snow" to "Rain and snow, Nov 30", "Wind" to "Wind, Nov 30",
+            "Humidity" to "Humidity, Nov 30", "Sea temperature" to "Sea temperature, Nov 30",
+        )
+        charts.forEach { (name, summary) ->
+            compose.onNodeWithContentDescription(summary, substring = true).assertDoesNotExist()
+            row(name).performScrollTo().performClick()
+            assertEquals("Expanded", row(name).state())
+            described(summary).performScrollTo().assertIsDisplayed()
+        }
+        // All of them over a year, on a real canvas.
+        choosePeriod("Last 12 months")
+        (charts.values.map { it.replace("Nov 30", "Dec 30") } + "Day and night temperature, Dec 30").forEach { described(it).performScrollTo().assertIsDisplayed() }
+        row("Wind").performScrollTo().performClick()
+        described("Wind, Dec 30").assertDoesNotExist()
+    }
+
+    @Test
+    fun openSectionsAreRememberedForTheNextCityAndStart() {
+        start()
+        openOslo()
+        row("Air quality").performScrollTo().performClick()
+        described("Back").performClick()
+        compose.onNode(hasText("Lisbon, Portugal") and hasClickAction()).performScrollTo().performClick()
+        assertEquals("Expanded", row("Air quality").state())
+        assertEquals("Collapsed", row("Sunshine").state())
+        activity.close()
+        activity = ActivityScenario.launch(MainActivity::class.java)
+        openOslo()
+        assertEquals("Expanded", row("Air quality").state())
+    }
+
+    @Test
+    fun aChartInItsSectionPicksADate() {
+        start()
+        openOslo()
+        row("Air quality").performScrollTo().performClick()
+        described("European AQI, ").performScrollTo().performTouchInput { click(centerRight.copy(x = right - 8)) }
+        val picked = compose.onNode(hasContentDescription("Dec 29. Day (12pm) ", substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).spoken()
+        assertTrue(picked, picked.matches(Regex("Dec 29\\. Day \\(12pm\\) \\d+ [A-Z].*\\. Night \\(12am\\) \\d+ [A-Z].*")))
+        // The temperature chart keeps its own.
+        text("Tap the chart to see a date.").assertExists()
+    }
+
+    @Test
+    fun jumpToOpensASectionUnderTheBar() {
+        start()
+        openOslo()
+        described("Jump to").assertDoesNotExist()
+        button("Jump to").performClick()
+        listOf("Period and source", "Daylight", "Sunshine", "Air quality", "Humidity", "Sea temperature", "Daily readings").forEach {
+            sheetRow(it).assertExists()
+        }
+        sheetRow("Humidity").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        assertEquals("Expanded", row("Humidity").assertIsDisplayed().assertIsFocused().state())
+        val gap = row("Humidity").getUnclippedBoundsInRoot().top - compose.onNode(hasScrollAction()).getUnclippedBoundsInRoot().top
+        assertTrue("$gap under the bar", gap > 6.dp && gap < 10.dp)
+
+        button("Jump to").performClick()
+        sheetRow("Daily readings").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        text("Daily readings").assertIsDisplayed()
+        button("Jump to").performClick()
+        sheetRow("Period and source").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.onNode(hasText("Period") and hasClickAction()).assertIsDisplayed()
+    }
+
+    /** TalkBack follows its own focus, not the keyboard's. What TalkBack itself does when a window closes needs a check by hand. */
+    @Test
+    fun aJumpAndANewPageMoveTheScreenReader() {
+        val automation = instrumentation.uiAutomation
+        val before = automation.serviceInfo.flags
+        fun touchExploration(on: Boolean) {
+            automation.serviceInfo = automation.serviceInfo.apply { flags = if (on) before or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE else before }
+            val manager = application.getSystemService(AccessibilityManager::class.java)
+            compose.waitUntil(5_000) { manager.isTouchExplorationEnabled == on }
+        }
+        touchExploration(true)
+        try {
+            start()
+            openOslo()
+            val places = listOf(
+                "Air quality" to row("Air quality"), "Daily readings" to text("Daily readings"),
+                "Period and source" to compose.onNode(hasText("Period") and hasClickAction()), "Humidity" to row("Humidity"),
+            )
+            places.forEach { (name, element) ->
+                button("Jump to").performClick()
+                sheetRow(name).performScrollTo().performClick()
+                assertReaderOn(name, element)
+            }
+            choosePeriod("Last 90 days")
+            listOf("Older", "Newer").forEach {
+                button(it).performScrollTo().performClick()
+                assertReaderOn("Daily readings after $it", text("Daily readings"))
+                // Away again, so the next one has to move it.
+                button("Jump to").performClick()
+                sheetRow("Daylight").performScrollTo().performClick()
+                assertReaderOn("Daylight", row("Daylight"))
+            }
+        } finally {
+            touchExploration(false)
+        }
+    }
+
+    /** Asks the screen itself: Compose tells Android about the reader's focus only when a real screen reader is on. */
+    private fun assertReaderOn(name: String, element: SemanticsNodeInteraction) {
+        fun composeView(view: View): View? =
+            if (view is RootForTest) view else (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::composeView)
+        fun isOn(): Boolean {
+            val id = element.fetchSemanticsNode().id
+            var on = false
+            activity.onActivity { on = composeView(it.window.decorView)!!.accessibilityNodeProvider.createAccessibilityNodeInfo(id)?.isAccessibilityFocused == true }
+            return on
+        }
+        compose.waitUntil("the reader is on $name", 5_000) { isOn() }
+        element.assertIsDisplayed()
+    }
+
+    @Test
+    fun turningThePhoneKeepsTheSectionAtTheTop() {
+        start()
+        openOslo()
+        jumpPast("Air quality")
+        val upright = gapTo("Air quality")
+        turn(landscape = true)
+        assertEquals(upright, gapTo("Air quality"), 2f)
+        turn(landscape = false)
+        assertEquals(upright, gapTo("Air quality"), 2f)
+    }
+
+    /** A place kept by an earlier turn must not come back after the page has moved on. */
+    @Test
+    fun backFromAboutKeepsThePlaceAfterATurn() {
+        start()
+        openOslo()
+        jumpPast("Air quality")
+        turn(landscape = true)
+        turn(landscape = false)
+        assertAboutKeeps("Humidity")
+
+        // Turned while About is open, it is still the latest place.
+        val before = gapTo("Humidity")
+        visitAbout { turn(landscape = true) }
+        assertEquals(before, gapTo("Humidity"), 2f)
+        turn(landscape = false)
+
+        // The start of the page is a place too.
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        visitAbout()
+        assertEquals(0f, compose.onNode(hasScrollAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 0f)
+    }
+
+    /** The same for one kept by a visit to another app. */
+    @Test
+    fun backFromAboutKeepsThePlaceAfterAnotherApp() {
+        start()
+        openOslo()
+        jumpPast("Air quality")
+        activity.moveToState(Lifecycle.State.CREATED)
+        activity.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertAboutKeeps("Humidity")
+    }
+
+    private fun assertAboutKeeps(name: String) {
+        jumpPast(name)
+        val before = gapTo(name)
+        visitAbout()
+        assertEquals(before, gapTo(name), 2f)
+    }
+
+    private fun visitAbout(there: () -> Unit = {}) {
+        described("More options").performClick()
+        button("About").performClick()
+        text("Average is calculated by this app.").assertExists()
+        there()
+        described("Back").performClick()
+        compose.waitForIdle()
+    }
+
+    /** Jumps to the section, then scrolls a little on. */
+    private fun jumpPast(name: String) {
+        button("Jump to").performClick()
+        sheetRow(name).performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        assertEquals(8f, gapTo(name), 2f)
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100f) }
+        compose.waitForIdle()
+    }
+
+    /** From the bar to the section's header, in dp. */
+    private fun gapTo(name: String) =
+        (row(name).getUnclippedBoundsInRoot().top - compose.onNode(hasScrollAction()).getUnclippedBoundsInRoot().top).value
+
+    private fun turn(landscape: Boolean) {
+        val (asked, expected) =
+            if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE to Configuration.ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT to Configuration.ORIENTATION_PORTRAIT
+        activity.onActivity { it.requestedOrientation = asked }
+        compose.waitUntil(10_000) {
+            var turned = false
+            activity.onActivity { turned = it.resources.configuration.orientation == expected }
+            turned
+        }
+        compose.waitForIdle()
+    }
+
+    private fun sheetRow(name: String) =
+        compose.onNode(hasContentDescription(name, substring = true) and hasClickAction() and hasAnyAncestor(isDialog()))
+
+    @Test
+    fun oneFailedPartLeavesTheOthersAndRefreshReadsItAgain() {
+        val works = backend.account.onWeather
+        backend.account.onWeather = { flowOf(Samples.weather(it.from, it.to).copy(sunshine = Part.Failed)) }
+        start()
+        openOslo()
+        assertEquals("Sunshine. Sunshine couldn't be loaded", row("Sunshine").spoken())
+        row("Sunshine").performScrollTo().performClick()
+        text("Sunshine couldn't be loaded.").assertIsDisplayed()
+        assertTrue(row("Air quality").spoken().contains("Peak"))
+        text("Daily readings").assertExists()
+        backend.account.onWeather = works
+        described("Refresh").performClick()
+        described("Sunshine, Nov 30").assertExists()
+    }
+
+    @Test
+    fun anInlandCityHasNoSeaAndALateAirRowSaysSo() {
+        val air = CompletableDeferred<Unit>()
+        backend.account.onWeather = { request ->
+            flow {
+                val all = Samples.weather(request.from, request.to).copy(sea = Part.Ready(emptyList()))
+                emit(all.copy(air = Part.Loading))
+                air.await()
+                emit(all)
+            }
+        }
+        start()
+        openOslo()
+        row("Sea temperature").assertDoesNotExist()
+        assertEquals("Air quality. Loading…", row("Air quality").spoken())
+        described("AQI. Day").assertDoesNotExist()
+        air.complete(Unit)
+        compose.waitForIdle()
+        assertTrue(row("Air quality").spoken().contains("Peak"))
+        described("AQI. Day").assertExists()
+    }
+
+    @Test
+    fun aDateWithOnlyAnAirRowOpens() {
+        backend.account.onHistory = { Loaded.Success(Samples.readings(today, today)) }
+        val air = AirReading(Slot.DAY, today.minusDays(2), 42.0, 8.4, null, null, null, null)
+        backend.account.onWeather = { flowOf(Weather(air = Part.Ready(AirPeriod(listOf(air))))) }
+        start()
+        openOslo()
+        described("Dec 27. Day (12pm) no reading. Night (12am) no reading").performScrollTo().performClick()
+        described("AQI. Day 42 Moderate. Night no reading").performScrollTo().assertIsDisplayed()
+        described("PM2.5. Day 8.4 µg/m³. Night no reading").assertExists()
+        assertFalse(SemanticsActions.OnClick in described("Dec 28. Day (12pm) no reading").fetchSemanticsNode().config)
+    }
+
+    @Test
+    fun historyLoadsFailsAndRecovers() {
+        val works = backend.account.onHistory
+        backend.account.onHistory = { Loaded.Failed }
+        start()
+        openOslo()
+        text("Couldn't load the history. Check your connection and try again.").assertIsDisplayed()
+        val weather = backend.account.onWeather
+        backend.account.onHistory = { Loaded.Success(emptyList()) }
+        backend.account.onWeather = { flowOf(Weather(air = Part.Ready(AirPeriod(emptyList())))) }
+        button("Try again").performClick()
+        text("No readings in this period. Readings are recorded at 12am and 12pm local time.").assertIsDisplayed()
+        backend.account.onHistory = works
+        backend.account.onWeather = weather
+        described("Refresh").performClick()
+        text("Daily readings").assertExists()
+        backend.account.onHistory = { Loaded.Gone }
+        described("Refresh").performClick()
+        text("This city is no longer in your list.").assertIsDisplayed()
+    }
+
+    @Test
+    fun aLateReplyDoesNotReplaceThePeriodChosenAfterIt() {
+        start()
+        openOslo()
+        val slow = CompletableDeferred<Unit>()
+        backend.account.onHistory = { request ->
+            if (request.from == today.minusDays(89)) slow.await()
+            Loaded.Success(Samples.readings(request.from, request.to))
+        }
+        choosePeriod("Last 90 days")
+        text("Loading history…").assertIsDisplayed()
+        choosePeriod("Last 7 days")
+        slow.complete(Unit)
+        compose.waitForIdle()
+        text("Days 1–7 of 7").assertExists()
+    }
+
+    private fun choosePeriod(label: String) {
+        compose.onNode(hasText("Period") and hasClickAction()).performScrollTo().performClick()
+        button(label).performClick()
+    }
+
+    @Test
+    fun pagesTurnAndANewSourceGoesBackToTheFirst() {
+        start()
+        openOslo()
+        choosePeriod("Last 90 days")
+        button("Newer").performScrollTo().assertIsNotEnabled()
+        button("Older").performClick()
+        text("Days 32–62 of 90").assertExists()
+        text("Daily readings").assertIsDisplayed()
+        button("MET Norway").performScrollTo().performClick()
+        button("MET Norway").assertIsSelected()
+        text("Days 1–31 of 90").assertExists()
+    }
+
+    @Test
+    fun aRowOpensAndSaysItsFields() {
+        start()
+        openOslo()
+        // The newest date starts open.
+        described("Precipitation. Day 0.4 mm. Night 0.4 mm").performScrollTo().assertIsDisplayed()
+        val row = described("${Format.day(today.minusDays(1))}. Day (12pm)").performScrollTo()
+        assertEquals("Collapsed", row.state())
+        row.performClick()
+        assertEquals("Expanded", row.state())
+        // Dates without readings don't open and don't say a dash.
+        val empty = described("Dec 11. Day (12pm) no reading. Night (12am) no reading").performScrollTo()
+        assertFalse(SemanticsActions.OnClick in empty.fetchSemanticsNode().config)
+    }
+
+    private fun SemanticsNodeInteraction.state() = fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+
+    @Test
+    fun theChartSpeaksItsSummaryAndPicksDates() {
+        start()
+        openOslo()
+        val summary = "Day and night temperature, Nov 30 to Dec 29, Average. Day -2°C to 6°C, night -8°C to 0°C."
+        val description = chart().performScrollTo().fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertEquals(listOf(summary), description)
+        text("Tap the chart to see a date.").assertExists()
+
+        // Taps near the right edge pick the newest date, then clear it.
+        chart().performTouchInput { click(centerRight.copy(x = right - 8)) }
+        text("Tap the chart to see a date.").assertDoesNotExist()
+        assertEquals(2, compose.onAllNodes(hasContentDescription(readout(today))).fetchSemanticsNodes().size)
+        chart().performTouchInput { click(centerRight.copy(x = right - 8)) }
+        text("Tap the chart to see a date.").assertExists()
+
+        // A screen reader's actions.
+        val previous = chart().fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "Previous date" }
+        compose.runOnIdle { previous.action() }
+        compose.waitForIdle()
+        assertPicked(today)
+
+        // A keyboard.
+        chart().performSemanticsAction(SemanticsActions.RequestFocus)
+        chart().performKeyInput { pressKey(Key.DirectionLeft) }
+        assertPicked(today.minusDays(1))
+        chart().performKeyInput { pressKey(Key.MoveHome) }
+        assertPicked(today.minusDays(29))
+        chart().performKeyInput { pressKey(Key.Escape) }
+        text("Tap the chart to see a date.").assertExists()
+    }
+
+    @Test
+    fun twelveMonthsDrawTheWholeYear() {
+        start()
+        openOslo()
+        choosePeriod("Last 12 months")
+        text("Days 1–31 of 365").assertExists()
+        // Drawing 365 dates, gaps included, on a real canvas.
+        chart().performScrollTo().assertIsDisplayed()
+        described("Day and night temperature, Dec 30 to Dec 29, Average.").assertExists()
+    }
+
+    /** What the readout and the table's row say for a date. */
+    private fun readout(date: LocalDate): String {
+        val shown = Samples.readings(date, date).groupBy { it.slot }.mapValues { Format.temperature(it.value.first().temperatureC, TemperatureUnit.C) }
+        return "${Format.day(date)}. " + shown.entries.joinToString(". ") { (slot, value) -> "${slot.label} $value" }
+    }
+
+    /** The readout says the date in the same words as its table row. */
+    private fun assertPicked(date: LocalDate) =
+        assertEquals("$date", 2, compose.onAllNodes(hasContentDescription(readout(date))).fetchSemanticsNodes().size)
+
+    @Test
+    fun aNewActivityKeepsTheEmailAndTheScreenButNotThePassword() {
+        startAtSignIn()
+        compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("person@example.com")
+        compose.onNode(hasSetTextAction() and hasText("Password")).performTextInput("made-up")
+        activity.recreate()
+        text("person@example.com").assertExists()
+        assertEquals("", passwordField())
+
+        described("Back").performClick()
+        button("Explore a demo account").performScrollTo().performClick()
+        openOslo()
+        choosePeriod("Last 90 days")
+        button("Older").performScrollTo().performClick()
+        activity.recreate()
+        text("Days 32–62 of 90").assertExists()
+    }
+
+    private fun passwordField() =
+        compose.onNode(hasSetTextAction() and hasText("Password")).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    // --- Every screen ---
+
+    @Test
+    fun everyControlHasASpokenName() {
+        start(signedIn = false)
+        assertAllNamed("Welcome")
+        compose.onAllNodes(hasText("Sign in") and hasClickAction())[0].performClick()
+        assertAllNamed("Sign in")
+        described("Back").performClick()
+        button("About").performScrollTo().performClick()
+        assertAllNamed("About")
+        described("Back").performClick()
+        button("Explore a demo account").performScrollTo().performClick()
+        assertAllNamed("Your cities")
+        openOslo()
+        assertAllNamed("History")
+        button("Jump to").performClick()
+        assertAllNamed("Jump to")
+        pressBack()
+        described("More options").performClick()
+        assertAllNamed("More menu")
+    }
+
+    private fun assertAllNamed(screen: String) {
+        compose.waitForIdle()
+        val controls = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertTrue("$screen has controls", controls.isNotEmpty())
+        controls.forEach { node ->
+            val name = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+            assertTrue("$screen: a control without a name at ${node.boundsInRoot}", name.any { it.isNotBlank() })
+        }
+    }
+
+    /** A screen reader skips over text whose element isn't a stop, and can lose its place around it (docs/qa/0029-android-parity.md). */
+    @Test
+    fun everythingSpokenIsAStopForAScreenReader() {
+        start(signedIn = false)
+        assertAllStops("Welcome")
+        button("Explore a demo account").performScrollTo().performClick()
+        described("details, Oslo").performScrollTo().performClick()
+        assertAllStops("Your cities")
+        compose.onNode(hasText("Oslo, Oslo, Norway") and hasClickAction()).performScrollTo().performClick()
+        SectionId.entries.forEach { if (row(it.title).state() == "Collapsed") row(it.title).performScrollTo().performClick() }
+        assertAllStops("History")
+        button("Jump to").performClick()
+        assertAllStops("Jump to")
+    }
+
+    /** Goes down the [screen] and looks at what Android tells a screen reader about each part of it. */
+    private fun assertAllStops(screen: String) {
+        compose.waitForIdle()
+        val scroll = compose.onAllNodes(hasScrollAction()).onLast()
+        fun range() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        // Not when it is there already: the sheet would close.
+        if (range().value() > 0f) scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        val skipped = mutableSetOf<String>()
+        var stops = 0
+        fun look(node: AccessibilityNodeInfoCompat, inStop: Boolean) {
+            val isStop = node.isScreenReaderFocusable || node.isFocusable || node.isClickable
+            if (isStop) stops++
+            val says = node.text ?: node.contentDescription
+            // A named list isn't a stop: its name is said with its first item.
+            if (!isStop && !inStop && node.collectionInfo == null && node.isVisibleToUser && !says.isNullOrBlank()) skipped += says.toString()
+            for (i in 0 until node.childCount) node.getChild(i)?.let { look(it, inStop || isStop) }
+        }
+        do {
+            compose.waitForIdle()
+            instrumentation.uiAutomation.waitForIdle(100, 5_000)
+            look(AccessibilityNodeInfoCompat.wrap(instrumentation.uiAutomation.rootInActiveWindow), false)
+            val more = range().value() < range().maxValue()
+            if (more) scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 600f) }
+        } while (more)
+        assertTrue("$screen has $stops stops", stops > 5)
+        assertEquals(screen, emptySet<String>(), skipped)
+    }
+
+    @Test
+    fun theInstalledAppKeepsItsDataOnThePhone() {
+        start()
+        val info = application.packageManager.getPackageInfo(application.packageName, PackageManager.GET_PERMISSIONS)
+        assertEquals(listOf("android.permission.INTERNET"), info.requestedPermissions?.toList())
+        val flags = application.applicationInfo.flags
+        assertEquals(0, flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
+        assertEquals(0, flags and ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC)
+    }
+}
