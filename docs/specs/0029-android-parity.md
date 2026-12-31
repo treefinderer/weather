@@ -180,12 +180,12 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 - **Demo:** pictures and webcams work. The reply has no file names, so the app names a kept picture by city, date and slot.
 - **Signed URLs:** asked for with storage-kt's own request, but read by the app: storage-kt fails the whole batch when one file is missing, and the website shows the others. `latest_pictures` and `city_pictures` are read after the cities and readings, like the other optional parts. After 50 minutes the whole screen is loaded again, when it comes back or when a picture is chosen; this replaces 0013's hour for all data. If that load fails, it is tried again each time the screen comes back.
 - **Differences from the website:**
-  - A refresh that can't read or sign the pictures keeps the earlier ones. History says that the refresh failed, Your cities shows no message. The website shows "Picture unavailable".
+  - Signed in, a refresh that can't read or sign the pictures keeps the earlier ones. History says that the refresh failed, Your cities shows no message. The website shows "Picture unavailable". In the demo, a reply whose signing failed replaces the earlier pictures and shows "Picture unavailable".
   - Pictures arrive a moment after the readings, so until the user chooses a step the viewer moves to the newest picture when it comes.
   - Only one live view is open at a time.
   - The player has no fullscreen: its button does nothing in the app. The website allows it.
   - Cities are asked for again without their webcams only when the server answered with an error, not when the connection was lost.
-  - Opening a table row selects its date. The website selects a cell, with its slot. The newest row starts open without being selected, so the first tap on it closes it and the next one selects it.
+  - Opening a table row selects its date. The website selects a cell, with its slot. The newest row starts open, and is usually not selected: it is selected only when it is also the viewer's step. When it isn't, the first tap on it closes it and the next one selects it.
 
 ## Phase 6: email settings and chat (medium, writes)
 

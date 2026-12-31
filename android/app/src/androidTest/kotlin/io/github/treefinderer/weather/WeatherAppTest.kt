@@ -937,6 +937,18 @@ class WeatherAppTest {
         row("Satellite pictures").assertIsFocused().assertIsDisplayed()
     }
 
+    /** Comparing draws day and night apart. A tap on a night point has to pick the night there too. */
+    @Test
+    fun aNightPointIsPickedWhileComparing() {
+        openViewer()
+        compare("Lisbon, Portugal")
+        chart().performScrollTo()
+        chart().performTouchInput { click(Offset(right - 12.dp.toPx(), height * 0.8f)) }
+        compose.waitForIdle()
+        val picked = row("Satellite pictures").spoken()
+        assertTrue("a tap on the night plot picked $picked", picked.startsWith("Satellite pictures. Night (12am)"))
+    }
+
     @Test
     fun atTheEndsTheFocusGoesToTheOtherButton() {
         openViewer()
@@ -1148,6 +1160,21 @@ class WeatherAppTest {
         open("<body onload='document.forms[0].submit()'><form method=post target=_top action='https://elsewhere.invalid/x'></form>")
         compose.waitUntil(20_000) { failed > 0 }
         assertEquals(listOf("https://player.invalid/", "https://elsewhere.invalid/x"), started)
+        assertEquals(emptyList<String>(), opened)
+        activity.onActivity { view.destroy() }
+
+        // Moving about inside its own page is not leaving it: the address changes and the player stays.
+        ready = 0
+        failed = 0
+        open("<p>The player</p><script>onload = () => setTimeout(() => { history.pushState(null, '', '/live?at=1'); location.hash = 'now' }, 100)</script>")
+        compose.waitUntil(20_000) {
+            var at: String? = null
+            activity.onActivity { at = view.url }
+            at == "https://player.invalid/live?at=1#now"
+        }
+        SystemClock.sleep(500)
+        instrumentation.waitForIdleSync()
+        assertEquals(0, failed)
         assertEquals(emptyList<String>(), opened)
         activity.onActivity { view.destroy() }
     }
