@@ -292,3 +292,58 @@ The owner checked the final build, answered "It works, merge it", and did not re
 5. Tap "Live view": the camera plays. Switch to another app and back, then "Hide live view".
 6. Optional: under Change password, show a new password with the eye and open recent apps: it shows as dots. Leave without saving.
 7. Sign out: the Welcome page shows. Sign in again: the pictures load and "Live view" plays.
+
+## Phase 6: email settings and chat
+
+**Result: PASS**, 2026-12-31. Commit tested: `0a727b8` (app code `7818509`). APK `weather-insights-stage6.apk`, sha256 `62ff304b1bb76df04b2b2b4436e666e0211e856e26b02aa12581c3aedfee9875`; a build of the tip is byte-identical. No blocking or medium defects. Criterion 4 (owner's phone) is pending.
+
+Email settings, alerts and chat were tested with fakes and mocks only, or with the emulator offline (ping checked). Live: the read-only demo, with chat never opened while online.
+
+### Criteria
+
+| Check | Result |
+|---|---|
+| 1 | PASS. `testDebugUnitTest` 279/279 (run again), `lintDebug` 0 errors, 8 warnings, `assembleDebug` exit 0. `tests/run.sh`: `RESULT: PASS 4668/4668`, both checking the `phase6` fixture rows |
+| 2, Android 17 | PASS. Full connected suite 123/123; then `EmailChatAppTest` 21/21 with the two new tests |
+| 2, Android 12 and 8.0 | `EmailChatAppTest` 21/21 on each. Full suite not repeated: the developer's 123/123 (12) and 117 passed, 6 player tests skipped (8.0) are on the same app code |
+| 3 | PASS. `INTERNET` only; the only key in the APK is the anon key; no website, `supabase/` or workflow file differs from `origin/main` |
+| 12 [mocked] | PASS. The fixture holds the website's own calls for saving, adding (°C, km/h, mm and °F, mph, in) and deleting, and the app's method, address, headers and body are checked against it. `unsub_id` is never read or sent. Delete asks first, a double tap sends one, lost replies are checked and never resent (also a rounded reply), 20 limit, anything but `true` from `notify_allowed` |
+| Chat [mocked] | PASS. Signed in and out, thinking, reply, limit, busy, unavailable, 30 s, 500 characters, last 10 turns, one request per question, cleared at sign-in, sign-out and session end, late reply dropped. After a question in the real app (offline) its words were not in logcat (except the test's own typing command), app files or recents, and were gone after the process was killed |
+
+Added to `EmailChatAppTest`: an account with no cities, and a demo entered from Sign in that stays without Settings and chat after turning and Back.
+
+### Manual checks (Android 17)
+
+- **TalkBack:** email settings read in order; Delete asks, says "Deleting…" and moves to the next alert's button; alert errors are spoken with their field; chat announces "Thinking…" and the reply, with "You:" and "Assistant:". Sign-up's errors still read.
+- **Back and app switch:** unsaved values stay after switching apps; both edge gestures ask "Leave without saving?"; Stay and Leave work.
+- **Timezones:** US/Pacific, Asia/Kolkata and Etc/GMT-5 phones; Europe/Oslo stays selected.
+- **Layout:** dark at 320dp / 200% (settings, alert form with errors, chat with keyboard), dark at 360dp, light landscape (settings, alert form and chat with keyboard). Matches the brief.
+- **Welcome:** text above its picture on a phone, side by side when wide; the Email badge is the website's; no "On the website for now".
+- **Demo:** no Settings or chat in the More menu, also turned.
+- **Over phase 5's APK:** installs (same signing certificate) and open History sections are kept. Kept sign-in was not tried (no account); session storage did not change in this phase.
+
+### Open points (none blocking)
+
+- **Low: alert fields on a turned phone.** With the keyboard up only the focused field shows, its label half cut off. It can be used: the typed value shows, Next goes to Max, Done adds, and errors show when the keyboard closes.
+- **Low: chat on a turned phone.** With the keyboard up only the last line or two of a reply shows. Hiding the keyboard shows all of it.
+- **Low: TalkBack from "Save notifications".** The developer saw the next swipe go to "Back" when Range alerts was off screen. Not reproduced: 6 tries by touch (3 at 360dp, 3 at 320dp / 200%) and 3 swipe walks all reached "Range alerts". If it happens, swiping on still reaches the alerts, as do touch and two-finger scrolling.
+- **Cosmetic:** TalkBack reads a field error as "Enter a number.." and can say the message twice.
+- **Cosmetic:** a phone on a zone without an offered name, with another zone saved, shows no "isn't this device's timezone" line; the website does. Noted in the spec.
+
+### Not verified
+
+- A real account, server, email or chat reply; a physical phone.
+- TalkBack and screenshots on Android 12 and 8.0; a hardware keyboard.
+
+## Owner's phone check, phase 6 (PENDING)
+
+The first time this phase touches the live account. In this order:
+
+1. Install over phase 5: you are still signed in.
+2. Welcome (signed out, or compare later): each picture is under its text.
+3. Settings, then Email notifications: the switch, send time, timezone, digests, cities and alerts match the website. Change nothing yet. If it says notifications aren't available for your account, compare with the website and skip to step 7.
+4. Change one thing (for example the send time), Save, see it on the website, then put it back and Save again. Write down the old value first.
+5. Add a test alert that can never fire: Temperature, outside the range, Min -90, Max 60 (°C) or -130 and 140 (°F). See it on the website. (If emails are switched off, switch on for this step, and off again afterwards.)
+6. Delete that alert: the app asks first, and the website no longer shows it after a reload.
+7. More, then Ask Weather Insights: the number of questions left matches the website. Asking one question uses 1 of the day's 5, shared with the website.
+8. Demo (after signing out, or skip): no Settings and no chat.

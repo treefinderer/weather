@@ -327,6 +327,15 @@ class EmailChatAppTest {
         text("Range alerts").assertDoesNotExist()
     }
 
+    @Test
+    fun withoutCitiesThereIsNothingToChooseOrAlert() {
+        account.onEmail = { Loaded.Success(Samples.email.copy(alerts = emptyList(), cities = emptyList())) }
+        openEmail()
+        compose.onAllNodes(hasText(EmailText.NO_CITIES)).assertCountEquals(2)
+        button("Add an alert").assertDoesNotExist()
+        button("Save notifications").performScrollTo().assertIsEnabled()
+    }
+
     // --- Range alerts ---
 
     @Test
@@ -551,6 +560,32 @@ class EmailChatAppTest {
         compose.waitForIdle()
         described("More options").performClick()
         listOf("Settings", ChatText.TITLE, "Email notifications").forEach { text(it).assertDoesNotExist() }
+        assertEquals(0 to 0, account.emailRequests to backend.assistant.counts)
+    }
+
+    /** The demo is entered after Sign in, which has chat, and stays without it when turned and after Back. */
+    @Test
+    fun theDemoStaysWithoutChatAfterSignInTurningAndBack() {
+        start(signedIn = false)
+        compose.onAllNodes(hasText("Sign in") and hasClickAction())[0].performClick()
+        button(ChatText.TITLE).performScrollTo().assertIsDisplayed()
+        described("Back").performClick()
+        button("Explore a demo account").performScrollTo().performClick()
+        compose.waitForIdle()
+        fun assertNeither() {
+            described("More options").performClick()
+            listOf("Settings", ChatText.TITLE).forEach { text(it).assertDoesNotExist() }
+            key(KeyEvent.KEYCODE_BACK)
+        }
+        turn(landscape = true)
+        assertNeither()
+        turn(landscape = false)
+        button("About").assertDoesNotExist()
+        described("More options").performClick()
+        button("About").performClick()
+        described("Back").performClick()
+        compose.waitForIdle()
+        assertNeither()
         assertEquals(0 to 0, account.emailRequests to backend.assistant.counts)
     }
 

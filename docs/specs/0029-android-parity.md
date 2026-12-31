@@ -201,7 +201,7 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
   - A decimal comma counts as a decimal point, because phone keyboards can offer only that one.
   - When a signed-in user's session can't be refreshed for lack of a connection, no question is sent. The website would send it as a visitor's.
   - Unsaved settings survive turning the phone, not Android closing the app. Leaving while they are being saved asks nothing; if saving then fails, they are in the form again.
-  - A phone set to an older zone name (US/Pacific) gets the offered name for the same zone (America/Los Angeles). One without an offered name (GMT+05:00) gets UTC and a line that says so. The website lists whatever the browser reports.
+  - A phone set to an older zone name (US/Pacific) gets the offered name for the same zone (America/Los Angeles). One without an offered name (GMT+05:00) gets UTC and a line that says so when no usable zone is saved; with one saved, that one stays selected and no line shows, where the website says it isn't the device's. The website lists whatever the browser reports.
 
 ## Backend, libraries and testing
 
