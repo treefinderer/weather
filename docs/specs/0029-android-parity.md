@@ -159,7 +159,7 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
 - **Account:** Supabase Auth sign-up, resend, reset request and change password, with `auth.js` rules and messages. Change password checks the current one by signing in, as the website does; a wrong one mustn't end the session.
 - **Email links** use `https://treefinderer.github.io/weather/` as their redirect, so they open the website. The auth library must use the implicit flow, not PKCE: a PKCE link can be completed only by the app that asked for it, so the website couldn't finish it.
 - **Changes to 0013:** the "Create account" and "Forgot password?" buttons and the empty city list now open app screens, and the "Opens the website" line goes. The reset message adds that the link opens the website.
-- **Safety:** passwords are never logged, stored or kept across rotation.
+- **Safety:** passwords are never logged, stored or kept across rotation. While a password is shown with the eye, the screen is kept out of recent apps and screenshots.
 - **Demo:** only the °C/°F switch.
 - **How writes are sent:** by a small client of the app's own, not by supabase-kt, whose calls use whichever session is current when they are sent and can store one after sign-out. Its HTTP engine never sends a request again. The bodies are supabase-js's, without its two empty PKCE fields.
 - **Change password** keeps the session from the check of the current password, as the website does, because the server then ends every other session. The website is signed out in other browsers.
@@ -176,7 +176,7 @@ Owner, 2026-12-30: "i don't like the front page of app. it only shows login wind
   - File and content access, mixed content, third-party cookies, location, camera and microphone all off.
   - Only the stored `https` player URL loads as the page. Any other top-level link opens in the browser.
   - It pauses in the background. A load failure shows "Picture unavailable" and the camera link stays.
-- **First step:** try the player in a WebView before building around it. If Windy refuses to run there, Live view opens the camera's page in the browser and the owner is told. Result: it runs and plays in Android 17's WebView with every setting above, so there is no such fallback.
+- **First step:** try the player in a WebView before building around it. If Windy refuses to run there, Live view opens the camera's page in the browser and the owner is told. Result: it runs and plays in Android 17's WebView with every setting above, so there is no such fallback. The Android 8.0 emulator has no WebView at all: there Live view shows "Picture unavailable" with the camera link, and four player tests are skipped.
 - **Demo:** pictures and webcams work. The reply has no file names, so the app names a kept picture by city, date and slot.
 - **Signed URLs:** asked for with storage-kt's own request, but read by the app: storage-kt fails the whole batch when one file is missing, and the website shows the others. `latest_pictures` and `city_pictures` are read after the cities and readings, like the other optional parts. After 50 minutes the whole screen is loaded again, when it comes back or when a picture is chosen; this replaces 0013's hour for all data.
 - **Differences from the website:**
