@@ -1,8 +1,10 @@
 package io.github.treefinderer.weather
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -60,6 +62,15 @@ private fun FakePictures.loaderOf(context: Context) = ImageLoader.Builder(contex
     .build()
 
 class FakeBackendRunner : AndroidJUnitRunner() {
+    /** What Android kept of a screen that it closed. The next one starts with it, once. */
+    var kept: Bundle? = null
+
+    override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
+        val state = kept.takeIf { activity is MainActivity } ?: return super.callActivityOnCreate(activity, icicle)
+        kept = null
+        super.callActivityOnCreate(activity, state)
+    }
+
     override fun newApplication(loader: ClassLoader, name: String, context: Context): Application =
         super.newApplication(loader, FakeBackendApplication::class.java.name, context)
 }

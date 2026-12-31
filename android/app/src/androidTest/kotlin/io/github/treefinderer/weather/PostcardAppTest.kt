@@ -565,8 +565,16 @@ class PostcardAppTest {
     fun aPostcardThatAndroidClosedIsGone() {
         makePostcard()
         write(LINE)
-        activity.onActivity { it.viewModelStore.clear() }
-        activity.recreate()
+        val state = Bundle()
+        activity.onActivity { instrumentation.callActivityOnSaveInstanceState(it, state) }
+        activity.close()
+        // As it comes back from the system.
+        (instrumentation as FakeBackendRunner).kept = Parcel.obtain().run {
+            writeBundle(state)
+            setDataPosition(0)
+            readBundle(MainActivity::class.java.classLoader).also { recycle() }
+        }
+        activity = ActivityScenario.launch(MainActivity::class.java)
         waitFor { shows(PostcardText.GONE) }
         title(PostcardText.TITLE).assertIsFocused()
         listOf(PostcardText.SAVE, PostcardText.SHARE, LINE).forEach { assertFalse(it, shows(it)) }

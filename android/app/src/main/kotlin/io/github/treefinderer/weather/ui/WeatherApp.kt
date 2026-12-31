@@ -222,12 +222,14 @@ private fun SignedIn(app: AppViewModel, demo: Boolean, artist: PostcardArtist, c
                 onStopOrDispose {}
             }
             // Only once, even when it is tapped twice.
-            fun openPostcard(): Boolean {
-                app.postcards.made(history.postcard()?.takeIf { nav.currentBackStackEntry == entry } ?: return false)
+            fun openPostcard() {
+                app.postcards.made(history.postcard()?.takeIf { nav.currentBackStackEntry == entry } ?: return)
+                // In here it outlives Android closing the app. What the screen itself remembers doesn't, once it is covered.
+                entry.savedStateHandle[POSTCARD] = true
                 nav.open(POSTCARD)
-                return true
             }
-            HistoryScreen(ui, history, bar(ui.refreshing, history::refresh, nav::back), controls, ::openPostcard) { cityId, date ->
+            fun backFromPostcard() = entry.savedStateHandle.remove<Boolean>(POSTCARD) == true
+            HistoryScreen(ui, history, bar(ui.refreshing, history::refresh, nav::back), controls, ::openPostcard, ::backFromPostcard) { cityId, date ->
                 val values = listOf(ui.period.name, ui.source.name, ui.custom?.from, ui.custom?.to, date)
                 val route = "$HISTORY/$cityId?" + opening.zip(values).mapNotNull { (name, value) -> value?.let { "$name=$it" } }.joinToString("&")
                 // On top of this one, which keeps its round. Only once, even when it is tapped twice.

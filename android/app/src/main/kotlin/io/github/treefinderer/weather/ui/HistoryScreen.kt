@@ -71,7 +71,7 @@ import java.time.ZoneId
 private const val LOAD_FAILED = "Couldn't load the history. Check your connection and try again."
 
 @Composable
-fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, demo: DemoControls?, onPostcard: () -> Boolean, onOtherCity: (Long, LocalDate) -> Unit) {
+fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, demo: DemoControls?, onPostcard: () -> Unit, backFromPostcard: () -> Boolean, onOtherCity: (Long, LocalDate) -> Unit) {
     val scroll = rememberScrollState()
     val gap = with(LocalDensity.current) { 8.dp.toPx() }
     val view = LocalView.current
@@ -87,11 +87,9 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
         places.focusOn(Place.dayButton(SectionId.GAME, date))
     }
     // Back from the postcard, its button has. After a restart the button comes with the pictures.
-    var madePostcard by rememberSaveable { mutableStateOf(false) }
     val postcardReady by rememberUpdatedState(ui.postcardReady)
     LaunchedEffect(Unit) {
-        if (!madePostcard) return@LaunchedEffect
-        madePostcard = false
+        if (!backFromPostcard()) return@LaunchedEffect
         // Unless the user has gone elsewhere by then.
         val dragging = launch { scroll.interactionSource.interactions.first() }
         withTimeoutOrNull(10_000) { snapshotFlow { postcardReady }.first { it } }
@@ -188,7 +186,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
                         onOtherCity(city, date)
                     },
                 )
-                Sections(content, ui, actions, fit, places, days, wayBack.takeIf { inRow && back?.section == null }) { madePostcard = onPostcard() || madePostcard }
+                Sections(content, ui, actions, fit, places, days, wayBack.takeIf { inRow && back?.section == null }, onPostcard)
                 Spacer(Modifier.height(20.dp))
                 val onPicture = { date: LocalDate ->
                     actions.showPicture(date, places.above(Place.PictureButton(date)))
