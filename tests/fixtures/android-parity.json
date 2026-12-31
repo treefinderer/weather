@@ -6762,5 +6762,142 @@
       {"error": {"status": 500, "code": "unexpected_failure", "message": "Error sending recovery email"}, "requests": 1, "message": "If an account exists for that email, we've sent a reset link."},
       {"error": null, "requests": 1, "message": "If an account exists for that email, we've sent a reset link."}
     ]
+  },
+  "phase5": {
+    "about": "Phase 5: satellite pictures and webcams, with cities of their own. A city's 'pictures' are its whole city_pictures table; its newest row is its latest_pictures row. Files in 'unsigned' get no signed URL, and those in 'broken' get one that doesn't load. 'server' says what else fails: 'no list' is a failed read of the table, 'no urls' a failed signing. A history has the table's 'dates', the number of the step it opens on, and every step from the oldest: 'picture' is its file, 'alt' its spoken description, 'message' what takes its place, 'marker' the city's place in percent from the top left, 'point' the chart's selected line (0 is Day) and date, 'cells' the table's selected date and slot, and 'older' and 'newer' whether the buttons work. A webcam's 'spoken' is its button's name and 'links' are its links' texts and addresses. Empty text means the website shows nothing there.",
+    "cities": [
+      {"id": 9500001, "name": "Aarhus", "admin1": "Central Jutland", "country": "Denmark", "lat": 56.15674, "lon": 10.21076, "timezone": "Europe/Copenhagen",
+        "readings": [
+          {"source": "open-meteo", "slot": "night", "local_date": "2026-12-29", "temperature_c": -1.4, "feels_like_c": -3.4, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"},
+          {"source": "open-meteo", "slot": "day", "local_date": "2026-12-28", "temperature_c": 3.2, "feels_like_c": 1.2000000000000002, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"},
+          {"source": "met-norway", "slot": "day", "local_date": "2026-12-28", "temperature_c": 2.6, "feels_like_c": 0.6000000000000001, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "cloudy"},
+          {"source": "open-meteo", "slot": "night", "local_date": "2026-12-28", "temperature_c": 0.4, "feels_like_c": -1.6, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"},
+          {"source": "met-norway", "slot": "night", "local_date": "2026-12-28", "temperature_c": -0.2, "feels_like_c": -2.2, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "cloudy"},
+          {"source": "met-norway", "slot": "night", "local_date": "2026-12-26", "temperature_c": 1.8, "feels_like_c": -0.19999999999999996, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "cloudy"},
+          {"source": "open-meteo", "slot": "day", "local_date": "2026-12-24", "temperature_c": 4.4, "feels_like_c": 2.4000000000000004, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"},
+          {"source": "met-norway", "slot": "day", "local_date": "2026-12-24", "temperature_c": 4.9, "feels_like_c": 2.9000000000000004, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "cloudy"}
+        ],
+        "pictures": [
+          {"local_date": "2026-12-20", "slot": "day", "layer": "VIIRS_NOAA20_CorrectedReflectance_TrueColor", "bbox": [54.8087, 7.8644, 57.5036, 12.5434], "storage_path": "9500001/2026-12-20/day.jpg"},
+          {"local_date": "2026-12-23", "slot": "day", "layer": "VIIRS_NOAA20_CorrectedReflectance_TrueColor", "bbox": null, "storage_path": "9500001/2026-12-23/day.jpg"},
+          {"local_date": "2026-12-24", "slot": "day", "layer": "VIIRS_NOAA20_CorrectedReflectance_TrueColor", "bbox": [54.8087, 7.8644, 57.5036, 12.5434], "storage_path": "9500001/2026-12-24/day.jpg"},
+          {"local_date": "2026-12-26", "slot": "night", "layer": "VIIRS_NOAA20_Brightness_Temp_BandI5_Night", "bbox": [54.8087, 7.8644, 57.5036, 12.5434], "storage_path": "9500001/2026-12-26/night.jpg"},
+          {"local_date": "2026-12-27", "slot": "night", "layer": "A_Later_Layer", "bbox": [54.8087, 7.8644, 57.5036, 12.5434], "storage_path": "9500001/2026-12-27/night.jpg"},
+          {"local_date": "2026-12-28", "slot": "night", "layer": "VIIRS_NOAA20_Brightness_Temp_BandI5_Night", "bbox": [54.8087, 7.8644, 57.5036, 12.5434], "storage_path": "9500001/2026-12-28/night.jpg"}
+        ],
+        "air": [{"local_date": "2026-12-25", "slot": "day", "european_aqi": 22, "pm2_5_ugm3": 4.1}], "unsigned": ["9500001/2026-12-24/day.jpg"], "broken": ["9500001/2026-12-26/night.jpg"],
+        "webcam": {"webcam_id": 1234, "webcam_title": "Aarhus › East: Harbour", "webcam_page_url": "https://webcams.windy.invalid/webcams/1234", "webcam_player_url": "https://webcams.windy.invalid/embed/player/1234/day", "webcam_status": "found"}},
+      {"id": 9500002, "name": "Suva", "admin1": "Central", "country": "Fiji", "lat": -18.14161, "lon": 178.44149, "timezone": "Pacific/Fiji",
+        "readings": [
+          {"source": "open-meteo", "slot": "day", "local_date": "2026-12-28", "temperature_c": 29.1, "feels_like_c": 27.1, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"},
+          {"source": "open-meteo", "slot": "night", "local_date": "2026-12-29", "temperature_c": 24.8, "feels_like_c": 22.8, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"},
+          {"source": "open-meteo", "slot": "day", "local_date": "2026-12-29", "temperature_c": 30.2, "feels_like_c": 28.2, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"}
+        ],
+        "pictures": [
+          {"local_date": "2026-12-28", "slot": "day", "layer": "VIIRS_NOAA20_CorrectedReflectance_TrueColor", "bbox": [-19.4891, 177.0234, -16.7942, 179.8596], "storage_path": "9500002/2026-12-28/day.jpg"},
+          {"local_date": "2026-12-28", "slot": "night", "layer": "VIIRS_Infrared_Test", "bbox": [10, 20, 30, 40], "storage_path": "9500002/2026-12-28/night.jpg"},
+          {"local_date": "2026-12-29", "slot": "night", "layer": "VIIRS_NOAA20_CorrectedReflectance_TrueColor", "bbox": [-19.4891, 177.0234, -19.4891, 179.8596], "storage_path": "9500002/2026-12-29/night.jpg"}
+        ],
+        "air": [], "unsigned": [], "broken": [],
+        "webcam": {"webcam_id": 77, "webcam_title": null, "webcam_page_url": "https://webcams.windy.invalid/webcams/77", "webcam_player_url": "https://webcams.windy.invalid/embed/player/77/day", "webcam_status": "found"}},
+      {"id": 9500003, "name": "Quito", "admin1": "Pichincha", "country": "Ecuador", "lat": -0.22985, "lon": -78.52495, "timezone": "America/Guayaquil",
+        "readings": [
+          {"source": "open-meteo", "slot": "night", "local_date": "2026-12-27", "temperature_c": 11.0, "feels_like_c": 9.0, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"},
+          {"source": "met-norway", "slot": "day", "local_date": "2026-12-27", "temperature_c": 19.5, "feels_like_c": 17.5, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "cloudy"},
+          {"source": "open-meteo", "slot": "day", "local_date": "2026-12-28", "temperature_c": 20.5, "feels_like_c": 18.5, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"},
+          {"source": "open-meteo", "slot": "night", "local_date": "2026-12-29", "temperature_c": 11.6, "feels_like_c": 9.6, "humidity_pct": 70, "wind_speed_ms": 4, "precipitation_mm": 0, "weather_code": "3"}
+        ],
+        "pictures": [],
+        "air": [], "unsigned": [], "broken": [],
+        "webcam": {"webcam_id": null, "webcam_title": null, "webcam_page_url": null, "webcam_player_url": null, "webcam_status": "none"}},
+      {"id": 9500004, "name": "Null Island", "admin1": "", "country": "", "lat": 0, "lon": 0, "timezone": "UTC",
+        "readings": [],
+        "pictures": [
+          {"local_date": "2026-12-28", "slot": "day", "layer": "VIIRS_NOAA20_CorrectedReflectance_TrueColor", "bbox": [-1.5, -1.5, 1.5, 1.5], "storage_path": "9500004/2026-12-28/day.jpg"}
+        ],
+        "air": [], "unsigned": [], "broken": [],
+        "webcam": {"webcam_id": 5, "webcam_title": "No player", "webcam_page_url": "https://webcams.windy.invalid/webcams/5", "webcam_player_url": "http://webcams.windy.invalid/embed/player/5/day", "webcam_status": "found"}}
+    ],
+    "cards": [
+      {"server": "ok", "cities": [
+        {"city": 9500001, "picture": "9500001/2026-12-28/night.jpg", "alt": "Satellite picture of the area around Aarhus, infrared clouds, Night (12am), Dec 28", "message": "", "marker": [50.147, 49.978], "caption": "Infrared · Night (12am), Dec 28 · Imagery: NASA GIBS / EOSDIS", "webcam": {"none": "", "button": "Live view", "spoken": "Live view: Aarhus › East: Harbour", "credit": "Webcams provided by windy.com - add new webcam", "links": [["Aarhus › East: Harbour", "https://webcams.windy.invalid/webcams/1234"], ["windy.com", "https://www.windy.com/"], ["add new webcam", "https://www.windy.com/webcams/add"]]}},
+        {"city": 9500002, "picture": "9500002/2026-12-29/night.jpg", "alt": "Satellite picture of the area around Suva, true color, Night (12am), Dec 29", "message": "", "marker": null, "caption": "True color · Night (12am), Dec 29 · Imagery: NASA GIBS / EOSDIS", "webcam": {"none": "", "button": "Live view", "spoken": "Live view: Webcam", "credit": "Webcams provided by windy.com - add new webcam", "links": [["Webcam", "https://webcams.windy.invalid/webcams/77"], ["windy.com", "https://www.windy.com/"], ["add new webcam", "https://www.windy.com/webcams/add"]]}},
+        {"city": 9500003, "picture": "", "alt": "", "message": "No satellite picture yet", "marker": null, "caption": "", "webcam": {"none": "No webcam nearby", "button": "", "spoken": "", "credit": "", "links": []}},
+        {"city": 9500004, "picture": "9500004/2026-12-28/day.jpg", "alt": "Satellite picture of the area around Null Island, true color, Day (12pm), Dec 28", "message": "", "marker": [50, 50], "caption": "True color · Day (12pm), Dec 28 · Imagery: NASA GIBS / EOSDIS", "webcam": null}
+      ]},
+      {"server": "no urls", "cities": [
+        {"city": 9500001, "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "", "webcam": {"none": "", "button": "Live view", "spoken": "Live view: Aarhus › East: Harbour", "credit": "Webcams provided by windy.com - add new webcam", "links": [["Aarhus › East: Harbour", "https://webcams.windy.invalid/webcams/1234"], ["windy.com", "https://www.windy.com/"], ["add new webcam", "https://www.windy.com/webcams/add"]]}},
+        {"city": 9500002, "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "", "webcam": {"none": "", "button": "Live view", "spoken": "Live view: Webcam", "credit": "Webcams provided by windy.com - add new webcam", "links": [["Webcam", "https://webcams.windy.invalid/webcams/77"], ["windy.com", "https://www.windy.com/"], ["add new webcam", "https://www.windy.com/webcams/add"]]}},
+        {"city": 9500003, "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "", "webcam": {"none": "No webcam nearby", "button": "", "spoken": "", "credit": "", "links": []}},
+        {"city": 9500004, "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "", "webcam": null}
+      ]},
+      {"server": "no list", "cities": [
+        {"city": 9500001, "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "", "webcam": {"none": "", "button": "Live view", "spoken": "Live view: Aarhus › East: Harbour", "credit": "Webcams provided by windy.com - add new webcam", "links": [["Aarhus › East: Harbour", "https://webcams.windy.invalid/webcams/1234"], ["windy.com", "https://www.windy.com/"], ["add new webcam", "https://www.windy.com/webcams/add"]]}},
+        {"city": 9500002, "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "", "webcam": {"none": "", "button": "Live view", "spoken": "Live view: Webcam", "credit": "Webcams provided by windy.com - add new webcam", "links": [["Webcam", "https://webcams.windy.invalid/webcams/77"], ["windy.com", "https://www.windy.com/"], ["add new webcam", "https://www.windy.com/webcams/add"]]}},
+        {"city": 9500003, "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "", "webcam": {"none": "No webcam nearby", "button": "", "spoken": "", "credit": "", "links": []}},
+        {"city": 9500004, "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "", "webcam": null}
+      ]}
+    ],
+    "histories": [
+      {"city": 9500001, "period": "7d", "source": "avg", "server": "ok", "dates": ["2026-12-29", "2026-12-28", "2026-12-27", "2026-12-26", "2026-12-25", "2026-12-24", "2026-12-23"], "opens": 4, "steps": [
+        {"label": "Day (12pm), Dec 23", "picture": "9500001/2026-12-23/day.jpg", "alt": "Satellite picture of the area around Aarhus, true color, Day (12pm), Dec 23", "message": "", "marker": null, "caption": "True color · Day (12pm), Dec 23 · Imagery: NASA GIBS / EOSDIS", "point": [0, 0], "cells": ["2026-12-23", "day"], "older": false, "newer": true},
+        {"label": "Day (12pm), Dec 24", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 1], "cells": ["2026-12-24", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 26", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 3], "cells": ["2026-12-26", "night"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 27", "picture": "9500001/2026-12-27/night.jpg", "alt": "Satellite picture of the area around Aarhus, infrared clouds, Night (12am), Dec 27", "message": "", "marker": [50.147, 49.978], "caption": "Infrared · Night (12am), Dec 27 · Imagery: NASA GIBS / EOSDIS", "point": [1, 4], "cells": ["2026-12-27", "night"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 28", "picture": "9500001/2026-12-28/night.jpg", "alt": "Satellite picture of the area around Aarhus, infrared clouds, Night (12am), Dec 28", "message": "", "marker": [50.147, 49.978], "caption": "Infrared · Night (12am), Dec 28 · Imagery: NASA GIBS / EOSDIS", "point": [1, 5], "cells": ["2026-12-28", "night"], "older": true, "newer": true},
+        {"label": "Day (12pm), Dec 28", "picture": "", "alt": "", "message": "No satellite picture for Day (12pm), Dec 28", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 5], "cells": ["2026-12-28", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 29", "picture": "", "alt": "", "message": "The satellite picture for Night (12am), Dec 29 is saved after midnight, city time.", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 6], "cells": ["2026-12-29", "night"], "older": true, "newer": false}
+      ]},
+      {"city": 9500001, "period": "7d", "source": "open-meteo", "server": "ok", "dates": ["2026-12-29", "2026-12-28", "2026-12-27", "2026-12-26", "2026-12-25", "2026-12-24", "2026-12-23"], "opens": 6, "steps": [
+        {"label": "Day (12pm), Dec 23", "picture": "9500001/2026-12-23/day.jpg", "alt": "Satellite picture of the area around Aarhus, true color, Day (12pm), Dec 23", "message": "", "marker": null, "caption": "True color · Day (12pm), Dec 23 · Imagery: NASA GIBS / EOSDIS", "point": [0, 0], "cells": ["2026-12-23", "day"], "older": false, "newer": true},
+        {"label": "Day (12pm), Dec 24", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 1], "cells": ["2026-12-24", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 26", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 3], "cells": ["2026-12-26", "night"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 27", "picture": "9500001/2026-12-27/night.jpg", "alt": "Satellite picture of the area around Aarhus, infrared clouds, Night (12am), Dec 27", "message": "", "marker": [50.147, 49.978], "caption": "Infrared · Night (12am), Dec 27 · Imagery: NASA GIBS / EOSDIS", "point": [1, 4], "cells": ["2026-12-27", "night"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 28", "picture": "9500001/2026-12-28/night.jpg", "alt": "Satellite picture of the area around Aarhus, infrared clouds, Night (12am), Dec 28", "message": "", "marker": [50.147, 49.978], "caption": "Infrared · Night (12am), Dec 28 · Imagery: NASA GIBS / EOSDIS", "point": [1, 5], "cells": ["2026-12-28", "night"], "older": true, "newer": true},
+        {"label": "Day (12pm), Dec 28", "picture": "", "alt": "", "message": "No satellite picture for Day (12pm), Dec 28", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 5], "cells": ["2026-12-28", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 29", "picture": "", "alt": "", "message": "The satellite picture for Night (12am), Dec 29 is saved after midnight, city time.", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 6], "cells": ["2026-12-29", "night"], "older": true, "newer": false}
+      ]},
+      {"city": 9500001, "period": "30d", "source": "met-norway", "server": "ok", "dates": ["2026-12-29", "2026-12-28", "2026-12-27", "2026-12-26", "2026-12-25", "2026-12-24", "2026-12-23", "2026-12-22", "2026-12-21", "2026-12-20"], "opens": 5, "steps": [
+        {"label": "Day (12pm), Dec 20", "picture": "9500001/2026-12-20/day.jpg", "alt": "Satellite picture of the area around Aarhus, true color, Day (12pm), Dec 20", "message": "", "marker": [50.147, 49.978], "caption": "True color · Day (12pm), Dec 20 · Imagery: NASA GIBS / EOSDIS", "point": [0, 0], "cells": ["2026-12-20", "day"], "older": false, "newer": true},
+        {"label": "Day (12pm), Dec 23", "picture": "9500001/2026-12-23/day.jpg", "alt": "Satellite picture of the area around Aarhus, true color, Day (12pm), Dec 23", "message": "", "marker": null, "caption": "True color · Day (12pm), Dec 23 · Imagery: NASA GIBS / EOSDIS", "point": [0, 3], "cells": ["2026-12-23", "day"], "older": true, "newer": true},
+        {"label": "Day (12pm), Dec 24", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 4], "cells": ["2026-12-24", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 26", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 6], "cells": ["2026-12-26", "night"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 27", "picture": "9500001/2026-12-27/night.jpg", "alt": "Satellite picture of the area around Aarhus, infrared clouds, Night (12am), Dec 27", "message": "", "marker": [50.147, 49.978], "caption": "Infrared · Night (12am), Dec 27 · Imagery: NASA GIBS / EOSDIS", "point": [1, 7], "cells": ["2026-12-27", "night"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 28", "picture": "9500001/2026-12-28/night.jpg", "alt": "Satellite picture of the area around Aarhus, infrared clouds, Night (12am), Dec 28", "message": "", "marker": [50.147, 49.978], "caption": "Infrared · Night (12am), Dec 28 · Imagery: NASA GIBS / EOSDIS", "point": [1, 8], "cells": ["2026-12-28", "night"], "older": true, "newer": true},
+        {"label": "Day (12pm), Dec 28", "picture": "", "alt": "", "message": "No satellite picture for Day (12pm), Dec 28", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 8], "cells": ["2026-12-28", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 29", "picture": "", "alt": "", "message": "The satellite picture for Night (12am), Dec 29 is saved after midnight, city time.", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 9], "cells": ["2026-12-29", "night"], "older": true, "newer": false}
+      ]},
+      {"city": 9500002, "period": "7d", "source": "avg", "server": "ok", "dates": ["2026-12-29", "2026-12-28"], "opens": 2, "steps": [
+        {"label": "Night (12am), Dec 28", "picture": "9500002/2026-12-28/night.jpg", "alt": "Satellite picture of the area around Suva, infrared clouds, Night (12am), Dec 28", "message": "", "marker": null, "caption": "Infrared · Night (12am), Dec 28 · Imagery: NASA GIBS / EOSDIS", "point": [1, 0], "cells": ["2026-12-28", "night"], "older": false, "newer": true},
+        {"label": "Day (12pm), Dec 28", "picture": "9500002/2026-12-28/day.jpg", "alt": "Satellite picture of the area around Suva, true color, Day (12pm), Dec 28", "message": "", "marker": [50, 49.998], "caption": "True color · Day (12pm), Dec 28 · Imagery: NASA GIBS / EOSDIS", "point": [0, 0], "cells": ["2026-12-28", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 29", "picture": "9500002/2026-12-29/night.jpg", "alt": "Satellite picture of the area around Suva, true color, Night (12am), Dec 29", "message": "", "marker": null, "caption": "True color · Night (12am), Dec 29 · Imagery: NASA GIBS / EOSDIS", "point": [1, 1], "cells": ["2026-12-29", "night"], "older": true, "newer": true},
+        {"label": "Day (12pm), Dec 29", "picture": "", "alt": "", "message": "The satellite picture for Day (12pm), Dec 29 is saved after midnight, city time.", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 1], "cells": ["2026-12-29", "day"], "older": true, "newer": false}
+      ]},
+      {"city": 9500003, "period": "7d", "source": "avg", "server": "ok", "dates": ["2026-12-29", "2026-12-28", "2026-12-27"], "opens": 3, "steps": [
+        {"label": "Night (12am), Dec 27", "picture": "", "alt": "", "message": "No satellite picture for Night (12am), Dec 27", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 0], "cells": ["2026-12-27", "night"], "older": false, "newer": true},
+        {"label": "Day (12pm), Dec 27", "picture": "", "alt": "", "message": "No satellite picture for Day (12pm), Dec 27", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 0], "cells": ["2026-12-27", "day"], "older": true, "newer": true},
+        {"label": "Day (12pm), Dec 28", "picture": "", "alt": "", "message": "No satellite picture for Day (12pm), Dec 28", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 1], "cells": ["2026-12-28", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 29", "picture": "", "alt": "", "message": "The satellite picture for Night (12am), Dec 29 is saved after midnight, city time.", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 2], "cells": ["2026-12-29", "night"], "older": true, "newer": false}
+      ]},
+      {"city": 9500004, "period": "7d", "source": "avg", "server": "ok", "dates": ["2026-12-28"], "opens": 0, "steps": [
+        {"label": "Day (12pm), Dec 28", "picture": "9500004/2026-12-28/day.jpg", "alt": "Satellite picture of the area around Null Island, true color, Day (12pm), Dec 28", "message": "", "marker": [50, 50], "caption": "True color · Day (12pm), Dec 28 · Imagery: NASA GIBS / EOSDIS", "point": [0, 0], "cells": ["2026-12-28", "day"], "older": false, "newer": false}
+      ]},
+      {"city": 9500001, "period": "7d", "source": "avg", "server": "no urls", "dates": ["2026-12-29", "2026-12-28", "2026-12-27", "2026-12-26", "2026-12-25", "2026-12-24", "2026-12-23"], "opens": 4, "steps": [
+        {"label": "Day (12pm), Dec 23", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 0], "cells": ["2026-12-23", "day"], "older": false, "newer": true},
+        {"label": "Day (12pm), Dec 24", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 1], "cells": ["2026-12-24", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 26", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 3], "cells": ["2026-12-26", "night"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 27", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 4], "cells": ["2026-12-27", "night"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 28", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 5], "cells": ["2026-12-28", "night"], "older": true, "newer": true},
+        {"label": "Day (12pm), Dec 28", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 5], "cells": ["2026-12-28", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 29", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 6], "cells": ["2026-12-29", "night"], "older": true, "newer": false}
+      ]},
+      {"city": 9500001, "period": "7d", "source": "avg", "server": "no list", "dates": ["2026-12-29", "2026-12-28", "2026-12-27", "2026-12-26", "2026-12-25", "2026-12-24"], "opens": 4, "steps": [
+        {"label": "Day (12pm), Dec 24", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 0], "cells": ["2026-12-24", "day"], "older": false, "newer": true},
+        {"label": "Night (12am), Dec 26", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 2], "cells": ["2026-12-26", "night"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 28", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 4], "cells": ["2026-12-28", "night"], "older": true, "newer": true},
+        {"label": "Day (12pm), Dec 28", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [0, 4], "cells": ["2026-12-28", "day"], "older": true, "newer": true},
+        {"label": "Night (12am), Dec 29", "picture": "", "alt": "", "message": "Picture unavailable", "marker": null, "caption": "Imagery: NASA GIBS / EOSDIS", "point": [1, 5], "cells": ["2026-12-29", "night"], "older": true, "newer": false}
+      ]}
+    ]
   }
 }
