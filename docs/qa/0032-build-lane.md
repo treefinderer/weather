@@ -2,7 +2,7 @@
 
 **Result: PASS.** Rule under test, in `.claude/skills/idea-builder/SKILL.md`: only issues the owner opened are built.
 
-- Date: 2027-01-01. Commit tested: `a3babc9` (plus the checks added here), branch `feature/0032-build-lane`.
+- Date: 2027-01-01. Commit tested: `a3babc9` (plus the checks added here and two small wording changes after it), branch `feature/0032-build-lane`.
 - `tests/run.sh`: `RESULT: PASS 4704/4704`, with six new text checks in the group "Build lane".
 - **No real cloud run was tried.** The trials below are the skill followed by hand with made-up GitHub replies. The text checks show what the skill says, not what an agent does.
 
@@ -30,7 +30,7 @@ A dropped issue gets no body or comment read, label, comment, email, branch or p
 | Owner comments, `gh --paginate` | The lane's own attempt comment | 404 error, exit 1 |
 | Owner comments, `curl`, quoted paged address | Page 1 the same comment, page 2 empty | `curl` exit 22 |
 
-Also on issue 15: the title starts with `Build: `, and `.pull_request` is null (an empty line from `gh`, `null` from `jq`). Both sweep list commands ran; no open `Build: ` issue came back.
+Also on issue 15: the title starts with `Build: `, and `.pull_request` is null (`.pull_request == null` prints `true`). Both sweep list commands ran; no open `Build: ` issue came back.
 
 ## Not tested
 
