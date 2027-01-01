@@ -19,6 +19,7 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -76,6 +77,29 @@ class PostcardFilesTest {
         assertTrue(other.exists("locked-before.png"))
         files.discard(other.create("empty.png"))
         assertFalse(other.exists("empty.png"))
+    }
+
+    /** Drawing comes first. Only a file that can't take the finished picture loses what was in it, and it is still the user's. */
+    @Test
+    fun aFileFromBeforeOutlivesAFailedSave() = runBlocking {
+        val before = byteArrayOf(7, 8, 9)
+        for (write in listOf<() -> Boolean>({ false }, { throw IOException("Made up") }, { throw OutOfMemoryError("Made up") })) {
+            val document = other.create("before.png", before)
+            assertFalse(files.save(document) { it.write(1); write() })
+            assertArrayEquals(before, other.bytes(document))
+        }
+        // Stopped while drawing, or just as it is done.
+        for (rest in listOf<suspend () -> Boolean>({ awaitCancellation() }, { runCatching { awaitCancellation() }; true })) {
+            val begun = CompletableDeferred<Unit>()
+            val document = other.create("before.png", before)
+            val saving = launch(Dispatchers.Default) { files.save(document) { it.write(1); begun.complete(Unit); rest() } }
+            begun.await()
+            saving.cancelAndJoin()
+            assertArrayEquals(before, other.bytes(document))
+        }
+
+        assertFalse(files.save(other.create("full-before.png", before)) { it.write(ByteArray(100_000)); true })
+        assertTrue(other.exists("full-before.png"))
     }
 
     @Test
