@@ -7,12 +7,17 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.treefinderer.weather.ui.AppViewModel
+import io.github.treefinderer.weather.ui.LocalUserActs
 import io.github.treefinderer.weather.ui.WeatherApp
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 class MainActivity : ComponentActivity() {
+    private val userActs = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -21,13 +26,21 @@ class MainActivity : ComponentActivity() {
         // Opened afresh. Not at every start of the app: Android also starts it just to hand over the shared postcard.
         if (savedInstanceState == null) application.postcardFiles.clear()
         setContent {
-            WeatherApp(
-                viewModel {
-                    AppViewModel(application.backend, createSavedStateHandle(), application.openSections, application.exploreMemory, application.postcardFiles, application.now)
-                },
-                application.postcardArtist,
-            )
+            CompositionLocalProvider(LocalUserActs provides userActs) {
+                WeatherApp(
+                    viewModel {
+                        AppViewModel(application.backend, createSavedStateHandle(), application.openSections, application.exploreMemory, application.postcardFiles, application.now)
+                    },
+                    application.postcardArtist,
+                )
+            }
         }
+    }
+
+    /** Every key and touch, also one that nothing on the screen answers. */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        userActs.tryEmit(Unit)
     }
 
     /**

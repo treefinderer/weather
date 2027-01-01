@@ -1,6 +1,5 @@
 package io.github.treefinderer.weather
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
@@ -16,7 +15,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import android.webkit.CookieManager
@@ -29,7 +27,6 @@ import android.webkit.WebViewClient
 import android.widget.DatePicker
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -568,21 +565,7 @@ class WeatherAppTest {
         }
     }
 
-    private fun withTouchExploration(body: () -> Unit) {
-        val automation = instrumentation.uiAutomation
-        val before = automation.serviceInfo.flags
-        fun touchExploration(on: Boolean) {
-            automation.serviceInfo = automation.serviceInfo.apply { flags = if (on) before or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE else before }
-            val manager = application.getSystemService(AccessibilityManager::class.java)
-            compose.waitUntil(5_000) { manager.isTouchExplorationEnabled == on }
-        }
-        touchExploration(true)
-        try {
-            body()
-        } finally {
-            touchExploration(false)
-        }
-    }
+    private fun withTouchExploration(body: () -> Unit) = withTouchExploration(compose, body)
 
     /** Asks the screen itself: Compose tells Android about the reader's focus only when a real screen reader is on. */
     private fun assertReaderOn(name: String, element: SemanticsNodeInteraction) {
@@ -596,12 +579,7 @@ class WeatherAppTest {
         element.assertIsDisplayed()
     }
 
-    /** The app's screen as a screen reader has it. */
-    private fun onReadersView(body: AccessibilityNodeProvider.() -> Unit) {
-        fun composeView(view: View): View? =
-            if (view is RootForTest) view else (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::composeView)
-        activity.onActivity { composeView(it.window.decorView)!!.accessibilityNodeProvider.body() }
-    }
+    private fun onReadersView(body: AccessibilityNodeProvider.() -> Unit) = activity.onReadersView { accessibilityNodeProvider.body() }
 
     @Test
     fun turningThePhoneKeepsTheSectionAtTheTop() {

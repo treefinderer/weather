@@ -2,6 +2,8 @@ package io.github.treefinderer.weather.ui
 
 import android.content.Context
 import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.animation.core.snap
@@ -30,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +46,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,9 +59,16 @@ import androidx.compose.ui.unit.dp
 import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.Section
 import io.github.treefinderer.weather.calc.SectionId
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
+
+/** Every key and touch of the user, wherever it goes. */
+val LocalUserActs = staticCompositionLocalOf<Flow<Unit>> { emptyFlow() }
 
 /** Somewhere in History that can be gone to. */
 sealed interface Place {
@@ -206,9 +217,7 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
      * to the last element it was on, unless one already has the reader's own focus.
      */
     private suspend fun moveReaderTo(place: Place) {
-        val root = (view as? RootForTest)?.semanticsOwner?.unmergedRootSemanticsNode ?: return
-        val node = generateSequence(listOf(root)) { level -> level.flatMap { it.children }.ifEmpty { null } }
-            .flatten().find { it.config.getOrNull(PlaceKey) == place } ?: return
+        val node = nodes().find { it.config.getOrNull(PlaceKey) == place } ?: return
         fun move() = view.accessibilityNodeProvider?.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
         move()
         if (!view.context.hasScreenReader) return
@@ -216,6 +225,38 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
         val end = withFrameNanos { it } + ANSWERED
         while (withFrameNanos { it } < end) {
             if (view.accessibilityNodeProvider?.createAccessibilityNodeInfo(node.id)?.isAccessibilityFocused == false) move()
+        }
+    }
+
+    /** All that is on the page, from the top level down. */
+    private fun nodes(): Sequence<SemanticsNode> {
+        val root = (view as? RootForTest)?.semanticsOwner?.unmergedRootSemanticsNode ?: return emptySequence()
+        return generateSequence(listOf(root)) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten()
+    }
+
+    /**
+     * Waits until a screen reader's user presses something or moves on. Neither is a key or a touch for the app. The reader
+     * also moves by itself, when a screen opens or what it was on goes. So only leaving something that is still there counts.
+     */
+    suspend fun readerActs() {
+        val parent = view.parent as? ViewGroup ?: awaitCancellation()
+        val acted = CompletableDeferred<Unit>()
+        var on: Int? = null
+        parent.setAccessibilityDelegate(object : View.AccessibilityDelegate() {
+            override fun onRequestSendAccessibilityEvent(host: ViewGroup, child: View, event: AccessibilityEvent): Boolean {
+                if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) acted.complete(Unit)
+                if (event.eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) {
+                    val now = nodes().find { view.accessibilityNodeProvider?.createAccessibilityNodeInfo(it.id)?.isAccessibilityFocused == true }?.id
+                    if (on != now && nodes().any { it.id == on }) acted.complete(Unit)
+                    on = now
+                }
+                return super.onRequestSendAccessibilityEvent(host, child, event)
+            }
+        })
+        try {
+            acted.await()
+        } finally {
+            parent.setAccessibilityDelegate(null)
         }
     }
 }

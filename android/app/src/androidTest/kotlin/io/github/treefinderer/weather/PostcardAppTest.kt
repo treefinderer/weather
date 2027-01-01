@@ -11,18 +11,23 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Parcel
 import android.view.KeyEvent
+import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -425,6 +430,21 @@ class PostcardAppTest {
         assertFalse(shows(PostcardText.NOT_SAVED))
     }
 
+    @Test
+    fun aFileFromBeforeOutlivesACardThatCannotBeDrawn() {
+        makePostcard()
+        val before = byteArrayOf(7, 8, 9)
+        // The newest line is drawn only once the file is chosen, and that fails.
+        val chosen = CountDownLatch(1)
+        application.onDraw = { chosen.await(); throw OutOfMemoryError("Made up") }
+        lateinit var document: String
+        onChoose = { other.create("before.png", before).also { document = it; chosen.countDown() } }
+        line().performScrollTo().performTextInput("a")
+        press(PostcardText.SAVE)
+        waitFor { shows(PostcardText.NOT_SAVED) }
+        assertArrayEquals(before, other.bytes(document))
+    }
+
     // --- Share ---
 
     @Test
@@ -561,10 +581,7 @@ class PostcardAppTest {
     }
 
     /** Only what Android keeps of the screen is left, as after it closed the app in the background. */
-    @Test
-    fun aPostcardThatAndroidClosedIsGone() {
-        makePostcard()
-        write(LINE)
+    private fun closedByAndroid() {
         val state = Bundle()
         activity.onActivity { instrumentation.callActivityOnSaveInstanceState(it, state) }
         activity.close()
@@ -575,6 +592,13 @@ class PostcardAppTest {
             readBundle(MainActivity::class.java.classLoader).also { recycle() }
         }
         activity = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    @Test
+    fun aPostcardThatAndroidClosedIsGone() {
+        makePostcard()
+        write(LINE)
+        closedByAndroid()
         waitFor { shows(PostcardText.GONE) }
         title(PostcardText.TITLE).assertIsFocused()
         listOf(PostcardText.SAVE, PostcardText.SHARE, LINE).forEach { assertFalse(it, shows(it)) }
@@ -585,6 +609,70 @@ class PostcardAppTest {
         openPostcard()
         waitFor { hasCard() }
         assertEquals("", line().typed())
+    }
+
+    /** History is back after Android closed the app, and waits for its pictures, which come after [body]. Then nothing has moved. */
+    private fun assertStaysAfter(body: () -> Unit) {
+        makePostcard()
+        closedByAndroid()
+        waitFor { shows(PostcardText.GONE) }
+        val pictures = CompletableDeferred<Unit>()
+        backend.account.onWeather = { request ->
+            flow {
+                emit(Samples.weather(request.from, request.to).copy(pictures = Part.Loading))
+                pictures.await()
+                emit(Samples.weather(request.from, request.to))
+            }
+        }
+        press(PostcardText.BACK)
+        waitFor { shows("Daily readings") }
+        body()
+        compose.waitForIdle()
+        pictures.complete(Unit)
+        waitFor { shows("Newer") }
+        button(PostcardText.MAKE).assertIsEnabled().assertIsNotFocused()
+    }
+
+    @Test
+    fun focusThatTheUserMovedMeanwhileStays() {
+        var on = -1
+        assertStaysAfter {
+            instrumentation.setInTouchMode(false)
+            repeat(2) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB) }
+            compose.waitForIdle()
+            on = compose.onNode(isFocused()).fetchSemanticsNode().id
+        }
+        assertEquals(on, compose.onNode(isFocused()).fetchSemanticsNode().id)
+        instrumentation.setInTouchMode(true)
+    }
+
+    /** What a real screen reader makes Compose send is sent here by hand. */
+    private fun View.readerSends(type: Int) {
+        @Suppress("DEPRECATION")
+        parent.requestSendAccessibilityEvent(this, AccessibilityEvent.obtain(type))
+    }
+
+    private fun readerGoesTo(there: SemanticsNodeInteraction) {
+        val id = there.fetchSemanticsNode().id
+        activity.onReadersView {
+            assertTrue(accessibilityNodeProvider.performAction(id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+            readerSends(AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+        }
+    }
+
+    @Test
+    fun aScreenReaderThatTheUserMovedMeanwhileStays() = withTouchExploration(compose) {
+        assertStaysAfter {
+            readerGoesTo(back())
+            readerGoesTo(compose.onNodeWithContentDescription("Refresh"))
+        }
+        val id = compose.onNodeWithContentDescription("Refresh").fetchSemanticsNode().id
+        activity.onReadersView { assertTrue(accessibilityNodeProvider.createAccessibilityNodeInfo(id)!!.isAccessibilityFocused) }
+    }
+
+    @Test
+    fun aPressWithAScreenReaderMeanwhileKeepsTheFocusAway() = withTouchExploration(compose) {
+        assertStaysAfter { activity.onReadersView { readerSends(AccessibilityEvent.TYPE_VIEW_CLICKED) } }
     }
 
     // --- Keyboard ---

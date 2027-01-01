@@ -87,14 +87,16 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
         places.focusOn(Place.dayButton(SectionId.GAME, date))
     }
     // Back from the postcard, its button has. After a restart the button comes with the pictures.
+    val userActs = LocalUserActs.current
     val postcardReady by rememberUpdatedState(ui.postcardReady)
     LaunchedEffect(Unit) {
         if (!backFromPostcard()) return@LaunchedEffect
-        // Unless the user has gone elsewhere by then.
-        val dragging = launch { scroll.interactionSource.interactions.first() }
+        // Unless the user has done anything by then.
+        val watching = listOf(launch { userActs.first() }, launch { places.readerActs() })
         withTimeoutOrNull(10_000) { snapshotFlow { postcardReady }.first { it } }
-        if (dragging.isActive) places.focusOn(Place.PostcardButton)
-        dragging.cancel()
+        val stayed = watching.all { it.isActive }
+        watching.forEach { it.cancel() }
+        if (stayed) places.focusOn(Place.PostcardButton)
     }
     LaunchedEffect(ui.goToMarked) {
         if (!ui.goToMarked) return@LaunchedEffect
