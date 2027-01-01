@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -68,6 +70,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -673,6 +676,104 @@ class PostcardAppTest {
     @Test
     fun aPressWithAScreenReaderMeanwhileKeepsTheFocusAway() = withTouchExploration(compose) {
         assertStaysAfter { activity.onReadersView { readerSends(AccessibilityEvent.TYPE_VIEW_CLICKED) } }
+    }
+
+    // --- Light and dark ---
+
+    private fun shell(command: String): String =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+
+    private fun night(): Boolean {
+        var night = false
+        activity.onActivity { night = it.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
+        return night
+    }
+
+    /** Whether the card on the screen has this paper, left of its texts. A screen capture can be off by a step. */
+    private fun paperShown(paper: Int): Boolean {
+        val shown = compose.onNode(card).performScrollTo().captureToImage().asAndroidBitmap()
+        val pixel = shown.getPixel(shown.width / 60, shown.height / 2)
+        return listOf(16, 8, 0).all { kotlin.math.abs((pixel shr it and 0xFF) - (paper shr it and 0xFF)) <= 2 }
+    }
+
+    @Test
+    fun aLightOrDarkChangeKeepsTheLineAndRedrawsTheCard() {
+        // Before Android 10 the phone has no setting for it.
+        assumeTrue(android.os.Build.VERSION.SDK_INT >= 29)
+        val before = shell("cmd uimode night").substringAfter(": ").trim()
+        try {
+            shell("cmd uimode night no")
+            makePostcard()
+            write(LINE)
+            val loads = backend.pictures.files.size
+            for ((mode, paper) in listOf("yes" to 0xFF1E1D1B.toInt(), "no" to 0xFFFBF8F1.toInt())) {
+                shell("cmd uimode night $mode")
+                waitFor { night() == (mode == "yes") }
+                waitFor { hasCard() && paperShown(paper) }
+                assertEquals(LINE, line().typed())
+                assertTrue(LINE in says())
+            }
+            assertEquals("the picture was loaded once", loads, backend.pictures.files.size)
+        } finally {
+            shell("cmd uimode night $before")
+        }
+    }
+
+    // --- The file screen outlives the app ---
+
+    private fun Bundle.find(key: String): Bundle? = if (containsKey(key)) this else {
+        @Suppress("DEPRECATION")
+        keySet().firstNotNullOfOrNull { (get(it) as? Bundle)?.find(key) }
+    }
+
+    /** Android closes the app while its file screen is open, and hands what the user chose there to the restored one. */
+    private fun chosenAfterAndroidClosedTheApp(document: () -> String) {
+        makePostcard()
+        instrumentation.removeMonitor(system)
+        // Holds the file screen back, and gives no answer.
+        val screen = Instrumentation.ActivityMonitor(android.content.IntentFilter(Intent.ACTION_CREATE_DOCUMENT, "image/png"), null, true)
+        instrumentation.addMonitor(screen)
+        try {
+            press(PostcardText.SAVE)
+            assertEquals(1, screen.hits)
+            val state = Bundle()
+            activity.onActivity { instrumentation.callActivityOnSaveInstanceState(it, state) }
+            // The number under which Android will hand back the answer.
+            val registry = state.find("KEY_COMPONENT_ACTIVITY_LAUNCHED_KEYS")!!
+            val launched = registry.getStringArrayList("KEY_COMPONENT_ACTIVITY_LAUNCHED_KEYS")!!.single()
+            val at = registry.getStringArrayList("KEY_COMPONENT_ACTIVITY_REGISTERED_KEYS")!!.indexOf(launched)
+            val code = registry.getIntegerArrayList("KEY_COMPONENT_ACTIVITY_REGISTERED_RCS")!![at]
+            activity.close()
+            (instrumentation as FakeBackendRunner).kept = Parcel.obtain().run {
+                writeBundle(state)
+                setDataPosition(0)
+                readBundle(MainActivity::class.java.classLoader).also { recycle() }
+            }
+            activity = ActivityScenario.launch(MainActivity::class.java)
+            waitFor { shows(PostcardText.GONE) }
+            val chosen = Intent().setData(Uri.parse(document()))
+            activity.onActivity { assertTrue(it.activityResultRegistry.dispatchResult(code, Activity.RESULT_OK, chosen)) }
+            compose.waitForIdle()
+        } finally {
+            instrumentation.removeMonitor(screen)
+        }
+    }
+
+    @Test
+    fun aNewFileChosenAfterAndroidClosedTheAppIsDeleted() {
+        chosenAfterAndroidClosedTheApp { other.create("restored.png") }
+        waitFor { !other.exists("restored.png") }
+        assertTrue(shows(PostcardText.GONE))
+        assertFalse(shows(PostcardText.SAVED))
+    }
+
+    @Test
+    fun anOlderFileChosenAfterAndroidClosedTheAppStays() {
+        val before = byteArrayOf(7, 8, 9)
+        lateinit var document: String
+        chosenAfterAndroidClosedTheApp { other.create("restored-before.png", before).also { document = it } }
+        Thread.sleep(1_000)
+        assertArrayEquals(before, other.bytes(document))
     }
 
     // --- Keyboard ---

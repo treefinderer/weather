@@ -27,9 +27,9 @@ import java.time.Instant
 
 /** The app with made-up data: the UI tests never reach a server. */
 class FakeBackendApplication : WeatherApplication() {
-    override var backend = FakeBackend()
+    override var backend: io.github.treefinderer.weather.data.Backend = FakeBackend()
         set(value) {
-            field = value.also { it.pictures.onLoader = { it.pictures.loaderOf(this) } }
+            field = value.also { if (it is FakeBackend) it.pictures.onLoader = { it.pictures.loaderOf(this) } }
         }
     override val now = { Instant.parse("2026-12-29T10:30:00Z") }
 
