@@ -2,6 +2,7 @@
 
 ## 2027-01-01
 
+- Auto lane: clearer rules for picking an issue. Only issues the owner opened are built. The website is unchanged.
 - Android app: postcards. "Make a postcard" under the satellite picture in History turns that day into the same card as on the website, with an optional line of your own that is never stored or sent. Save it with Android's file screen or share it to another app. The website is unchanged. ([spec 0031](docs/specs/0031-android-postcard.md))
 
 ## 2026-12-31
