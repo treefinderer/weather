@@ -200,8 +200,7 @@
       .replace(/<html lang="en">/, '<html lang="en" data-theme="light">')
       .replace(/<script[^>]+supabase-js[^>]*><\/script>/, "")
       .replace(/<script src="config\.js(\?[^"]*)?"><\/script>/, "")
-      // The real Chart.js stays; its animation runs on Date.now, which the fixed clock stops, so it's switched off.
-      .replace(/(<script[^>]+chart\.js[^>]*><\/script>)/, '$1<script>if (window.Chart) Chart.defaults.animation = false;<\/script>')
+      // The page's policy refuses inline scripts after it, so INJECT goes before it.
       .replace(/<head>/i, "<head>" + INJECT);
   }
 
@@ -260,6 +259,9 @@
   const top = (win, el) => el.getBoundingClientRect().top + win.scrollY;
   async function drive(dev, f) {
     const win = f.contentWindow, doc = f.contentDocument, $ = id => doc.getElementById(id);
+    // The real Chart.js stays; its animation runs on Date.now, which the fixed clock stops, so it's switched off before
+    // the first chart is drawn.
+    if (win.Chart) win.Chart.defaults.animation = false;
     await win.document.fonts.ready;
     if (dev.state === "email") return;
     await until(() => !$("screen-shell").hidden && doc.querySelectorAll(".city-card").length === dev.follow.length);

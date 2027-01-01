@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://fwgrmuchypcbhjzrifml.supabase.co https://geocoding-api.open-meteo.com; img-src 'self' https://fwgrmuchypcbhjzrifml.supabase.co; frame-src https://*.windy.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weather Insights</title>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -689,13 +690,13 @@
     <p><a href="https://github.com/treefinderer/weather">Source code on GitHub</a></p>
   </div>
 </footer>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
 <script src="config.js?v=2026123102"></script>
 <script src="common.js?v=2026123102"></script>
 <script src="auth.js?v=2026123102"></script>
 <script src="webcam.js?v=2026123102"></script>
 <script src="cities.js?v=2026123102"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ" crossorigin="anonymous"></script>
 <script src="history.js?v=2026123102"></script>
 <script src="goodday.js?v=2026123102"></script>
 <script src="story.js?v=2026123102"></script>

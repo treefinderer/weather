@@ -32,6 +32,10 @@
     none: { generationtime_ms: 0.4 }
   };
 
+  // Stand-ins for signed picture URLs: files of the site's own, because the page's policy allows no data: pictures.
+  const PIXEL = "tests/fixtures/pixel.gif";    // a real 1px image, so the load event fires offline
+  const BROKEN = "tests/fixtures/broken.jpg";  // undecodable: the image error event fires
+
   // --- Mocks, called from inside the page by the script injected below ---
   //   mock.calls    every fetched URL. mock.fetch: URL prefix -> reply object (sent as JSON) or a function (url, init) returning
   //                 one, reset before each group. Unmatched URLs and null replies fail like a network error.
@@ -117,6 +121,12 @@
   var T = parent.WxTest;
   window.addEventListener("error", function (e) { T.error("error: " + e.message); });
   window.addEventListener("unhandledrejection", function (e) { T.error("unhandledrejection: " + ((e.reason && e.reason.message) || e.reason)); });
+  // Anything the page's policy blocks is an error, except pictures of the made-up project and the made-up webcam player,
+  // which can't load with or without it.
+  window.addEventListener("securitypolicyviolation", function (e) {
+    var madeUp = { "img-src": "https://mock.supabase.co/storage/", "frame-src": "https://webcams.windy.invalid" }[e.effectiveDirective];
+    if (!madeUp || e.blockedURI.indexOf(madeUp) !== 0) T.error("policy: " + e.effectiveDirective + " " + e.blockedURI);
+  });
   var consoleError = console.error;
   console.error = function () { T.error("console.error: " + Array.prototype.join.call(arguments, " ")); return consoleError.apply(console, arguments); };
   // Fixed clock: argument-less new Date() and Date.now() return clock.now.
@@ -202,6 +212,12 @@
   function type(input, text) {
     input.value = text;
     input.dispatchEvent(new win.Event("input", { bubbles: true }));
+  }
+  // Switches transitions off. An adopted stylesheet, because the page's policy refuses an added style element.
+  function noMotion() {
+    const sheet = new win.CSSStyleSheet();
+    sheet.replaceSync("* { transition: none !important; }");
+    doc.adoptedStyleSheets = [sheet];
   }
   function clearStore() {
     Object.keys(localStorage).filter(k => STORE.test(k)).forEach(k => localStorage.removeItem(k));
@@ -1101,7 +1117,7 @@
     ok("12 --font ends in a generic family", /,\s*(sans-serif|system-ui)\s*$/.test(font.trim()) && /system-ui|-apple-system|Segoe UI/.test(font), font);
     ok("12 reduced-motion rule removes animations and transitions", /prefers-reduced-motion:\s*reduce[\s\S]*?(animation|transition)[^;]*(none|0(\.\d+)?s|0\.01ms)/.test(css));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
     const local = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]+rel="stylesheet"[^>]*\shref)="([^"]+)"/g)].map(m => m[1]).filter(u => !/^https?:/.test(u));
     const vers = local.map(u => (u.match(/\?v=(\d{10})$/) || [])[1]);
     ok("12 every local script and stylesheet has the same ?v= cache-busting query", local.length >= 7 && vers.every(v => v && v === vers[0]), local.join(","));
@@ -1211,7 +1227,7 @@
     ok("9 radios not display:none or hidden", radios.every(r => !r.hidden && win.getComputedStyle(r).display !== "none" && win.getComputedStyle(r).visibility !== "hidden"));
     ok("9 radios are inside a segmented wrapper", radios.every(r => r.closest(".segmented")));
     ok("9 C checked, its label is the selected segment", radios[0].checked && radios[0].parentElement.matches(":has(input:checked)"));
-    const noMotion = doc.createElement("style"); noMotion.textContent = "*{transition:none!important}"; doc.head.appendChild(noMotion);
+    noMotion();
     const bg = r => win.getComputedStyle(r.parentElement).backgroundColor;
     const before = bg(radios[0]);
     setUnit("F"); await wait(300);
@@ -1258,7 +1274,7 @@
       ok("12 --seg-track and --seg-hover in " + name, /--seg-track\s*:/.test(b) && /--seg-hover\s*:/.test(b));
     }
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
+    eq("12 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
   }
 
   // History redesign (spec 0007, criteria 2-11; 1 is the suite itself, 12 dark-mode looks are manual)
@@ -1436,7 +1452,7 @@
     const undef = used.filter(n => !new RegExp(n + "\\s*:").test(block(":root {")));
     ok("12 every var() used is defined in :root", undef.length === 0, undef.join(","));
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1].replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "cdn:").replace(/\?v=\d+$/, ""));
-    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
+    eq("1 script tags unchanged", scripts.join(","), "cdn:@supabase/supabase-js@2.45.4/dist/umd/supabase.js,config.js,common.js,auth.js,webcam.js,cities.js,cdn:chart.js@4.5.1/dist/chart.umd.min.js,history.js,goodday.js,story.js,guess.js,postcard.js,notifications.js,chat.js,demo.js");
   }
 
   // City search autocomplete (spec 0008, criteria 1-12; dark-mode and motion looks are manual)
@@ -1642,8 +1658,6 @@
   // Satellite pictures (spec 0009). The collector (checks 2 to 5) is covered by logic_test.ts (Deno, run by hand) and a live run.
   async function satellite() {
     const U = { id: "u1", email: "ann@example.com" };
-    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"; // a real 1px image, so the load event fires offline
-    const BROKEN = "data:image/jpeg;base64,AAAA";                // undecodable: the image error event fires
     const IR = "VIIRS_NOAA20_Brightness_Temp_BandI5_Night", TC = "VIIRS_NOAA20_CorrectedReflectance_TrueColor";
     const BOX = [47.5025, 0.304, 50.1975, 4.396]; // centred on Paris (48.85, 2.35)
     const pic = (date, slot, o) => Object.assign({ city_id: 5, local_date: date, slot, layer: slot === "night" ? IR : TC, bbox: BOX,
@@ -1691,7 +1705,7 @@
 
     await openCards([5], [pic("2026-10-25", "night")]);
     const im = shownImg();
-    ok("6 night picture shows an image", !!im && im.src.startsWith("data:image/gif") && im.src.endsWith("5/2026-10-25/night.jpg"), im && im.src);
+    ok("6 night picture shows an image", !!im && im.src.includes("/tests/fixtures/pixel.gif#") && im.src.endsWith("5/2026-10-25/night.jpg"), im && im.src);
     eq("6 alt text", im && im.alt, "Satellite picture of the area around Paris, infrared clouds, Night (12am), Oct 25");
     eq("6 caption", figure().querySelector("figcaption").textContent, "Infrared · Night (12am), Oct 25 · " + CREDIT);
     ok("6 caption ends with the credit", figure().querySelector("figcaption").textContent.endsWith("Imagery: NASA GIBS / EOSDIS"));
@@ -1936,8 +1950,8 @@
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
     eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028, postcard.js by 0030)", scripts.length, 15);
     const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
-    eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015; the sea temperature credit, spec 0022)", hosts.join(","),
-      "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,github.com,marine.copernicus.eu,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
+    eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015; the sea temperature credit, spec 0022; the two request hosts named by the page policy)", hosts.join(","),
+      "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,fwgrmuchypcbhjzrifml.supabase.co,geocoding-api.open-meteo.com,github.com,marine.copernicus.eu,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
     const js = (await Promise.all(["common.js", "cities.js", "history.js"].map(f => fetch("../" + f, { cache: "no-store" }).then(r => r.text())))).join("\n");
     ok("12 no GIBS host in browser code (images come from Storage)", !/gibs\.earthdata/.test(js) && !/gibs\.earthdata/.test(html));
     ok("12 no service-role key in browser code", !/service_role|SERVICE_ROLE/.test(js));
@@ -3529,7 +3543,6 @@
       alder_pollen: p ? p[0] : null, birch_pollen: p ? p[1] : null, grass_pollen: p ? p[2] : null });
     const P_AIR = [air(5, "day", "2026-10-27", 32, 5, [20, 30, 40]), air(5, "night", "2026-10-27", 25, 0, [20, 30, 40]), air(5, "day", "2026-10-26", 30, 4, [20, 30, 40])];
     const O_AIR = [air(7, "day", "2026-10-27", 10, 2, null), air(7, "night", "2026-10-27", 12, 0, null), air(7, "day", "2026-10-26", 11, 3, null)];
-    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     const cityOf = chain => { const a = ops(chain, "eq").find(x => x[0] === "city_id" || x[0] === "id"); return a && a[1]; };
     // Opens History for the signed-in user. o: cities (followed), rows and air (city id -> rows, or { error }), pics, width.
     let S = null;
@@ -3842,7 +3855,6 @@
     const css = await (await fetch("../style.css", { cache: "no-store" })).text();
     const settle = () => wait(150);
     const visible = e => !!e && e.getClientRects().length > 0;
-    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     const cityOf = chain => { const a = ops(chain, "eq").find(x => x[0] === "city_id" || x[0] === "id"); return a && a[1]; };
     // Day readings on the last two dates of the asked range only, so most dates have none.
     const rowsFor = chain => {
@@ -4063,7 +4075,6 @@
     const settle = () => wait(150);
     const visible = e => !!e && e.getClientRects().length > 0;
     const norm = t => t.replace(/\s+/g, " ").trim();
-    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     const cityOf = chain => { const a = ops(chain, "eq").find(x => x[0] === "city_id" || x[0] === "id"); return a && a[1]; };
     const iso = k => new Date(Date.UTC(2026, 9, 27) - k * 864e5).toISOString().slice(0, 10); // k days before Oct 27
     const R = (d, slot, source, t) => ({ city_id: 5, source, slot, local_date: d, temperature_c: t, feels_like_c: null, humidity_pct: 60,
@@ -6353,7 +6364,7 @@
     await open();
     await play();
     // Colour transitions don't advance in headless virtual time, so switch them off before reading computed colours.
-    doc.head.appendChild(doc.createElement("style")).textContent = "* { transition: none !important; }";
+    noMotion();
     doc.documentElement.setAttribute("data-theme", "dark"); await wait(400);
     const probe = doc.body.appendChild(doc.createElement("i"));
     const tok = name => { probe.style.color = "var(" + name + ")"; return win.getComputedStyle(probe).color; };
@@ -6448,7 +6459,6 @@
   // Postcard from a past day (spec 0030).
   async function postcard() {
     const U = { id: "u1", email: "ann@example.com" };
-    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     const PARIS = { id: 5, name: "Paris", admin1: "Île-de-France", country: "France", lat: 48.85, lon: 2.35, timezone: "Europe/Paris" };
     const hr = (slot, d, t, code) => ({ source: "open-meteo", slot, local_date: d, temperature_c: t, feels_like_c: null, humidity_pct: 60,
       wind_speed_ms: 5, precipitation_mm: 0, weather_code: code });
@@ -7141,7 +7151,6 @@
 
     // Phase 5 of spec 0029: the card's picture, the viewer's steps, and the webcam.
     const P5 = FIX.phase5;
-    const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     const loaded = () => wait(60);   // what the page draws, and each picture's load or error event
     const serve = async server => {
       const gone = P5.cities.flatMap(c => c.unsigned), broken = P5.cities.flatMap(c => c.broken);
@@ -7158,7 +7167,7 @@
         : { data: P5.cities.filter(newest).map(c => Object.assign({ city_id: c.id }, newest(c))), error: null };
       sb.replies["city_pictures.select"] = server === "no list" ? replyOf("offline") : within("pictures");
       sb.replies["storage.createSignedUrls"] = paths => (server === "no urls" ? replyOf("offline") : { data: paths.map(path =>
-        gone.includes(path) ? { path, signedUrl: null, error: "not found" } : { path, signedUrl: (broken.includes(path) ? "data:image/jpeg;base64,AAAA" : PIXEL) + "#" + path, error: null }), error: null });
+        gone.includes(path) ? { path, signedUrl: null, error: "not found" } : { path, signedUrl: (broken.includes(path) ? BROKEN : PIXEL) + "#" + path, error: null }), error: null });
       await loadPage(1280);
       await loaded();
       chart.made = [];
@@ -7342,8 +7351,82 @@
       "count the `Auto lane attempt` comments, only the owner's"));
   }
 
+  // Page policy: the two CDN scripts are pinned by hash, and the page lists every source it may load from. The suite's copy
+  // keeps the policy (INJECT comes before it), so every other group runs under it too.
+  async function pagePolicy() {
+    const read = f => fetch("../" + f, { cache: "no-store" }).then(r => r.text());
+    const html = await read("index.html"), css = await read("style.css"), config = await read("config.js");
+    const page = new DOMParser().parseFromString(html, "text/html");
+    const SB = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js";
+    const CHART = "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js";
+    const PROJECT = "https://fwgrmuchypcbhjzrifml.supabase.co", GEO_HOST = "https://geocoding-api.open-meteo.com";
+
+    // Fingerprints
+    const scripts = [...page.scripts], outside = scripts.filter(s => /^(https?:)?\/\//.test(s.getAttribute("src") || ""));
+    eq("both CDN scripts have their exact integrity", outside.map(s => s.getAttribute("src") + " " + s.getAttribute("integrity")).join("\n"),
+      SB + " sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o\n" +
+      CHART + " sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ");
+    ok("both CDN scripts have crossorigin=anonymous", outside.length === 2 && outside.every(s => s.getAttribute("crossorigin") === "anonymous"));
+
+    // The policy itself
+    const metas = page.querySelectorAll('meta[http-equiv="Content-Security-Policy" i]');
+    ok("one policy, right after the charset line", metas.length === 1 && /<head>\s*<meta charset="utf-8">\s*<meta http-equiv="Content-Security-Policy" /.test(html));
+    const policy = metas.length ? metas[0].getAttribute("content") : "";
+    const rules = {};
+    policy.split(";").map(d => d.trim().split(/\s+/)).forEach(([name, ...from]) => { rules[name] = from; });
+    eq("the policy's sources", Object.keys(rules).map(k => k + " " + rules[k].join(" ")).join("\n"), [
+      "default-src 'none'",
+      "script-src 'self' " + SB + " " + CHART,
+      "style-src 'self' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "connect-src 'self' " + PROJECT + " " + GEO_HOST,
+      "img-src 'self' " + PROJECT,
+      "frame-src https://*.windy.com",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'"].join("\n"));
+    ok("nothing unsafe, no data: or blob:, no open wildcard", !!policy && !/unsafe-|data:|blob:|http:|\s\*(\s|;|$)|\shttps:(\s|;|$)/.test(policy));
+
+    // Nothing in the page or its scripts needs more than the policy gives
+    const all = [...page.querySelectorAll("*")];
+    ok("no inline script, event handler, style or javascript: link", scripts.every(s => s.getAttribute("src") && !s.textContent.trim()) && !page.querySelector("style, [style]") &&
+      !all.some(e => [...e.attributes].some(a => /^on/i.test(a.name) || /^\s*javascript:/i.test(a.value))));
+    const allowed = (url, name) => (rules[name] || []).some(from => from === url || from === new URL(url).origin ||
+      (from.startsWith("https://*.") && /^https:/.test(url) && new URL(url).hostname.endsWith(from.slice(9))));
+    const abs = list => list.filter(u => /^(https?:)?\/\//.test(u || ""));
+    const attrs = (sel, name) => [...page.querySelectorAll(sel)].map(e => e.getAttribute(name));
+    const pictures = [...attrs("img", "src"), ...attrs("link[rel=icon]", "href"), ...attrs("[srcset]", "srcset").flatMap(v => v.split(",").map(x => x.trim().split(/\s+/)[0]))];
+    const links = attrs("link[rel=preconnect]", "href");
+    ok("every outside address index.html loads is allowed", abs(attrs("script", "src")).every(u => allowed(u, "script-src")) &&
+      abs(attrs("link[rel=stylesheet]", "href")).every(u => allowed(u, "style-src")) && abs(pictures).every(u => allowed(u, "img-src")) &&
+      links.every(u => allowed(u, "style-src") || allowed(u, "font-src")) && !page.querySelector("iframe, object, embed, base, form[action], video, audio, link[rel=manifest]"));
+    eq("index.html has no other kind of link tag", [...new Set(attrs("link", "rel"))].sort().join(), "icon,preconnect,stylesheet");
+    const files = scripts.filter(s => !outside.includes(s)).map(s => s.getAttribute("src").replace(/\?.*$/, ""));
+    const code = {};
+    for (const f of files) code[f] = await read(f);
+    const named = files.flatMap(f => [...code[f].matchAll(/(?:https?|wss?):\/\/[a-z0-9.-]+/gi)].map(m => m[0]));
+    const everywhere = Object.keys(rules);
+    eq("every outside host in the site's scripts is allowed", [...new Set(named)].filter(u => !everywhere.some(k => allowed(u, k))).join(), "");
+    const project = (config.match(/supabaseUrl:\s*"([^"]+)"/) || [])[1];
+    ok("requests and pictures allow config.js's project, and requests allow city search", allowed(project, "connect-src") && allowed(project, "img-src") &&
+      allowed((code["cities.js"].match(/GEO_URL = "([^"]+)"/) || [])[1], "connect-src"));
+    eq("the site's scripts have no eval, style markup or realtime channel", files.filter(f =>
+      /\beval\(|new Function|new Worker|WebSocket|\.channel\(|setAttribute\("(style|on)|createElement\("(style|script)|<[^>]+\sstyle=/.test(code[f])).join(), "");
+    ok("style.css loads only the site's own files", !/@import/.test(css) && [...css.matchAll(/url\(([^)]*)\)/g)].every(m => /^["']?assets\//.test(m[1])));
+
+    // The browser applies it in the suite's copy too
+    await loadPage(1280);
+    eq("the page itself breaks no rule", mock.errors.filter(e => e.startsWith("policy:")).join(" | "), "");
+    const before = mock.errors.length;
+    doc.body.appendChild(doc.createElement("script")).textContent = "window.wxInline = true;";
+    doc.body.appendChild(doc.createElement("img")).src = "https://pictures.invalid/a.png";
+    await wait(100);
+    eq("an added inline script and an outside picture are refused", String(win.wxInline) + " " + mock.errors.splice(before).sort().join(" | "),
+      "undefined policy: img-src https://pictures.invalid/a.png | policy: script-src-elem inline");
+  }
+
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
-    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity], ["Postcard (0030)", postcard], ["Android parity (0013)", androidParity], ["Build lane", buildLane]];
+    ["History regressions", historyRegressions], ["History", history], ["Notifications", notifications], ["Landing", landing], ["Cities and Settings redesign", redesign], ["History redesign", historyRedesign], ["City search autocomplete (0008)", typeahead], ["Satellite pictures (0009)", satellite], ["Live webcam (0010)", webcam], ["Load before migrations", beforeMigrations], ["Landing new features (0011)", landingNewFeatures], ["Landing screenshots (0014)", landingScreenshots], ["Chat assistant (0012)", chatAssistant], ["Air quality (0015)", airQuality], ["UV and pollen (0016)", uvPollen], ["Demo mode (0017)", demoMode], ["Compare cities (0018)", compareCities], ["Digest refresh (0019)", digestRefresh], ["Daylight hours (0020)", daylightHours], ["Source agreement (0021)", sourceAgreement], ["Sea temperature (0022)", seaTemperature], ["Wind and humidity", windHumidity], ["Good days", goodDays], ["Daily totals", dailyTotals], ["Rain and snow (0023)", rainSnow], ["Sunshine (0027)", sunshine], ["Week in a story (0026)", weekStory], ["Which city (0028)", whichCity], ["Postcard (0030)", postcard], ["Android parity (0013)", androidParity], ["Build lane", buildLane], ["Page policy", pagePolicy]];
 
   async function run() {
     const saved = {};
