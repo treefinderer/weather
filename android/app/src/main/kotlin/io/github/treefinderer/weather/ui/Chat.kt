@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import io.github.treefinderer.weather.calc.ChatText
+import io.github.treefinderer.weather.calc.oneLine
 import io.github.treefinderer.weather.data.Assistant
 import io.github.treefinderer.weather.data.ChatReply
 import io.github.treefinderer.weather.model.ChatTurn
@@ -95,9 +96,7 @@ class Chat(
     /** Nothing changes while waiting. The field isn't switched off then, which would put the keyboard away and back for each question. */
     fun type(value: TextFieldValue) {
         if (_ui.value.waiting) return
-        val text = ChatText.question(field.text, value.text)
-        // What doesn't fit leaves the cursor where it would be without it.
-        field = if (text == value.text) value else TextFieldValue(text, TextRange((value.selection.end - (value.text.length - text.length)).coerceIn(0, text.length)))
+        field = value.oneLine(field, ChatText.QUESTION_LENGTH)
     }
 
     fun send() {
@@ -171,4 +170,10 @@ class Chat(
         const val TURNS = 10
         val LONGEST_LOCK: Duration = Duration.ofHours(26)
     }
+}
+
+/** This, after [before], as [oneLine] leaves it. What doesn't fit leaves the cursor where it would be without it. */
+fun TextFieldValue.oneLine(before: TextFieldValue, length: Int): TextFieldValue {
+    val kept = oneLine(before.text, text, length)
+    return if (kept == text) this else TextFieldValue(kept, TextRange((selection.end - (text.length - kept.length)).coerceIn(0, kept.length)))
 }

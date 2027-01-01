@@ -7,6 +7,7 @@ plugins {
 val parityFixture = rootDir.resolve("../tests/fixtures/android-parity.json")
 val websiteConfig = rootDir.resolve("../config.js")
 val websitePage = rootDir.resolve("../index.html")
+val websiteStyle = rootDir.resolve("../style.css")
 val websiteWebcam = rootDir.resolve("../assets/feature-webcam.svg")
 
 /** Packs the website's Welcome pictures, so the repo has them once. */
@@ -70,10 +71,11 @@ android {
     }
 
     testOptions.unitTests.all { test ->
-        test.inputs.files(parityFixture, websiteConfig, websitePage, websiteWebcam)
+        test.inputs.files(parityFixture, websiteConfig, websitePage, websiteStyle, websiteWebcam)
         test.systemProperty("parityFixture", parityFixture.path)
         test.systemProperty("websiteConfig", websiteConfig.path)
         test.systemProperty("websitePage", websitePage.path)
+        test.systemProperty("websiteStyle", websiteStyle.path)
         test.systemProperty("websiteWebcam", websiteWebcam.path)
     }
 }

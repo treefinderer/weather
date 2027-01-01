@@ -1,6 +1,7 @@
 package io.github.treefinderer.weather.data
 
 import android.content.Context
+import android.graphics.Bitmap
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
@@ -8,9 +9,14 @@ import coil3.network.CacheStrategy
 import coil3.network.NetworkRequest
 import coil3.network.NetworkResponse
 import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.Options
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
 import coil3.serviceLoaderEnabled
+import coil3.size.Size
+import coil3.toBitmap
 import io.github.treefinderer.weather.model.Picture
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
@@ -73,6 +79,15 @@ private object OnlyPictures : CacheStrategy by CacheStrategy.DEFAULT {
         options: Options,
     ): CacheStrategy.WriteResult =
         if (networkResponse.code == 200) CacheStrategy.WriteResult(networkResponse) else CacheStrategy.WriteResult.DISABLED
+}
+
+/**
+ * The [picture] as it was saved, for drawing it on something. From the phone when it is there, whatever became of its address.
+ * Not kept in memory, where the screens have their own smaller one. Null when it can't be had.
+ */
+suspend fun ImageLoader.fullSize(context: Context, picture: Picture): Bitmap? {
+    val request = picture.request(context).newBuilder().size(Size.ORIGINAL).allowHardware(false).memoryCachePolicy(CachePolicy.DISABLED).build()
+    return (execute(request) as? SuccessResult)?.image?.toBitmap()
 }
 
 /** Kept by the file's name: its address is another one every hour. */

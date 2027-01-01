@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
@@ -50,6 +51,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.treefinderer.weather.calc.Difference
 import io.github.treefinderer.weather.calc.Format
 import io.github.treefinderer.weather.calc.HistoryContent
@@ -61,14 +64,16 @@ import io.github.treefinderer.weather.calc.Tile
 import io.github.treefinderer.weather.model.Period
 import io.github.treefinderer.weather.model.Slot
 import io.github.treefinderer.weather.model.SourceChoice
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.ZoneId
 
 private const val LOAD_FAILED = "Couldn't load the history. Check your connection and try again."
 
 @Composable
-fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, demo: DemoControls?, onOtherCity: (Long, LocalDate) -> Unit) {
+fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, demo: DemoControls?, onPostcard: () -> Unit, backFromPostcard: () -> Boolean, onOtherCity: (Long, LocalDate) -> Unit) {
     val scroll = rememberScrollState()
     val gap = with(LocalDensity.current) { 8.dp.toPx() }
     val view = LocalView.current
@@ -76,12 +81,31 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
     val places = rememberSaveable(scroll, gap, view, saver = saver) { Places(scroll, gap, view, emptyList()) }
     LaunchedEffect(places) { places.keep() }
     val scope = rememberCoroutineScope()
+    val userActs = LocalUserActs.current
     // Back from another city's table, the button that opened it has focus again.
     var openedDay by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         val date = openedDay?.let(LocalDate::parse) ?: return@LaunchedEffect
         openedDay = null
-        places.focusOn(Place.dayButton(SectionId.GAME, date))
+        userActs.endThat { places.focusOn(Place.dayButton(SectionId.GAME, date)) }
+    }
+    // Back from the postcard, its button has. After a restart the button comes with the pictures.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val postcardReady by rememberUpdatedState(ui.postcardReady)
+    LaunchedEffect(Unit) {
+        if (!backFromPostcard()) return@LaunchedEffect
+        // Unless the user has done anything by then.
+        userActs.endThat {
+            val reader = launch {
+                // Until then the postcard's screen is still leaving, and the reader with it.
+                lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                places.readerActs()
+            }
+            withTimeoutOrNull(10_000) { snapshotFlow { postcardReady }.first { it } }
+            val stayed = reader.isActive
+            reader.cancel()
+            if (stayed) places.focusOn(Place.PostcardButton)
+        }
     }
     LaunchedEffect(ui.goToMarked) {
         if (!ui.goToMarked) return@LaunchedEffect
@@ -173,7 +197,7 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
                         onOtherCity(city, date)
                     },
                 )
-                Sections(content, ui, actions, fit, places, days, wayBack.takeIf { inRow && back?.section == null })
+                Sections(content, ui, actions, fit, places, days, wayBack.takeIf { inRow && back?.section == null }, onPostcard)
                 Spacer(Modifier.height(20.dp))
                 val onPicture = { date: LocalDate ->
                     actions.showPicture(date, places.above(Place.PictureButton(date)))

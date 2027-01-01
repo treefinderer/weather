@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
@@ -195,12 +197,14 @@ fun OutlinedAction(
     pinned: Boolean = false,
     /** On a coloured fill, where its text needs one of its own. */
     filled: Boolean = false,
+    /** Can't be pressed either, but looks as usual and keeps the focus. */
+    busy: Boolean = false,
     spoken: String = text,
     icon: (@Composable () -> Unit)? = null,
 ) {
     val primary = MaterialTheme.colorScheme.primary
     OutlinedButton(
-        onClick = onClick,
+        onClick = { if (!busy) onClick() },
         enabled = enabled,
         border = BorderStroke(1.dp, primary),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -208,7 +212,7 @@ fun OutlinedAction(
         ),
         elevation = if (pinned) ButtonDefaults.buttonElevation(3.dp, 3.dp, 3.dp, 3.dp) else null,
         contentPadding = ButtonPadding,
-        modifier = modifier.alpha(if (enabled) 1f else DISABLED).focusRing(CircleShape).heightIn(min = 48.dp),
+        modifier = modifier.semantics { if (busy) disabled() }.alpha(if (enabled) 1f else DISABLED).focusRing(CircleShape).heightIn(min = 48.dp),
     ) {
         if (icon != null) {
             icon()
@@ -302,6 +306,16 @@ fun TopBar(actions: BarActions) {
     }
 }
 
+/** How much room [TopBar] takes under the system's bar. */
+internal val TopBarHeight = 67.dp
+
+/** The [TopBar] of a screen of this [height], in pixels. On a turned phone the keyboard leaves room for the bar or for what is typed. */
+@Composable
+fun YieldingTopBar(actions: BarActions, height: Int) {
+    val room = with(LocalDensity.current) { (height - WindowInsets.ime.getBottom(this)).toDp() }
+    if (height == 0 || room >= 200.dp) TopBar(actions) else Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
+}
+
 /** The logo and the name, or the logo alone where the name doesn't fit on one line. */
 @Composable
 private fun Wordmark(modifier: Modifier) = BoxWithConstraints(modifier) {
@@ -374,11 +388,14 @@ fun Page(
     scroll: ScrollState,
     modifier: Modifier = Modifier,
     maxWidth: Dp = 640.dp,
+    /** The bar gives its room to a field where the keyboard leaves too little. */
+    yields: Boolean = false,
     pinned: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.(Fit) -> Unit,
 ) {
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        TopBar(bar)
+    var height by remember { mutableIntStateOf(0) }
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onSizeChanged { height = it.height }) {
+        if (yields) YieldingTopBar(bar, height) else TopBar(bar)
         Box(Modifier.weight(1f)) {
             // Includes the keyboard, so a focused field scrolls clear of it.
             val inside = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
@@ -410,8 +427,7 @@ fun Page(
 
 /** The screen's title. Focus goes to it when the screen first opens, but not when it comes back, to keep the scroll position. */
 @Composable
-fun ScreenTitle(text: String, modifier: Modifier = Modifier) {
-    val focus = remember { FocusRequester() }
+fun ScreenTitle(text: String, modifier: Modifier = Modifier, focus: FocusRequester = remember { FocusRequester() }) {
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!opened) focus.requestFocus()

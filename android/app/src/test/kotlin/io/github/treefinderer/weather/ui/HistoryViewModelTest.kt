@@ -3,6 +3,7 @@ package io.github.treefinderer.weather.ui
 import androidx.lifecycle.SavedStateHandle
 import io.github.treefinderer.weather.FakeBackend
 import io.github.treefinderer.weather.FakeMemory
+import io.github.treefinderer.weather.FakePostcardFiles
 import io.github.treefinderer.weather.FakeSections
 import io.github.treefinderer.weather.Samples
 import io.github.treefinderer.weather.calc.Activity
@@ -68,7 +69,7 @@ class HistoryViewModelTest {
 
     private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher, testBody = body)
 
-    private fun TestScope.app() = AppViewModel(backend, SavedStateHandle(), sections, memory) { now }.also { advanceUntilIdle() }
+    private fun TestScope.app() = AppViewModel(backend, SavedStateHandle(), sections, memory, FakePostcardFiles()) { now }.also { advanceUntilIdle() }
 
     private fun TestScope.history(app: AppViewModel = app(), saved: SavedStateHandle = SavedStateHandle()) =
         HistoryViewModel(app, Samples.oslo.id, saved).also { advanceUntilIdle() }
@@ -187,7 +188,7 @@ class HistoryViewModelTest {
     fun `after a restart it waits for the list and restores the period, source and page`() = test {
         val saved = SavedStateHandle(mapOf("period" to "QUARTER", "source" to "OPEN_METEO", "page" to 2))
         backend.account.onCities = { delay(1_000); Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
-        val app = AppViewModel(backend, SavedStateHandle(), sections, memory) { now }
+        val app = AppViewModel(backend, SavedStateHandle(), sections, memory, FakePostcardFiles()) { now }
         testScheduler.advanceTimeBy(100)
         val history = history(app, saved)
         val ui = history.ui.value
@@ -402,6 +403,45 @@ class HistoryViewModelTest {
         app.signOut()
         advanceUntilIdle()
         assertNull(history.ui.value.viewer)
+    }
+
+    // --- Postcard (spec 0031) ---
+
+    @Test
+    fun `a postcard is the viewer's step, waits for the pictures, and stays as it was made`() = test {
+        backend.account.onWeather = { request ->
+            flow {
+                emit(Samples.weather(request.from, request.to).copy(pictures = Part.Loading))
+                delay(1_000)
+                emit(Samples.weather(request.from, request.to))
+            }
+        }
+        val app = app()
+        val history = HistoryViewModel(app, Samples.oslo.id, SavedStateHandle())
+        testScheduler.advanceTimeBy(500)
+        assertFalse(history.ui.value.postcardReady)
+        assertNull(history.postcard())
+        advanceUntilIdle()
+        assertTrue(history.ui.value.postcardReady)
+        val made = history.postcard()!!
+        val before = made.words("", drawn = true).all
+        val step = history.ui.value.viewer!!.step
+        assertEquals("postcard-oslo-${step.date}.png", made.fileName)
+        history.selectStep(history.ui.value.viewer!!.older!!, StepFrom.VIEWER)
+        history.setSource(SourceChoice.MET_NORWAY)
+        app.setUnit(TemperatureUnit.F)
+        advanceUntilIdle()
+        assertEquals(before, made.words("", drawn = true).all)
+        assertFalse(before == history.postcard()!!.words("", drawn = true).all)
+
+        backend.account.onWeather = { flowOf(Samples.weather(it.from, it.to).copy(pictures = Part.Failed)) }
+        history.refresh()
+        advanceUntilIdle()
+        assertTrue("without a picture there is still a postcard", history.ui.value.postcardReady)
+        app.signOut()
+        advanceUntilIdle()
+        assertFalse(history.ui.value.postcardReady)
+        assertNull(history.postcard())
     }
 
     // --- Optional parts (spec 0029) ---
@@ -781,7 +821,7 @@ class HistoryViewModelTest {
         val kept = SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) })
         backend.account.onCities = { delay(1_000); Loaded.Success(CityList(TemperatureUnit.C, Samples.cities)) }
         requests.clear()
-        val app = AppViewModel(backend, SavedStateHandle(), sections, memory) { now }
+        val app = AppViewModel(backend, SavedStateHandle(), sections, memory, FakePostcardFiles()) { now }
         testScheduler.advanceTimeBy(100)
         val ui = history(app, kept).ui.value
         assertEquals(DateRange(today.minusDays(70), today), ui.custom)

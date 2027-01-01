@@ -7,6 +7,7 @@ import io.github.treefinderer.weather.calc.CityText
 import io.github.treefinderer.weather.calc.EmailForm
 import io.github.treefinderer.weather.calc.EmailText
 import io.github.treefinderer.weather.calc.ChatText
+import io.github.treefinderer.weather.calc.oneLine
 import io.github.treefinderer.weather.calc.toSettings
 import io.github.treefinderer.weather.model.AlertRange
 import io.github.treefinderer.weather.model.AlertRule
@@ -447,15 +448,16 @@ class EmailAndChatTest {
     @Test
     fun `the time of the next questions, and what the field takes`() {
         assertEquals("You've used today's 5 questions. You can ask again at 13:00.", ChatText.limit(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.ofHours(13), Locale.UK))
-        assertEquals("a b", ChatText.question("", "a\r\nb"))
-        assertEquals(500, ChatText.question("", "x".repeat(600)).length)
-        assertEquals("x".repeat(499), ChatText.question("", "x".repeat(499) + "😀"))
+        fun question(before: String, text: String) = oneLine(before, text, ChatText.QUESTION_LENGTH)
+        assertEquals("a b", question("", "a\r\nb"))
+        assertEquals(500, question("", "x".repeat(600)).length)
+        assertEquals("x".repeat(499), question("", "x".repeat(499) + "😀"))
         // Full: typing in the middle is refused, and a paste over a selection gets the room that this makes.
         val full = "a".repeat(250) + "b".repeat(250)
-        assertEquals(full, ChatText.question(full, "a".repeat(250) + "X" + "b".repeat(250)))
-        assertEquals("a".repeat(250) + "XY" + "b".repeat(248), ChatText.question(full, "a".repeat(250) + "XYZ" + "b".repeat(248)))
+        assertEquals(full, question(full, "a".repeat(250) + "X" + "b".repeat(250)))
+        assertEquals("a".repeat(250) + "XY" + "b".repeat(248), question(full, "a".repeat(250) + "XYZ" + "b".repeat(248)))
         val smile = "x".repeat(498) + "😀"
-        assertEquals(smile, ChatText.question(smile, "x".repeat(498) + "😁😀"))
+        assertEquals(smile, question(smile, "x".repeat(498) + "😁😀"))
     }
 }
 

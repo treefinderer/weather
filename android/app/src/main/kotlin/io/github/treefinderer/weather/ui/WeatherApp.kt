@@ -1,6 +1,8 @@
 package io.github.treefinderer.weather.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.Image
@@ -33,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -56,6 +59,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.github.treefinderer.weather.R
+import io.github.treefinderer.weather.data.fullSize
 import io.github.treefinderer.weather.model.TemperatureUnit
 
 private const val WELCOME = "welcome"
@@ -72,6 +76,7 @@ private const val EMAIL_SETTINGS = "email"
 private const val TIMEZONE = "timezone"
 private const val NEW_ALERT = "alert"
 private const val CHAT = "chat"
+private const val POSTCARD = "postcard"
 
 /** The screens that show how a task stands in its own place. On any other it is a notice. */
 private val TaskId.screens: List<String>
@@ -93,14 +98,16 @@ private fun Map<TaskId, Task>.messageOn(screen: String, id: TaskId): Message? = 
 private fun Map<TaskId, Task>.on(screen: String, id: TaskId): Task? = this[id]?.copy(message = messageOn(screen, id))
 
 @Composable
-fun WeatherApp(app: AppViewModel) = WeatherTheme {
+fun WeatherApp(app: AppViewModel, artist: PostcardArtist) = WeatherTheme {
+    // Here and not on the postcard's screen: the file can come back when that is gone, and is then deleted.
+    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { app.postcards.documentChosen(it?.toString()) }
     val session by app.session.collectAsStateWithLifecycle()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
         when (val current = session) {
             Session.Starting -> StartingScreen()
             Session.SignedOut -> SignedOut(app)
             // A new session is a new key, so its screens and back stack start afresh.
-            is Session.Open -> key(current.id) { SignedIn(app, current.demo) }
+            is Session.Open -> key(current.id) { SignedIn(app, current.demo, artist) { name -> runCatching { chooser.launch(name) }.isSuccess } }
         }
     }
 }
@@ -172,7 +179,7 @@ private fun SignedOut(app: AppViewModel) {
 }
 
 @Composable
-private fun SignedIn(app: AppViewModel, demo: Boolean) {
+private fun SignedIn(app: AppViewModel, demo: Boolean, artist: PostcardArtist, chooseDocument: (String) -> Boolean) {
     val nav = rememberNavController()
     val open = browser()
     val cities by app.cities.collectAsStateWithLifecycle()
@@ -214,12 +221,25 @@ private fun SignedIn(app: AppViewModel, demo: Boolean) {
                 history.shown()
                 onStopOrDispose {}
             }
-            HistoryScreen(ui, history, bar(ui.refreshing, history::refresh, nav::back), controls) { cityId, date ->
+            // Only once, even when it is tapped twice.
+            fun openPostcard() {
+                app.postcards.made(history.postcard()?.takeIf { nav.currentBackStackEntry == entry } ?: return)
+                // In here it outlives Android closing the app. What the screen itself remembers doesn't, once it is covered.
+                entry.savedStateHandle[POSTCARD] = true
+                nav.open(POSTCARD)
+            }
+            fun backFromPostcard() = entry.savedStateHandle.remove<Boolean>(POSTCARD) == true
+            HistoryScreen(ui, history, bar(ui.refreshing, history::refresh, nav::back), controls, ::openPostcard, ::backFromPostcard) { cityId, date ->
                 val values = listOf(ui.period.name, ui.source.name, ui.custom?.from, ui.custom?.to, date)
                 val route = "$HISTORY/$cityId?" + opening.zip(values).mapNotNull { (name, value) -> value?.let { "$name=$it" } }.joinToString("&")
                 // On top of this one, which keeps its round. Only once, even when it is tapped twice.
                 if (nav.currentBackStackEntry == entry) nav.navigate(route)
             }
+        }
+        composable(POSTCARD) {
+            val context = LocalContext.current.applicationContext
+            val postcard = viewModel { PostcardViewModel(app, app.postcards.take(), artist) { pictures.fullSize(context, it) } }
+            PostcardScreen(postcard, { postcard.save(chooseDocument) }) { nav.backFrom(POSTCARD) }
         }
         composable(ABOUT) { AboutScreen(nav::back, open) }
     } }

@@ -131,7 +131,7 @@ fun NoPicture(text: String) = Column(Modifier.padding(16.dp), Arrangement.spaced
 
 /** History's pictures, one step at a time. It [speaks] the step's name when it was chosen here. */
 @Composable
-fun PictureViewer(viewer: Viewer, city: City?, stacked: Boolean, speaks: Boolean, wayBack: (@Composable () -> Unit)?, onStep: (Moment) -> Unit) = Column(
+fun PictureViewer(viewer: Viewer, city: City?, stacked: Boolean, speaks: Boolean, wayBack: (@Composable () -> Unit)?, postcard: @Composable (Modifier) -> Unit, onStep: (Moment) -> Unit) = Column(
     Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 16.dp), Arrangement.spacedBy(12.dp),
 ) {
     if (wayBack != null) wayBack()
@@ -150,6 +150,7 @@ fun PictureViewer(viewer: Viewer, city: City?, stacked: Boolean, speaks: Boolean
         if (!stacked) label(Modifier.weight(1f).padding(horizontal = 8.dp))
         StepButton("Newer", viewer.newer, viewer.older, newer, older, onStep)
     }
+    postcard(Modifier.widthIn(max = 400.dp).fillMaxWidth().align(Alignment.CenterHorizontally))
 }
 
 /** Goes to [step]. At the end it is switched off, and hands its focus to the [other] button, which leads the other way. */

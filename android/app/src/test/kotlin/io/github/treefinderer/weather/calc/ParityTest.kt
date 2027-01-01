@@ -698,4 +698,44 @@ class ParityTest {
             listOf(shown.air!!.aqi, shown.air.pm25.removeSuffix(" µg/m³"))
 
     private fun numbers(line: JsonElement?) = (line as JsonArray).map { if (it is JsonNull) null else it.jsonPrimitive.double }
+
+    // --- The postcard (spec 0031) ---
+
+    @Test
+    fun postcards() {
+        val part = fixture.getValue("postcard").jsonObject
+        val rows = part["cities"].objects()
+        val cities = rows.map { it.toCity()!! }
+        val cards = part["cards"].objects()
+        cards.forEach { expected ->
+            val row = rows.single { it.text("id") == expected.text("city") }
+            val city = row.toCity()!!
+            val range = Period.WEEK.endingOn(todayIn(city.timezone, now))
+            val unsigned = row.texts("unsigned")
+            val pictures = row["pictures"].objects().map { it.toPicture()!! }.filter { it.date in range.from..range.to }
+                .map { it.copy(address = if (it.path in unsigned) null else "https://example.invalid/${it.path}") }
+            val loaded = HistoryRows(row["readings"].toReadings().filter { it.date in range.from..range.to }, Weather(pictures = Part.Ready(Pictures(pictures))))
+            val step = Moment(LocalDate.parse(expected.string("date")), Slot.entries.single { it.key == expected.string("slot") })
+            val card = postcard(loaded, expected.source(), unitOf(expected), step, city, shortName(city, cities))
+            assertEquals("$expected", expected.string("picture"), card.picture?.path.orEmpty())
+            val signed = card.picture?.address != null
+            assertEquals("$expected", expected.string("signed").toBoolean(), signed)
+            assertEquals(expected.texts("lines"), card.words(expected.string("line"), drawn = signed).all)
+            assertEquals(expected.string("file"), card.fileName)
+            assertEquals(expected.string("title"), card.title)
+        }
+        assertEquals("three sources in both units", 6, cards.map { it.string("source") to it.string("unit") }.toSet().size)
+        assertTrue(cards.size >= 30)
+    }
+
+    @Test
+    fun `the postcard has the website's colours`() {
+        val style = File(System.getProperty("websiteStyle")!!).readText()
+        fun tokens(name: String) = Regex("--postcard-$name:\\s*#([0-9a-f]{6})").findAll(style).map { 0xFF000000 or it.groupValues[1].toLong(16) }.toList()
+        // Light, and then both of the website's dark blocks.
+        val (light, dark) = PostcardColors.entries
+        assertEquals(listOf(light.paper, dark.paper, dark.paper), tokens("paper"))
+        assertEquals(listOf(light.ink, dark.ink, dark.ink), tokens("ink"))
+        assertEquals(listOf(light.muted, dark.muted, dark.muted), tokens("muted"))
+    }
 }

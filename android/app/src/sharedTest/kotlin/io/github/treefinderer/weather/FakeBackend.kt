@@ -12,7 +12,9 @@ import io.github.treefinderer.weather.data.Change
 import io.github.treefinderer.weather.data.ChatReply
 import io.github.treefinderer.weather.data.Loaded
 import io.github.treefinderer.weather.data.PictureStore
+import io.github.treefinderer.weather.data.PictureWriter
 import io.github.treefinderer.weather.data.PlaceSearch
+import io.github.treefinderer.weather.data.PostcardFiles
 import io.github.treefinderer.weather.data.SignInResult
 import io.github.treefinderer.weather.data.SignUpResult
 import io.github.treefinderer.weather.data.WeatherRepository
@@ -307,3 +309,27 @@ class FakeSections(var open: Set<SectionId> = OpenSections.FIRST) : OpenSections
 
 /** What the Explore cards remember, in memory. */
 class FakeMemory(override var activity: Activity = Activity.RUN, override var score: GameScore? = null) : ExploreMemory
+
+/** Remembers what was asked of the postcards' files, and writes nothing. */
+class FakePostcardFiles : PostcardFiles {
+    var onSave: suspend (PictureWriter) -> Boolean = { true }
+    var onShare: suspend (PictureWriter) -> String? = { "content://postcards/1" }
+    val saved = mutableListOf<String>()
+    val discarded = mutableListOf<String>()
+    var clears = 0
+
+    override suspend fun save(document: String, write: PictureWriter): Boolean {
+        saved += document
+        return onSave(write)
+    }
+
+    override suspend fun discard(document: String) {
+        discarded += document
+    }
+
+    override suspend fun share(name: String, write: PictureWriter) = onShare(write)
+
+    override fun clear() {
+        clears++
+    }
+}

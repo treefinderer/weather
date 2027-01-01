@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -245,22 +247,7 @@ internal fun Field(
     transformation: VisualTransformation = VisualTransformation.None,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
-) {
-    val colors = MaterialTheme.colorScheme
-    val inView = remember { BringIntoViewRequester() }
-    var focused by remember { mutableStateOf(false) }
-    // The keyboard can open over a field that already has the focus.
-    val covered = WindowInsets.ime.getBottom(LocalDensity.current)
-    var size by remember { mutableStateOf(Size.Zero) }
-    val line = with(LocalDensity.current) { 44.dp.toPx() }
-    LaunchedEffect(focused, covered) {
-        if (!focused || covered == 0) return@LaunchedEffect
-        // A short page can scroll only once it has made room for the keyboard.
-        repeat(2) { withFrameNanos {} }
-        inView.bringIntoView()
-        // On a turned phone not all of it can fit. Then its text matters more than its label.
-        inView.bringIntoView(Rect(0f, size.height - line, size.width, size.height))
-    }
+) = FieldFrame { inView, colors ->
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -275,13 +262,55 @@ internal fun Field(
         keyboardOptions = keyboard,
         keyboardActions = actions,
         shape = MaterialTheme.shapes.small,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface, errorContainerColor = colors.surface,
-        ),
-        modifier = modifier.fillMaxWidth().bringIntoViewRequester(inView).onSizeChanged { size = it.toSize() }.onFocusChanged { focused = it.isFocused }.semantics {
+        colors = colors,
+        modifier = modifier.fillMaxWidth().then(inView).semantics {
             if (type != null) contentType = type
             // Instead of "Invalid input". The text under a field can be out of sight.
             if (isError && hint != null) error(hint)
         },
+    )
+}
+
+/** A [Field] that knows its cursor. With the keyboard open, [above] shows too where there is room for it. */
+@Composable
+internal fun Field(
+    label: String,
+    value: TextFieldValue,
+    onChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    keyboard: KeyboardOptions,
+    actions: KeyboardActions,
+    above: BringIntoViewRequester,
+) = FieldFrame(above) { inView, colors ->
+    OutlinedTextField(
+        value, onChange, modifier.fillMaxWidth().then(inView), label = { Text(label) }, singleLine = true,
+        keyboardOptions = keyboard, keyboardActions = actions, shape = MaterialTheme.shapes.small, colors = colors,
+    )
+}
+
+/** Keeps a text field clear of the keyboard, by the modifier it gives to [field]. */
+@Composable
+private fun FieldFrame(above: BringIntoViewRequester? = null, field: @Composable (Modifier, TextFieldColors) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val inView = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    // The keyboard can open over a field that already has the focus.
+    val covered = WindowInsets.ime.getBottom(LocalDensity.current)
+    var size by remember { mutableStateOf(Size.Zero) }
+    val line = with(LocalDensity.current) { 44.dp.toPx() }
+    LaunchedEffect(focused, covered) {
+        if (!focused || covered == 0) return@LaunchedEffect
+        // A short page can scroll only once it has made room for the keyboard.
+        repeat(2) { withFrameNanos {} }
+        above?.bringIntoView()
+        inView.bringIntoView()
+        // On a turned phone not all of it can fit. Then its text matters more than its label.
+        inView.bringIntoView(Rect(0f, size.height - line, size.width, size.height))
+    }
+    field(
+        Modifier.bringIntoViewRequester(inView).onSizeChanged { size = it.toSize() }.onFocusChanged { focused = it.isFocused },
+        OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface, errorContainerColor = colors.surface,
+        ),
     )
 }

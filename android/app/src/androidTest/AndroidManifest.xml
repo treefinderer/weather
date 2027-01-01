@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stands in for other apps on the phone, in a process and with a user of its own. Only in the tests' own APK. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="io.github.treefinderer.weather.OtherAppFiles"
+            android:authorities="io.github.treefinderer.weather.test.files"
+            android:exported="true" />
+        <activity
+            android:name="io.github.treefinderer.weather.OtherApp"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/png" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
