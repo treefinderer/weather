@@ -673,6 +673,29 @@ class PostcardAppTest {
         activity.onReadersView { assertTrue(accessibilityNodeProvider.createAccessibilityNodeInfo(id)!!.isAccessibilityFocused) }
     }
 
+    /** As TalkBack does: it goes with the leaving screen, and once that is gone it starts at the top of this one. */
+    @Test
+    fun backMovesAScreenReaderToTheButton() = withTouchExploration(compose) {
+        makePostcard()
+        compose.mainClock.autoAdvance = false
+        back().performClick()
+        fun isThere(node: SemanticsNodeInteraction): Boolean {
+            val id = runCatching { node.fetchSemanticsNode().id }.getOrNull() ?: return false
+            var there = false
+            activity.onReadersView { there = accessibilityNodeProvider.createAccessibilityNodeInfo(id) != null }
+            return there
+        }
+        var frames = 0
+        while (!isThere(button(PostcardText.MAKE)) && frames++ < 200) compose.mainClock.advanceTimeByFrame()
+        assertTrue("the postcard's screen has covered it for $frames frames", frames in 20..199)
+        repeat(6) { compose.mainClock.advanceTimeByFrame() }
+        readerGoesTo(back())
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val id = button(PostcardText.MAKE).fetchSemanticsNode().id
+        activity.onReadersView { assertTrue(accessibilityNodeProvider.createAccessibilityNodeInfo(id)!!.isAccessibilityFocused) }
+    }
+
     @Test
     fun aPressWithAScreenReaderMeanwhileKeepsTheFocusAway() = withTouchExploration(compose) {
         assertStaysAfter { activity.onReadersView { readerSends(AccessibilityEvent.TYPE_VIEW_CLICKED) } }

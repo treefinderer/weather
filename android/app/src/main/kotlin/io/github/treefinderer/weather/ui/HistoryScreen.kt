@@ -51,6 +51,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.treefinderer.weather.calc.Difference
 import io.github.treefinderer.weather.calc.Format
 import io.github.treefinderer.weather.calc.HistoryContent
@@ -79,24 +81,31 @@ fun HistoryScreen(ui: HistoryUi, actions: HistoryViewModel, bar: BarActions, dem
     val places = rememberSaveable(scroll, gap, view, saver = saver) { Places(scroll, gap, view, emptyList()) }
     LaunchedEffect(places) { places.keep() }
     val scope = rememberCoroutineScope()
+    val userActs = LocalUserActs.current
     // Back from another city's table, the button that opened it has focus again.
     var openedDay by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         val date = openedDay?.let(LocalDate::parse) ?: return@LaunchedEffect
         openedDay = null
-        places.focusOn(Place.dayButton(SectionId.GAME, date))
+        userActs.endThat { places.focusOn(Place.dayButton(SectionId.GAME, date)) }
     }
     // Back from the postcard, its button has. After a restart the button comes with the pictures.
-    val userActs = LocalUserActs.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val postcardReady by rememberUpdatedState(ui.postcardReady)
     LaunchedEffect(Unit) {
         if (!backFromPostcard()) return@LaunchedEffect
         // Unless the user has done anything by then.
-        val watching = listOf(launch { userActs.first() }, launch { places.readerActs() })
-        withTimeoutOrNull(10_000) { snapshotFlow { postcardReady }.first { it } }
-        val stayed = watching.all { it.isActive }
-        watching.forEach { it.cancel() }
-        if (stayed) places.focusOn(Place.PostcardButton)
+        userActs.endThat {
+            val reader = launch {
+                // Until then the postcard's screen is still leaving, and the reader with it.
+                lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                places.readerActs()
+            }
+            withTimeoutOrNull(10_000) { snapshotFlow { postcardReady }.first { it } }
+            val stayed = reader.isActive
+            reader.cancel()
+            if (stayed) places.focusOn(Place.PostcardButton)
+        }
     }
     LaunchedEffect(ui.goToMarked) {
         if (!ui.goToMarked) return@LaunchedEffect

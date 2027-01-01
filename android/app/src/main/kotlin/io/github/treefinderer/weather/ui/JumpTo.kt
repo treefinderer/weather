@@ -60,15 +60,29 @@ import io.github.treefinderer.weather.calc.NONE
 import io.github.treefinderer.weather.calc.Section
 import io.github.treefinderer.weather.calc.SectionId
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
 /** Every key and touch of the user, wherever it goes. */
-val LocalUserActs = staticCompositionLocalOf<Flow<Unit>> { emptyFlow() }
+val LocalUserActs = staticCompositionLocalOf<Flow<Unit>> { MutableSharedFlow() }
+
+/** Runs [body], but no further than to the user's next key or touch. */
+suspend fun Flow<Unit>.endThat(body: suspend CoroutineScope.() -> Unit) = coroutineScope {
+    val going = launch(block = body)
+    val watching = launch {
+        first()
+        going.cancel()
+    }
+    going.join()
+    watching.cancel()
+}
 
 /** Somewhere in History that can be gone to. */
 sealed interface Place {
@@ -218,13 +232,20 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
      */
     private suspend fun moveReaderTo(place: Place) {
         val node = nodes().find { it.config.getOrNull(PlaceKey) == place } ?: return
+        fun there() = view.accessibilityNodeProvider?.createAccessibilityNodeInfo(node.id)
         fun move() = view.accessibilityNodeProvider?.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        if (!view.context.hasScreenReader) {
+            move()
+            return
+        }
+        // Nothing on this screen is there for the reader while the one that was on top of it still fades out.
+        val latest = withFrameNanos { it } + UNCOVERED
+        while (there() == null && withFrameNanos { it } < latest) { }
         move()
-        if (!view.context.hasScreenReader) return
         // It can still be answering the scroll, by going to the first thing on the screen.
         val end = withFrameNanos { it } + ANSWERED
         while (withFrameNanos { it } < end) {
-            if (view.accessibilityNodeProvider?.createAccessibilityNodeInfo(node.id)?.isAccessibilityFocused == false) move()
+            if (there()?.isAccessibilityFocused == false) move()
         }
     }
 
@@ -263,6 +284,9 @@ class Places(private val scroll: ScrollState, private val gap: Float, private va
 
 /** How long a screen reader's answer to a scroll can take, in nanoseconds. Android hears of a scroll up to 100ms late. */
 private const val ANSWERED = 300_000_000L
+
+/** How long to wait at most for the screen that was on top to be gone, in nanoseconds. Its fade takes 700ms. */
+private const val UNCOVERED = 2_000_000_000L
 
 private val Context.accessibility get() = getSystemService(AccessibilityManager::class.java)
 
