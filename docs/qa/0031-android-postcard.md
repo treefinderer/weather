@@ -1,6 +1,6 @@
 # QA 0031: Android app, postcard from a past day
 
-**Result: PASS (round 2).** The TalkBack defect from round 1 is fixed. Criterion 12 (the owner's phone) is pending.
+**Result: PASS (round 2).** The TalkBack defect from round 1 is fixed. Criterion 12 (the owner's phone) was confirmed on 2027-01-01.
 
 - Date: 2026-12-31. Commit tested: `c5a51a8`. Round 1 (`07541db`, app code `bd88872`) failed.
 - Devices: emulators, Android 17, 12 and 8.0 (round 2: 17 and 8.0). Demo mode and fakes only; no account, no write to the live project.
@@ -59,7 +59,7 @@ No blocking finding. The wait ends after 2 s at most. With no screen reader ther
 | 9 Clean-up | Pass | Tests (sign-out included). By hand on 17: kept after the sheet and Home; gone after Exit demo and a fresh open. |
 | 10 Interruptions | Pass | Tests, including (new) a file chosen after Android closed the app. By hand on 17, demo: the process was killed under the file screen; after SAVE the app opened on Welcome (the demo is not restored) and no file was left. |
 | 11 Access | Pass | Made, saved and shared on 17, 12 and 8.0. 320dp at 200% (upright, turned, keyboard open): nothing cut off. TalkBack on 17: reading order, and focus after Back, the file screen and the share sheet. Keyboard: UI test. |
-| 12 Owner's phone check | Pending | |
+| 12 Owner's phone check | Confirmed 2027-01-01 | The owner installed the APK on their phone and answered "It works, merge it". They did not report on the items one by one. |
 
 The demo's other screens (cities, History, pictures, Live view, story, game) still work on Android 17.
 

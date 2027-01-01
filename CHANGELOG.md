@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-01
+
+- Android app: postcards. "Make a postcard" under the satellite picture in History turns that day into the same card as on the website, with an optional line of your own that is never stored or sent. Save it with Android's file screen or share it to another app. The website is unchanged. ([spec 0031](docs/specs/0031-android-postcard.md))
+
 ## 2026-12-31
 
 - Android app, stage 6, the last one in the plan: email digest settings, range alerts and the chat assistant, which shares the website's 5 questions a day. After a lost connection the app checks whether a setting or alert was saved before you try again, and a chat question is never sent twice. On phones the app's front page also shows each text before its picture. The website is unchanged. ([spec 0029, phase 6](docs/specs/0029-android-parity.md))
