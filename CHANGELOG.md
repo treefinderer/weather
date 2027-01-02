@@ -2,6 +2,7 @@
 
 ## 2027-01-01
 
+- Website: outside scripts are pinned by fingerprint (`integrity`), so the browser runs only the exact published files, and the page lists the sources it may load scripts, styles, pictures, requests and frames from. supabase-js is the same version, now from the npm package's own file. Nothing looks or works differently.
 - Auto lane: clearer rules for picking an issue. Only issues the owner opened are built. The website is unchanged.
 - Android app: postcards. "Make a postcard" under the satellite picture in History turns that day into the same card as on the website, with an optional line of your own that is never stored or sent. Save it with Android's file screen or share it to another app. The website is unchanged. ([spec 0031](docs/specs/0031-android-postcard.md))
 
