@@ -45,6 +45,8 @@
   //   HTTP status: a reply (or a function's return value) can be { __http: status, body } to answer with that status code
   //                 (body null: no JSON), or { __never: true } to never answer (a hung request). Others reply 200.
   const mock = { calls: [], requests: [], errors: [], fetch: {}, search: null, http: { status: 200 } };
+  // Everything the page's policy blocked, in any group. Never reset, unlike mock.errors; checked at the end of the run.
+  const blocked = [];
   // Mocked supabase-js, reset before each group. Set sb.replies before loadPage when the page reads them on load.
   //   sb.calls      every call: { method, args }. Methods are "createClient", "auth.<name>", "rpc.<function>" (args[0] is
   //                 the parameters object) and "<table>.<first op>" (e.g. "profiles.select", "user_cities.delete",
@@ -102,7 +104,7 @@
       return body == null ? null : JSON.stringify(body);
     },
     http() { return mock.http; },
-    error(msg) { mock.errors.push(msg); },
+    error(msg) { mock.errors.push(msg); if (msg.startsWith("policy: ")) blocked.push(msg); },
     search() { return mock.search; },
     sbSetup() { return { loaded: sb.loaded, config: sb.config }; },
     sbCall(method, args) {
@@ -1950,8 +1952,8 @@
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
     eq("12 script tag count unchanged (webcam.js added by spec 0010, chat.js by 0012, demo.js by 0017, goodday.js by 0025, story.js by 0026, guess.js by 0028, postcard.js by 0030)", scripts.length, 15);
     const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
-    eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015; the sea temperature credit, spec 0022; the two request hosts named by the page policy)", hosts.join(","),
-      "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,fwgrmuchypcbhjzrifml.supabase.co,geocoding-api.open-meteo.com,github.com,marine.copernicus.eu,open-meteo.com,www.earthdata.nasa.gov,www.windy.com");
+    eq("12 index.html hosts: only the existing ones plus earthdata.nasa.gov (and www.windy.com credit links, spec 0011; the air quality credit links, spec 0015; the sea temperature credit, spec 0022; the two request hosts and the bare windy.com named by the page policy)", hosts.join(","),
+      "api.met.no,atmosphere.copernicus.eu,cdn.jsdelivr.net,creativecommons.org,fonts.googleapis.com,fonts.gstatic.com,fwgrmuchypcbhjzrifml.supabase.co,geocoding-api.open-meteo.com,github.com,marine.copernicus.eu,open-meteo.com,windy.com,www.earthdata.nasa.gov,www.windy.com");
     const js = (await Promise.all(["common.js", "cities.js", "history.js"].map(f => fetch("../" + f, { cache: "no-store" }).then(r => r.text())))).join("\n");
     ok("12 no GIBS host in browser code (images come from Storage)", !/gibs\.earthdata/.test(js) && !/gibs\.earthdata/.test(html));
     ok("12 no service-role key in browser code", !/service_role|SERVICE_ROLE/.test(js));
@@ -7381,7 +7383,7 @@
       "font-src 'self' https://fonts.gstatic.com",
       "connect-src 'self' " + PROJECT + " " + GEO_HOST,
       "img-src 'self' " + PROJECT,
-      "frame-src https://*.windy.com",
+      "frame-src https://*.windy.com https://windy.com",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'"].join("\n"));
@@ -7417,12 +7419,13 @@
     // The browser applies it in the suite's copy too
     await loadPage(1280);
     eq("the page itself breaks no rule", mock.errors.filter(e => e.startsWith("policy:")).join(" | "), "");
-    const before = mock.errors.length;
+    const before = mock.errors.length, blockedBefore = blocked.length;
     doc.body.appendChild(doc.createElement("script")).textContent = "window.wxInline = true;";
     doc.body.appendChild(doc.createElement("img")).src = "https://pictures.invalid/a.png";
     await wait(100);
     eq("an added inline script and an outside picture are refused", String(win.wxInline) + " " + mock.errors.splice(before).sort().join(" | "),
       "undefined policy: img-src https://pictures.invalid/a.png | policy: script-src-elem inline");
+    blocked.length = blockedBefore;   // these two were on purpose
   }
 
   const GROUPS = [["Page", page], ["Layout", layout], ["Accounts", accounts], ["Cities", cities],
@@ -7454,6 +7457,7 @@
       }
       group = "Console";
       eq("no uncaught errors or console errors", mock.errors.join(" | "), "");
+      eq("nothing blocked by the policy in any group", blocked.join(" | "), "");
     } catch (e) {
       group = "Setup";
       ok("test page loaded", false, String(e));
